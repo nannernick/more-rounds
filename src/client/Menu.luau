@@ -16,12 +16,15 @@ local Menu = { send = function(_name: string, ...: any) end, results = nil :: an
 local INK, TEXT, DIM, GOLD, BAD, GOOD = hex("#0d0a12"), hex("#f4ecd6"), hex("#a79fc0"), hex("#ffc93c"), hex("#ff3d55"), hex("#4fd06b")
 local WHITE = Color3.new(1, 1, 1)
 local chapter, nightmare = 1, false -- where the next coin takes you
-local wantFocus: string? = nil -- button a gamepad should start on
 local hovered = ""
-local focus = 1 -- gamepad selection
+local focus = "" -- the button a gamepad is on
+local focusAt = { x = 0, y = 0 } -- where it was, in case that button goes away
+local tapped: string? = nil -- the button a finger is on
 local buttons: { any } = {}
 local lastButtons: { any } = {}
 local screen, screenAt = "", 0
+local turned = 0 -- bumper press: previous or next character, for one frame
+local wipeAt = -9 -- blocky wipe between two pages
 local introAt, INTRO = -9, 1.55 -- chest opening: when it started and how long until the cards land
 local sentId: number? = nil -- the choice we already answered
 
@@ -29,14 +32,13 @@ local sentId: number? = nil -- the choice we already answered
 
 -- Registers a clickable area. Returns (hovering, clicked).
 local function button(id: string, x: number, y: number, w: number, h: number): (boolean, boolean)
-	table.insert(buttons, { id = id, x = x + w / 2, y = y + h / 2, slider = id:sub(1, 6) == "slider" or id == "coin" })
-	if wantFocus == id then
-		focus, wantFocus = #buttons, nil
-	end
+	table.insert(buttons, { id = id, x = x + w / 2, y = y + h / 2, w = w, h = h, slider = id:sub(1, 6) == "slider" or id == "coin" })
 	local p = Input.pointer
 	local over = p.X >= x and p.X <= x + w and p.Y >= y and p.Y <= y + h
 	if Input.mode == "gamepad" then
-		over = lastButtons[focus] ~= nil and lastButtons[focus].id == id
+		over = focus == id
+	elseif Input.mode == "touch" then
+		over = tapped == id
 	end
 	if over and hovered ~= id then
 		hovered = id
@@ -53,26 +55,130 @@ local function button(id: string, x: number, y: number, w: number, h: number): (
 	return over, clicked
 end
 
-local function navigate()
-	local nav = Input.nav
-	local from = lastButtons[focus]
-	if not from then
-		focus = 1
-		return
+local function find(id: string): any
+	for _, b in lastButtons do
+		if b.id == id then
+			return b
+		end
 	end
-	if nav and not (from.slider and nav.X ~= 0) then
-		local best, bestD = nil, math.huge
-		for i, b in lastButtons do
-			local dx, dy = b.x - from.x, b.y - from.y
-			local ahead = dx * nav.X + dy * nav.Y
-			if i ~= focus and ahead > 2 then
-				local d = ahead + 2.5 * math.abs(dx * nav.Y + dy * nav.X)
+	return nil
+end
+
+-- Which button the d-pad or the finger is on this frame.
+local function navigate()
+	if Input.mode == "touch" then
+		-- Fingers are wide: a tap just beside a button counts for the closest one.
+		local best, bestD = nil, 10
+		for _, b in lastButtons do
+			local p = Input.pointer
+			local d = math.max(math.abs(p.X - b.x) - b.w / 2, math.abs(p.Y - b.y) - b.h / 2, 0)
+			if d < bestD then
+				best, bestD = b.id, d
+			end
+		end
+		tapped = best
+	elseif Input.mode == "gamepad" and #lastButtons > 0 and screenAt < os.clock() then
+		local from = find(focus)
+		if not from then
+			local bestD = math.huge
+			for _, b in lastButtons do
+				local d = (b.x - focusAt.x) ^ 2 + (b.y - focusAt.y) ^ 2
 				if d < bestD then
-					best, bestD = i, d
+					from, bestD = b, d
 				end
 			end
 		end
-		focus = best or focus
+		local nav = Input.nav
+		if nav and not (from.slider and nav.X ~= 0) then
+			local best, bestD = nil, math.huge
+			for _, b in lastButtons do
+				local dx, dy = b.x - from.x, b.y - from.y
+				local ahead = dx * nav.X + dy * nav.Y
+				if b.id ~= from.id and ahead > 2 then
+					local d = ahead + 2.5 * math.abs(dx * nav.Y + dy * nav.X)
+					if d < bestD then
+						best, bestD = b, d
+					end
+				end
+			end
+			from = best or from
+		end
+		focus, focusAt = from.id, from
+	end
+end
+
+---------------------------------------------------------------- shared look
+
+local LINE, SLATE = hex("#4a3f6b"), hex("#6d6486")
+local PLUM, LIT = hex("#1d182a"), hex("#2c2440")
+
+-- 0 to 1 after a screen opens, in a few visible steps so things click into place instead of gliding.
+local function enter(delay: number, length: number?): number
+	return math.floor(math.clamp((os.clock() - screenAt - delay) / (length or 0.14), 0, 1) * 5 + 0.5) / 5
+end
+
+-- "CLICK", "TAP" or "SELECT"
+local function verb(): string
+	return if Input.mode == "touch" then "TAP" elseif Input.mode == "gamepad" then "SELECT" else "CLICK"
+end
+
+-- Marquee bulbs that chase along a line.
+local function bulbs(l: any, x1: number, x2: number, y: number, z: number, color: Color3)
+	local n = math.floor((x2 - x1) / 10)
+	for i = 0, n do
+		local lit = (math.floor(os.clock() * 7) + i) % 4 == 0
+		local x = math.floor(x1 + (x2 - x1) * i / math.max(1, n))
+		l:rect(x - 1, y - 1, 5, 5, INK, z)
+		l:rect(x, y, 3, 3, if lit then hex("#fff0b0") else color:Lerp(INK, 0.45), z + 1)
+	end
+end
+
+-- Raised letters like the ones on the cabinet, between two rows of bulbs.
+local function heading(l: any, text: string, y: number, z: number, color: Color3, size: number?)
+	local s, cx = size or 2, Draw.width / 2
+	y -= (1 - enter(0)) * 12
+	l:text(text, cx, y + 2 * s, z, color:Lerp(hex("#5a1420"), 0.75), { align = "c", size = s })
+	l:text(text, cx, y, z + 1, color, { align = "c", size = s })
+	local half = Draw.textWidth(text, s) / 2 + 12
+	if half < 200 then
+		bulbs(l, cx - 228, cx - half - 4, y + 4 * s, z, color)
+		bulbs(l, cx + half, cx + 224, y + 4 * s, z, color)
+	end
+end
+
+-- A chunky button face: it sits on a dark lip and sinks onto it while you hold it down.
+local function plate(l: any, x: number, y: number, w: number, h: number, z: number, edge: Color3, over: boolean, fill: Color3?): number
+	local sink = if over and Input.down and Input.mode ~= "gamepad" then 2 else 0
+	l:rect(x, y + 2, w, h - 2, INK, z)
+	l:rect(x + 1, y + h - 3, w - 2, 2, edge:Lerp(INK, 0.6), z)
+	l:panel(x, y + sink, w, h - 2, z + 1, if over then edge:Lerp(WHITE, 0.5) else edge, fill or (if over then edge:Lerp(INK, 0.62) else PLUM))
+	return sink
+end
+
+-- `loud` fills the button with its color: the one thing to do next.
+local function press(l: any, id: string, text: string, x: number, y: number, w: number, h: number, edge: Color3, z: number, loud: boolean?): boolean
+	local over, click = button(id, x, y, w, h)
+	local sink = plate(l, x, y, w, h, z, edge, over, if loud then edge:Lerp(INK, if over then 0.5 else 0.68) else nil)
+	l:text(text, math.floor(x + w / 2), y + sink + math.floor((h - 2 - 7) / 2), z + 8, if over then WHITE else TEXT, { align = "c" })
+	return click
+end
+
+-- The arcade hall behind the machine, also behind every page of the main menu.
+local function hall(l: any)
+	local w, h = Draw.width, Draw.height
+	local cx, top, now = w / 2, h - 270, os.clock()
+	l:rect(-20, -20, w + 40, h + 40, hex("#120d20"), 1)
+	for i = 0, math.ceil(w / 32) do
+		l:sprite("arcwall", i * 32 + 16, top + 180, 2)
+		for j = 0, 1 do
+			l:sprite("carpet", i * 32 + 16, top + 220 + j * 32, 2)
+		end
+	end
+	for i, c in { "#ff4d8a", "#4a9bff", "#ffc93c", "#b78bff" } do -- neon strips
+		local on = math.sin(now * 3 + i * 2) > -0.95
+		local x = cx + (i - 2.5) * 150
+		l:rect(x - 30, top + 18 + i % 2 * 12, 60, 2, hex(c), 3, if on then 0.9 else 0.25)
+		l:rect(x - 34, top + 15 + i % 2 * 12, 68, 8, hex(c), 3, if on then 0.16 else 0.03)
 	end
 end
 
@@ -101,10 +207,12 @@ function Menu.resetArcade()
 end
 
 -- A line of text over the main screen for a few seconds.
-local noticeText, noticeAt = "", -9
-function Menu.notice(text: string)
-	noticeText, noticeAt = text, os.clock()
+local noticeText, noticeAt, noticeTone = "", -9, BAD
+function Menu.notice(text: string, tone: Color3?)
+	noticeText, noticeAt, noticeTone = text, os.clock(), tone or BAD
 end
+
+local again: any = nil -- { core, chapter, nightmare, at }: the results screen asked for another run right away
 
 -- True from clicking a coin until the run is on screen.
 function Menu.coinBusy(): boolean
@@ -150,20 +258,7 @@ local function arcade(l: any)
 	local dive = if inserted then ease((since - DIVE) / 0.75) else 0
 	l.zoom, l.zoomX, l.zoomY = 1 + dive * 5, cx, top + 117
 
-	-- room behind the machine
-	l:rect(-20, -20, w + 40, h + 40, hex("#120d20"), 1)
-	for i = 0, math.ceil(w / 32) do
-		l:sprite("arcwall", i * 32 + 16, top + 180, 2)
-		for j = 0, 1 do
-			l:sprite("carpet", i * 32 + 16, top + 220 + j * 32, 2)
-		end
-	end
-	for i, c in { "#ff4d8a", "#4a9bff", "#ffc93c", "#b78bff" } do -- neon strips
-		local on = math.sin(now * 3 + i * 2) > -0.95
-		local x = cx + (i - 2.5) * 150
-		l:rect(x - 30, top + 18 + i % 2 * 12, 60, 2, hex(c), 3, if on then 0.9 else 0.25)
-		l:rect(x - 34, top + 15 + i % 2 * 12, 68, 8, hex(c), 3, if on then 0.16 else 0.03)
-	end
+	hall(l)
 	l:sprite("disc", cx, top + 264, 4, { sx = 5, sy = 0.5, tint = Color3.new(0, 0, 0), alpha = 0.5 })
 
 	-- the machine
@@ -232,16 +327,31 @@ local function arcade(l: any)
 		if data and not placed then
 			placed, chapter = true, best + 1
 		end
+		if again and Game.phase.phase == "lobby" and not (Game.state and Game.state.core) then
+			-- Straight back in: same character, the chapter the results screen offered.
+			if now - again.at < 4 and again.chapter <= best + 1 then
+				selected = table.find(Game.Cores.Order, again.core) or selected
+				wheel, switchedAt, chapter, nightmare = selected, now, again.chapter, again.nightmare
+				inserted, insertedAt, coinSent, coinStep = again.core, now, false, 0
+			end
+			again = nil
+		end
+		local newcomer = best == 0 and (not data or Game.Progress.tickets(data) == 0)
 		local zone = Game.zone(chapter)
 		local tone = if nightmare then BAD else hex(zone.color)
 		l:panel(8, 8, 122, 34, 60, tone, tone:Lerp(INK, 0.86))
 		l:text(`CHAPTER {chapter}`, 69, 14, 66, TEXT, { align = "c" })
-		l:text(zone.short, 69, 27, 66, tone, { align = "c" })
+		local teaser = false
 		for _, dir in { -1, 1 } do
 			local can = chapter + dir >= 1 and chapter + dir <= best + 1
 			local ax = if dir < 0 then 17 else 121
 			local over, click = button(if dir < 0 then "chapterDown" else "chapterUp", ax - 9, 8, 18, 34)
-			l:sprite("arrow", ax, 25, 67, { rot = if dir < 0 then 90 else -90, scale = if over and can then 2 else 1.5, tint = if can then (if over then WHITE else tone) else hex("#3a3448") })
+			if dir > 0 and not can then
+				l:sprite("lock", ax - 1, 25, 67, { alpha = if over then 1 else 0.6 })
+				teaser = over
+			else
+				l:sprite("arrow", ax, 25, 67, { rot = if dir < 0 then 90 else -90, scale = if over and can then 2 else 1.5, tint = if can then (if over then WHITE else tone) else hex("#3a3448") })
+			end
 			if click then
 				if can then
 					chapter += dir
@@ -249,33 +359,38 @@ local function arcade(l: any)
 					Sfx.play("switch")
 				else
 					Sfx.play("deny")
+					if dir > 0 then
+						Menu.notice(`BEAT CHAPTER {chapter} TO UNLOCK THE NEXT ONE`, GOLD)
+					end
 				end
 			end
 		end
+		l:text(if teaser then "BEAT THIS FIRST" else zone.short, 69, 27, 66, tone, { align = "c" })
 		local open = chapter <= best
-		local over, click = button("nightmare", 8, 46, 122, 17)
-		l:panel(8, 46, 122, 17, 60, if nightmare then BAD elseif over and open then WHITE else hex("#4a3f6b"), if nightmare then hex("#4a0a18") else hex("#1d182a"))
-		l:text(if nightmare then "NIGHTMARE: ON" elseif open then "NIGHTMARE: OFF" elseif over then "BEAT CHAPTER FIRST" else "NIGHTMARE: LOCKED", 69, 51, 66, if nightmare then hex("#ff8a96") elseif open then TEXT else hex("#6d6486"), { align = "c" })
-		if click then
-			if open then
-				nightmare = not nightmare
-				Sfx.play(if nightmare then "nightmare" else "switch")
-			else
-				Sfx.play("deny")
+		if not newcomer then -- one thing less to wonder about on the first visit
+			local over, click = button("nightmare", 8, 45, 122, 28)
+			local red = hex("#ff8a96")
+			l:panel(8, 45, 122, 28, 60, if nightmare then BAD elseif over and open then WHITE else LINE, if nightmare then hex("#4a0a18") else PLUM)
+			if not open then
+				l:sprite("lock", 36, 53, 66, { alpha = 0.8 })
 			end
+			l:text(if nightmare then "NIGHTMARE: ON" elseif open then "NIGHTMARE: OFF" else "NIGHTMARE", if open then 69 else 73, 50, 66, if nightmare then red elseif open then TEXT else SLATE, { align = "c" })
+			l:text(if open then "HARDER, PAYS DOUBLE" else `BEAT CHAPTER {chapter} FIRST`, 69, 61, 66, if nightmare then red elseif over then TEXT else DIM, { align = "c" })
+			if click then
+				if open then
+					nightmare = not nightmare
+					Sfx.play(if nightmare then "nightmare" else "switch")
+				else
+					Sfx.play("deny")
+				end
+			end
+			l:sprite("ticket", 19, 84, 66)
+			l:text(`{Game.Progress.tickets(data)}`, 33, 80, 66, hex("#ff8ad0"))
 		end
-		if data then
-			l:sprite("ticket", 19, 74, 66)
-			l:text(`{Game.Progress.tickets(data)}`, 33, 70, 66, hex("#ff8ad0"))
-		end
-	end
-	if not inserted then
-		local bx, by = w - 74, 8
-		local over, click = button("settings", bx, by, 66, 17)
-		l:panel(bx, by, 66, 17, 60, if over then TEXT else hex("#6d6486"), if over then hex("#2c2440") else nil)
-		l:text("SETTINGS", bx + 33, by + 5, 66, if over then TEXT else DIM, { align = "c" })
-		if click then
+		if press(l, "settings", "SETTINGS", w - 78, 8, 70, 20, SLATE, 60) then
 			Menu.open("settings")
+		elseif press(l, "controls", "CONTROLS", w - 78, 31, 70, 20, SLATE, 60) then
+			Menu.open("controls")
 		end
 	end
 
@@ -356,12 +471,18 @@ local function arcade(l: any)
 		l:rect(gx - 60, gy + 27, 120, 34 + #text * 9, INK, 30, 0.72 * (1 - slide))
 		l:rect(gx - 60, gy + 27, 120, 1, color, 31, 1 - slide)
 		l:text(Game.Cores[id].gun, gx, gy + 32, 31, color, { align = "c", alpha = 1 - slide })
-		l:text(ability.name, gx, gy + 48, 31, TEXT, { align = "c", alpha = 1 - slide })
+		local key = Input.label("ability")
+		l:text(if key ~= "" then `{ability.name} [{key}]` else ability.name, gx, gy + 48, 31, TEXT, { align = "c", alpha = 1 - slide })
 		for i, line in text do
 			l:text(line, gx, gy + 49 + i * 9, 31, DIM, { align = "c", alpha = 1 - slide })
 		end
-		local level = if Game.progress then (Game.Progress.level(Game.progress.xp[id])) else 0
-		l:rect(x - 32, floorY + 9, 64, 13, INK, 30, 0.72 * (1 - slide))
+		local level, into, need = 0, 0, 1
+		if Game.progress then
+			level, into, need = Game.Progress.level(Game.progress.xp[id])
+		end
+		l:rect(x - 32, floorY + 9, 64, 18, INK, 30, 0.72 * (1 - slide))
+		l:rect(x - 28, floorY + 22, 56, 3, hex("#3a3448"), 31, 1 - slide)
+		l:rect(x - 28, floorY + 22, math.max(1, 56 * (if level >= Game.Progress.MaxLevel then 1 else into / need)), 3, hex("#7fdcff"), 32, 1 - slide)
 		l:text(`LEVEL {level}`, x, floorY + 12, 31, if level > 0 then GOLD else DIM, { align = "c", alpha = 1 - slide })
 	end
 
@@ -464,9 +585,18 @@ local function arcade(l: any)
 				cycle(dir)
 			end
 		end
-		l:text(if math.floor(now * 1.6) % 3 ~= 2 then "INSERT COIN" else "", cx, h - 11, 60, GOLD, { align = "c" })
+		-- what to do, in case the giant spinning coin was not enough
+		local how = if Input.mode == "gamepad" then "PRESS A TO PLAY" else `{verb()} THE COIN TO PLAY`
+		local first = Game.progress and Game.progress.best == 0
+		l:rect(cx - 74, h - 17, 148, 15, INK, 58)
+		l:rect(cx - 73, h - 16, 146, 13, if over then hex("#5a4410") else hex("#2a200c"), 59)
+		bulbs(l, cx - 71, cx - 71, h - 11, 60, GOLD)
+		bulbs(l, cx + 68, cx + 68, h - 11, 60, GOLD)
+		l:text(if first or over or math.floor(now / 1.4) % 2 == 1 then how else "INSERT COIN", cx, h - 13, 62, if over or math.floor(now * 3) % 2 == 0 then hex("#fff0b0") else GOLD, { align = "c" })
 		-- arrow keys, A and D, d-pad or bumpers cycle; Enter, Space or A starts
-		if Input.nav and Input.nav.X ~= 0 and (Input.mode ~= "gamepad" or (lastButtons[focus] ~= nil and lastButtons[focus].id == "coin")) then
+		if turned ~= 0 then
+			cycle(turned)
+		elseif Input.nav and Input.nav.X ~= 0 and (Input.mode ~= "gamepad" or focus == "coin") then
 			cycle(Input.nav.X)
 		elseif click or (Input.mode == "keyboard" and Input.accept and os.clock() - screenAt > 0.3) then
 			inserted, insertedAt, coinSent, coinStep = Menu.selected(), now, false, 0
@@ -480,10 +610,9 @@ end
 ---------------------------------------------------------------- cards
 
 local function title(l: any, text: string, sub: string, color: Color3)
-	l:rect(0, 0, Draw.width, Draw.height, INK, 100, 0.72)
-	local t = math.min(1, (os.clock() - screenAt) / 0.18)
-	l:text(text, Draw.width / 2, 26 - (1 - t) * 20, 130, color, { align = "c", size = 2, alpha = t })
-	l:text(sub, Draw.width / 2, 47, 130, DIM, { align = "c", alpha = t })
+	l:rect(0, 0, Draw.width, Draw.height, INK, 100, 0.84)
+	heading(l, text, 14, 128, color)
+	l:text(sub, Draw.width / 2, 42, 130, DIM, { align = "c", alpha = enter(0.05) })
 end
 
 local function card(l: any, id: string, x: number, y: number, w: number, h: number, edge: Color3, delay: number): (boolean, boolean, number, number)
@@ -497,8 +626,58 @@ local function card(l: any, id: string, x: number, y: number, w: number, h: numb
 		y += (1 - t) * 40
 	end
 	y -= if over then 3 else 0
-	l:panel(x, y, w, h, 110, if over then edge:Lerp(WHITE, 0.5) else edge, if over then hex("#2c2440") else hex("#1d182a"), t)
+	l:panel(x, y, w, h, 110, if over then edge:Lerp(WHITE, 0.5) else edge, if over then LIT else PLUM, t)
 	return over, click, y, x
+end
+
+-- Small key cap in a card's corner: the number keys pick cards too.
+local function keycap(l: any, i: number, x: number, y: number)
+	if Input.mode == "keyboard" then
+		l:rect(x, y, 11, 12, INK, 123)
+		l:rect(x + 1, y + 1, 9, 10, SLATE, 124)
+		l:rect(x + 1, y + 1, 9, 8, hex("#352d4a"), 125)
+		l:text(`{i}`, x + 6, y + 1, 126, TEXT, { align = "c" })
+	end
+end
+
+-- Three level pips. `coming` blinks: the one you are about to get.
+local function pips(l: any, x: number, y: number, z: number, level: number, coming: number?)
+	for k = 1, Game.Items.MaxLevel do
+		local px = x - 14 + (k - 1) * 10
+		l:rect(px - 1, y - 1, 10, 5, INK, z)
+		l:rect(px, y, 8, 3, if k <= level then GOLD elseif k == coming and os.clock() % 0.6 < 0.35 then GOOD else hex("#3a3448"), z + 1)
+	end
+end
+
+-- "+90% DAMAGE" becomes "+60% > +90% DAMAGE" for something you already hold.
+local function compare(old: { string }?, new: { string }): { string }
+	local out = {}
+	for i, line in new do
+		local was, will = old and old[i] and old[i]:match("^%S+"), line:match("^%S+")
+		if was and will and was ~= will and was:find("%d") and will:find("%d") then
+			line = if line:sub(1, 1) == "!" then `!{was:sub(2)} > {line:sub(2)}` else `{was} > {line}`
+		end
+		table.insert(out, line)
+	end
+	return out
+end
+
+-- The five item slots, so a choice can be weighed against what you carry. `mark` is lit up.
+local function bag(l: any, x: number, y: number, mark: string?)
+	local s = Game.state
+	for i = 1, Game.Items.Slots do
+		local it, bx = s.items[i], x + (i - 1) * 27
+		if it then
+			local on = it.id == mark
+			l:panel(bx, y, 25, 25, 110, if on and os.clock() % 0.5 < 0.3 then WHITE else Game.itemColor(it.id), if on then hex("#5a4410") else PLUM)
+			l:sprite("icon_" .. it.id, bx + 12.5, y + 11, 118)
+			for k = 1, it.level do
+				l:rect(bx + 4 + (k - 1) * 6, y + 20, 5, 2, GOLD, 119)
+			end
+		else
+			l:panel(bx, y, 25, 25, 110, hex("#3a3448"), hex("#14101e"))
+		end
+	end
 end
 
 -- The chest rises, strains, then bursts open with beams of light. `t` is seconds since it started.
@@ -567,7 +746,17 @@ local replacing: number? = nil -- option index waiting for "which item do you th
 
 local lastTick, burstPlayed = 0, false
 local seenChest: number? = nil
-local statLines, partIcon = Tip.stats, Tip.icon
+local partIcon = Tip.icon
+-- Same as Tip.stats. Without a layer it only measures.
+local function statLines(l: any, stats: { string }, x: number, y: number, width: number, z: number, align: string): number
+	if l then
+		return Tip.stats(l, stats, x, y, width, z, align)
+	end
+	for _, stat in stats do
+		y += #Draw.wrap(stat:gsub("^!", ""), width) * 9
+	end
+	return y
+end
 
 local function choice(l: any)
 	local s = Game.state
@@ -603,54 +792,79 @@ local function choice(l: any)
 		end
 	end
 	if replacing then
-		local new = items[c.options[replacing]]
-		title(l, "BAG FULL", `THROW AWAY WHICH ITEM FOR {new.name}?`, GOLD)
+		local id = c.options[replacing]
+		title(l, "BAG FULL", `{items[id].name} NEEDS A SLOT. WHAT DO YOU THROW AWAY?`, GOLD)
+		local tall = 0
+		for _, it in s.items do
+			tall = math.max(tall, #Draw.wrap(items[it.id].name, 82) * 10 + statLines(nil, items[it.id].stats[it.level], 0, 0, 78, 0, "c"))
+		end
+		local h = tall + 90
 		for i, it in s.items do
-			local x = cx - #s.items * 41 + (i - 1) * 82
-			local _, click, y = card(l, "slot" .. i, x, 84, 78, 96, hex("#ff5a6e"), i * 0.03)
-			l:sprite("glow", x + 39, y + 28, 118, { scale = 0.7, tint = Game.itemColor(it.id), alpha = 0.6 })
-			l:sprite("big_" .. it.id, x + 39, y + 28, 120)
-			for k, line in Draw.wrap(items[it.id].name, 70) do
-				l:text(line, x + 39, y + 48 + k * 10, 120, TEXT, { align = "c" })
+			local x = cx - #s.items * 46 + (i - 1) * 92 + 2
+			local over, click, y = card(l, "slot" .. i, x, 58 + (164 - h) // 2, 88, h, hex("#ff5a6e"), i * 0.03)
+			local tone = Game.itemColor(it.id)
+			l:rect(x + 2, y + 2, 84, 46, tone:Lerp(INK, if over then 0.62 else 0.8), 114)
+			l:sprite("glow", x + 44, y + 25, 118, { scale = 0.7, tint = tone, alpha = 0.6 })
+			l:sprite("big_" .. it.id, x + 44, y + 25, 120, { rot = if over then math.sin(now * 20) * 4 else 0 })
+			local ny = y + 53
+			for _, line in Draw.wrap(items[it.id].name, 82) do
+				l:text(line, x + 44, ny, 120, tone:Lerp(WHITE, 0.45), { align = "c" })
+				ny += 10
 			end
-			l:text(`LV {it.level}`, x + 39, y + 82, 120, GOLD, { align = "c" })
-			l:text(`NEW ONE: LV {math.max(1, it.level - 1)}`, x + 39, y + 102, 120, GOOD, { align = "c" })
-			if click then
+			pips(l, x + 44, ny + 3, 118, it.level)
+			statLines(l, items[it.id].stats[it.level], x + 44, ny + 13, 78, 120, "c")
+			-- what the new one would start at
+			l:rect(x + 2, y + h - 18, 84, 16, if over then hex("#1f5a34") else hex("#14301f"), 114)
+			l:text(`SWAP FOR LV {math.max(1, it.level - 1)}`, x + 44, y + h - 13, 120, GOOD, { align = "c" })
+			if click or Menu.key == i then
 				Menu.send("pick", replacing, i)
 				sentId = c.id
 				replacing = nil
 				return
 			end
 		end
-		local _, back, y = card(l, "back", cx - 40, 206, 80, 20, hex("#6d6486"), 0.1)
-		l:text("BACK", cx, y + 6, 120, TEXT, { align = "c" })
-		if back then
+		if press(l, "back", "KEEP MY ITEMS", cx - 62, 234, 124, 24, SLATE, 110) then
 			replacing = nil
-			screenAt = os.clock()
+			screenAt = now
 		end
 		return
 	end
+	local full = c.kind == "item" and #s.items >= items.Slots
 	if c.kind == "upgrade" then
-		title(l, "UPGRADE AN ITEM", "", GOOD)
+		title(l, "UPGRADE AN ITEM", "PICK ONE TO LEVEL UP", GOOD)
 	elseif c.kind == "overclock" then
 		title(l, "OVERCLOCK", "EVERYTHING YOU CARRY IS MAXED", GOLD)
 	else
-		title(l, "CHOOSE AN ITEM", `HOLDING {#s.items} OF {items.Slots}`, TEXT)
+		title(l, "CHOOSE AN ITEM", if full then "YOUR BAG IS FULL. A NEW ITEM TAKES THE PLACE OF ANOTHER" elseif #s.items == 0 then "IT LASTS UNTIL THE END OF THIS RUN" else "PICK A NEW ONE OR LEVEL UP WHAT YOU HOLD", TEXT)
 	end
 	local n = #c.options
-	local w = if n > 3 then 86 else 122
-	for i, id in c.options do
-		local it = items[id]
-		local level = 0
-		for _, h in s.items do
-			if h.id == id then
-				level = h.level
+	local w = if n > 4 then 86 elseif n > 3 then 108 else 122
+	local mark: string? = nil
+	local function held(id: string): number
+		for _, it in s.items do
+			if it.id == id then
+				return it.level
 			end
 		end
+		return 0
+	end
+	-- All cards are as tall as the wordiest one needs.
+	local tall = 0
+	for _, id in c.options do
+		local it, level = items[id], held(id)
+		tall = math.max(tall, #Draw.wrap(it.name, w - 8) * 10 + (if n > 4 then 0 else #Draw.wrap(it.desc, w - 10) * 9) + statLines(nil, compare(it.stats[level], it.stats[level + 1]), 0, 0, w - 8, 0, "c"))
+	end
+	local h = math.min(168, tall + 90)
+	for i, id in c.options do
+		local it = items[id]
+		local level = held(id)
 		local tone = Game.itemColor(id)
 		local edge = tone
 		local x0 = cx - (n * (w + 6) - 6) / 2 + (i - 1) * (w + 6)
-		local over, click, y, x = card(l, "card" .. i, x0, 60, w, 158, edge, i * 0.05)
+		local over, click, y, x = card(l, "card" .. i, x0, 58 + (164 - h) // 2, w, h, edge, i * 0.05)
+		if over and level > 0 then
+			mark = id
+		end
 		-- Lit from behind in the item's own color, with a shine that sweeps across the card.
 		local clock = os.clock()
 		l:rect(x + 2, y + 2, w - 4, 46, tone:Lerp(INK, if over then 0.62 else 0.78), 114)
@@ -669,19 +883,23 @@ local function choice(l: any)
 			local tw = (clock * 0.9 + k * 0.37 + i * 0.2) % 1
 			l:sprite("spark", x + w / 2 + math.cos(k * 2.4 + i) * 34, y + 26 + math.sin(k * 2.4 + i) * 16, 122, { scale = math.sin(tw * math.pi) * 0.8 + 0.05, tint = tone:Lerp(WHITE, 0.6), alpha = math.sin(tw * math.pi) })
 		end
-		local ny = y + 51
+		keycap(l, i, x + 4, y + 4)
+		if c.kind ~= "overclock" then
+			pips(l, x + w / 2, y + 50, 123, level, level + 1)
+		end
+		local ny = y + 59
 		for _, line in Draw.wrap(it.name, w - 8) do
 			l:text(line, x + w / 2, ny, 120, tone:Lerp(WHITE, 0.45), { align = "c" })
 			ny += 10
 		end
-		l:text(if c.kind == "overclock" then "STACKS" elseif level > 0 then `LEVEL {level} > {level + 1}` else "NEW", x + w / 2, ny + 1, 120, if level > 0 then GOOD else GOLD, { align = "c" })
+		l:text(if c.kind == "overclock" then "STACKS" elseif level > 0 then `LEVEL {level} > {level + 1}` elseif full then "NEW, NEEDS A SLOT" else "NEW", x + w / 2, ny + 1, 120, if level > 0 then GOOD else GOLD, { align = "c" })
 		ny += 12
-		for _, line in Draw.wrap(it.desc, w - 10) do
+		for _, line in if n > 4 then {} else Draw.wrap(it.desc, w - 10) do -- five cards are too narrow for the flavor line
 			l:text(line, x + w / 2, ny + 1, 120, DIM, { align = "c" })
 			ny += 9
 		end
 		l:rect(x + 14, ny + 4, w - 28, 1, hex("#4a3f6b"), 119)
-		statLines(l, it.stats[level + 1], x + w / 2, ny + 9, w - 6, 120, "c")
+		statLines(l, compare(it.stats[level], it.stats[level + 1]), x + w / 2, ny + 10, w - 8, 120, "c")
 		if click or Menu.key == i then
 			if c.kind == "item" and level == 0 and #s.items >= items.Slots then
 				replacing = i
@@ -694,43 +912,85 @@ local function choice(l: any)
 			return
 		end
 	end
-	local _, skip, y = card(l, "skip", cx - 62, 226, 124, 20, hex("#6d6486"), 0.2)
-	l:text(`SKIP FOR {Game.Run.SkipScrap} SCRAP`, cx, y + 6, 120, DIM, { align = "c" })
-	if skip then
+	bag(l, cx - 186, 233, mark)
+	if press(l, "skip", `SKIP FOR {Game.Run.SkipScrap} SCRAP`, cx + 56, 234, 130, 24, SLATE, 110) then
 		Menu.send("pick", 0)
 		sentId = c.id
 	end
 end
 
+-- Why each thing on the shelf is worth it right now, and whether it is of any use to you.
+local function pitch(id: string): (string, boolean)
+	local s, items = Game.state, Game.Items
+	if id == "Upgrade" then
+		local n = 0
+		for _, it in s.items do
+			n += if it.level < items.MaxLevel then 1 else 0
+		end
+		return if #s.items == 0 then "YOU HOLD NO ITEMS" elseif n == 0 then "ALL YOURS ARE MAXED" elseif n == 1 then "1 CAN LEVEL UP" else `{n} CAN LEVEL UP`, n > 0
+	elseif id == "Repair" then
+		local hp, after = math.ceil(s.hp), math.ceil(math.min(s.maxHp, s.hp + s.maxHp * 0.5))
+		return if s.hp >= s.maxHp - 0.5 then "YOU ARE FULLY HEALED" else `HEALTH {hp} > {after}`, s.hp < s.maxHp - 0.5
+	elseif id == "Item" then
+		return `YOU HOLD {#s.items} OF {items.Slots}`, true
+	end
+	return if s.secondary then `DROPS YOUR {Game.Secondaries[s.secondary].name}` else "YOU HAVE NONE", true
+end
+
+local spentAt, hadScrap = -9, 0
 local function shop(l: any)
 	local s = Game.state
-	title(l, "VEND-O-MATIC", `YOU HAVE {math.floor(s.scrap)} SCRAP`, GOOD)
-	local cx = Draw.width / 2
+	local cx, now = Draw.width / 2, os.clock()
+	title(l, "VEND-O-MATIC", "", GOOD)
+	local scrap = math.floor(s.scrap)
+	if scrap < hadScrap then
+		spentAt = now
+	end
+	hadScrap = scrap
+	local purse = `{scrap} SCRAP`
+	local pw = Draw.textWidth(purse) + 34
+	l:panel(cx - pw / 2, 40, pw, 20, 110, if now - spentAt < 0.3 then WHITE else GOLD, hex("#2a200c"))
+	l:sprite("scrap", cx - pw / 2 + 14, 50, 118)
+	l:text(purse, cx - pw / 2 + 26, 46, 118, GOLD)
 	for i, item in Game.Run.Shop do
 		local sold = s.shop[item.id]
-		local blocked = false
-		if item.id == "Upgrade" then
-			blocked = true
-			for _, it in s.items do
-				blocked = blocked and it.level >= Game.Items.MaxLevel
+		local why, useful = pitch(item.id)
+		local can = not sold and useful and s.scrap >= item.price
+		local x = cx - 206 + (i - 1) * 104
+		local tone = if can then GOLD else LINE
+		local over, click, y = card(l, "shop" .. i, x, 68, 100, 136, tone, i * 0.04)
+		local name, desc, picture = item.name, item.desc, "big_" .. item.id
+		local new = item.id == "Secondary" and sold and s.secondary -- what came out of the crate
+		if new then
+			name, desc, why = Game.Secondaries[new].name, Game.Secondaries[new].desc, "YOURS NOW"
+		end
+		l:rect(x + 2, y + 2, 96, 46, if can or new then hex(if over then "#4a3a14" else "#2f2610") else hex("#17131f"), 114)
+		if can or new then
+			l:sprite("glow", x + 50, y + 25, 116, { scale = 0.8, tint = GOLD, alpha = if over then 0.9 else 0.5 })
+		end
+		if new then
+			l:sprite("icon_" .. new, x + 50, y + 25, 120, { scale = 2 })
+		else
+			l:sprite(picture, x + 50, y + 25 + (if over and can then math.sin(now * 7) * 1.5 else 0), 120, { tint = if can then WHITE else hex("#6a6478") })
+		end
+		if can then
+			keycap(l, i, x + 4, y + 4)
+		end
+		l:text(name, x + 50, y + 53, 120, if can or new then TEXT else DIM, { align = "c" })
+		for k, line in Draw.wrap(desc:gsub("%. Your old one.*", ""), 94) do
+			l:text(line, x + 50, y + 56 + k * 9, 120, DIM, { align = "c" })
+		end
+		if not sold or new then
+			local lines = Draw.wrap(why, 94)
+			for k, line in lines do
+				l:text(line, x + 50, y + 113 + (k - #lines) * 9 - 5, 120, if useful then GOOD else BAD, { align = "c" })
 			end
 		end
-		local can = not sold and not blocked and s.scrap >= item.price
-		local x = cx - 206 + (i - 1) * 104
-		local _, click, y = card(l, "shop" .. i, x, 70, 100, 126, if can then GOLD else hex("#4a3f6b"), i * 0.04)
-		l:sprite("icon_" .. item.id, x + 50, y + 28, 120, { scale = 2, alpha = if can then 1 else 0.4 })
-		if item.id == "Secondary" and sold and s.secondary then
-			-- What came out of the crate.
-			local card2 = Tip.secondary(s.secondary)
-			card2.note = "YOUR OLD ONE IS ON THE FLOOR"
-			Tip.draw(l, card2, x + 50 - 60, 74, 130, 120)
-			continue
-		end
-		l:text(item.name, x + 50, y + 54, 120, if can then TEXT else DIM, { align = "c" })
-		for k, line in Draw.wrap(item.desc, 88) do
-			l:text(line, x + 50, y + 58 + k * 10, 120, DIM, { align = "c" })
-		end
-		l:text(if sold then "SOLD OUT" elseif blocked then "CAN'T USE" else `{item.price} SCRAP`, x + 50, y + 110, 120, if can then GOLD elseif sold then DIM else BAD, { align = "c" })
+		-- price tag
+		l:rect(x + 2, y + 118, 96, 16, if can then hex(if over then "#7a5a14" else "#4a3a14") else hex("#120f1a"), 114)
+		local short = math.ceil(item.price - s.scrap)
+		local tag = if sold then "SOLD" elseif not useful then "NO USE" elseif short > 0 then `{item.price}, NEED {short} MORE` else `{item.price} SCRAP`
+		l:text(tag, x + 50, y + 123, 120, if can then GOLD elseif sold or not useful then SLATE else BAD, { align = "c" })
 		if not can and click then
 			Sfx.play("deny")
 		end
@@ -739,83 +999,174 @@ local function shop(l: any)
 			Sfx.play("buy")
 		end
 	end
-	local _, leave, y = card(l, "leave", cx - 50, 212, 100, 22, GOOD, 0.2)
-	l:text("DONE", cx, y + 7, 120, GOOD, { align = "c" })
-	if leave then
+	if press(l, "leave", "DONE", cx - 62, 212, 124, 24, GOOD, 110) then
 		Game.shopOpen = false
 	end
 end
 
+local tallied, countedAt, levelSeen, levelledAt = 0, -9, 0, -9 -- results: rewards that have landed, last counting tick, level reached by the bar
 local function results(l: any)
-	local r = Menu.results
+	local r, s, P = Menu.results, Game.state, Game.Progress
 	local cx, now = Draw.width / 2, os.clock()
-	l:rect(0, 0, Draw.width, Draw.height, INK, 100, 0.85)
-	local color = if r.win then GOLD else BAD
-	l:text(if r.win then "CHAPTER CLEAR!" else "GAME OVER", cx, 24, 130, color, { align = "c", size = 4 })
-	local zone = Game.zone(r.chapter)
-	local b = Game.beaten
-	l:text(if r.win and b and b.new then `CHAPTER {b.chapter + 1} UNLOCKED: {Game.zone(b.chapter + 1).name}` elseif r.win then `{zone.name} IS SCRAP` else `{zone.name}, FLOOR {r.floor}` , cx, 62, 130, if r.win and b and b.new then GOLD else TEXT, { align = "c" })
-	if r.nightmare then
-		l:text("NIGHTMARE", cx, 8, 130, BAD, { align = "c" })
+	local age = now - screenAt
+	local left, wide = cx - 228, 284
+	local color, zone, b = if r.win then GOLD else BAD, Game.zone(r.chapter), Game.beaten
+	l:rect(0, 0, Draw.width, Draw.height, INK, 100, 0.9)
+	l:rect(0, 0, Draw.width, 52, color:Lerp(INK, 0.86), 101)
+	l:rect(0, 51, Draw.width, 1, color:Lerp(INK, 0.4), 102)
+	heading(l, if r.win then "CHAPTER CLEAR!" else "GAME OVER", 9, 128, color, 2)
+	local where = if r.win and b and b.new then `CHAPTER {b.chapter + 1} UNLOCKED: {Game.zone(b.chapter + 1).name}` elseif r.win then `{zone.name} IS SCRAP` else `{zone.name}, FLOOR {r.floor}`
+	l:text(if r.nightmare then `NIGHTMARE: {where}` else where, cx, 37, 130, if r.win and b and b.new and now % 0.6 < 0.4 then WHITE elseif r.nightmare then hex("#ff8a96") else TEXT, { align = "c", alpha = enter(0.1) })
+
+	-- Numbers roll up from zero.
+	local k = 1 - (1 - math.clamp((age - 0.25) / 0.9, 0, 1)) ^ 3
+	if k > 0 and k < 1 and now - countedAt > 0.06 then
+		countedAt = now
+		Sfx.play("hover", 1, 0.8 + k * 0.6)
 	end
-	l:text(string.format("TIME %d:%02d", r.time // 60, r.time % 60), cx, 76, 130, DIM, { align = "c" })
-	for i, p in r.stats do
-		local y = 67 + i * 25
-		l:panel(cx - 130, y, 260, 23, 110, Game.color(p.core))
-		l:sprite("face_" .. p.core, cx - 114, y + 11, 120, { scale = 0.6, skin = p.skin })
-		l:text(p.name, cx - 96, y + 8, 120, Game.color(p.core))
-		l:text(`{p.kills} KILLS`, cx + 40, y + 8, 120, TEXT, { align = "r" })
-		l:text(`{p.damage} DMG`, cx + 122, y + 8, 120, TEXT, { align = "r" })
+	local function count(n: number): string
+		return `{math.floor(n * k + 0.5)}`
 	end
-	-- gun parts found this run, newest first. Point at one to read it.
-	local hoverPart: any = nil
-	local count = math.min(3, #Game.found)
-	for i = 1, count do
-		local d = Game.found[#Game.found + 1 - i]
-		local x, y = cx + 138, 48 + i * 44
-		local tone = Game.rarityColor(d.rarity)
-		l:panel(x, y, 96, 40, 110, tone, tone:Lerp(INK, 0.82))
-		l:sprite("glow", x + 17, y + 20, 111, { scale = 0.6, tint = tone, alpha = 0.7 })
-		l:sprite(partIcon(d.id), x + 17, y + 20, 120)
-		for k, line in Draw.wrap(Game.Parts.get(d.id).name, 62) do
-			l:text(line, x + 33, y - 4 + k * 10, 120, TEXT)
+	local clock = string.format("%d:%02d", r.time * k // 60, math.floor(r.time * k) % 60)
+	local floors = Game.phase.floors or Game.Run.Stages
+	if #r.stats == 1 then
+		-- alone: you on the podium, four big numbers next to you
+		local p = r.stats[1]
+		local tone = Game.color(p.core)
+		l:panel(left, 58, 84, 88, 110, tone, tone:Lerp(INK, 0.8))
+		l:sprite("glow", left + 42, 102, 114, { scale = 1.4, tint = tone, alpha = 0.6 })
+		l:sprite("disc", left + 42, 134, 114, { sx = 1.1, sy = 0.2, tint = Color3.new(0, 0, 0), alpha = 0.5 })
+		World.body(l, p.core, if r.win then "taunt" else "idle", math.floor(now * (if r.win then 10 else 5)) % (if r.win then 8 else 6) + 1, Game.loadout(p.core).core, left + 42, 102, 116, { scale = 1.8, skin = p.skin })
+		for i, stat in { { "KILLS", count(p.kills) }, { "DAMAGE", count(p.damage) }, { "TIME", clock }, { "FLOOR", `{r.floor}/{floors}` } } do
+			local x, y = left + 88 + (i - 1) % 2 * 100, 58 + (i - 1) // 2 * 46
+			local on = enter(i * 0.06)
+			if on > 0 then
+				l:panel(x, y + (1 - on) * 12, 96, 42, 110, LINE, PLUM)
+				l:text(stat[1], x + 48, y + 6 + (1 - on) * 12, 120, DIM, { align = "c" })
+				l:text(stat[2], x + 48, y + 19 + (1 - on) * 12, 120, if k < 1 then WHITE else GOLD, { align = "c", size = 2 })
+			end
 		end
-		l:text(Game.Parts.Rarities[d.rarity].name, x + 33, y + 28, 120, tone)
-		if button("found" .. i, x, y, 96, 40) then
-			hoverPart = d
+	else
+		-- together: one row each, the best numbers in gold
+		local most, hardest = 1, 1
+		for _, p in r.stats do
+			most, hardest = math.max(most, p.kills), math.max(hardest, p.damage)
+		end
+		for i, p in r.stats do
+			local y = 58 + (i - 1) * 22
+			local tone = Game.color(p.core)
+			l:panel(left, y, wide, 20, 110, tone, tone:Lerp(INK, 0.84))
+			l:sprite("face_" .. p.core, left + 14, y + 9, 120, { scale = 0.5, skin = p.skin })
+			local name = p.name
+			while Draw.textWidth(string.upper(name)) > 108 do
+				name = name:sub(1, -2)
+			end
+			l:text(name, left + 28, y + 7, 120, tone)
+			l:text(`{count(p.kills)} KILLS`, left + 192, y + 7, 120, if p.kills == most then GOLD else TEXT, { align = "r" })
+			l:text(`{count(p.damage)} DMG`, left + wide - 7, y + 7, 120, if p.damage == hardest then GOLD else TEXT, { align = "r" })
+		end
+	end
+
+	-- the XP bar fills up from where this run started
+	if Game.progress and s and s.core then
+		local total = Game.progress.xp[s.core]
+		local gained = math.min(total, Game.xp and Game.xp.total or 0)
+		local fill = math.clamp((age - 0.9) / 1.3, 0, 1)
+		local level, into, need = P.level(math.floor(total - gained * (1 - fill)))
+		if age < 0.3 then
+			levelSeen = level
+		elseif level > levelSeen then
+			levelSeen, levelledAt = level, now
+			Sfx.play("level")
+		end
+		local fresh = now - levelledAt < 0.35
+		local core, before = Game.color(s.core), (P.level(total - gained))
+		l:panel(left, 150, wide, 40, 110, if fresh then WHITE else LINE, if fresh then hex("#2a4a5a") else PLUM)
+		l:text(`{Game.Cores[s.core].name}, LEVEL {level}`, left + 8, 156, 120, core)
+		l:text(if gained > 0 then `+{math.floor(gained * fill)} XP` else "BEAT A FLOOR FOR XP", left + wide - 8, 156, 120, if gained > 0 then hex("#7fdcff") else DIM, { align = "r" })
+		l:rect(left + 7, 167, wide - 14, 7, Color3.new(0, 0, 0), 116)
+		l:rect(left + 8, 168, wide - 16, 5, hex("#3a3448"), 117)
+		l:rect(left + 8, 168, math.max(1, (wide - 16) * (if level >= P.MaxLevel then 1 else into / need)), 5, if fresh then WHITE else hex("#7fdcff"), 118)
+		-- what the levels gave you, or what the next one will
+		local slotAt: any = nil
+		for _, slot in Game.Parts.Slots do
+			if level > before and slot.level > before and slot.level <= level then
+				slotAt = slot
+			end
+		end
+		local n = level + 1
+		local line = if slotAt then `{slotAt.name} SLOT UNLOCKED` elseif level > before then "LEVEL UP!" elseif level >= P.MaxLevel then "MAX LEVEL" else `{need - into} XP TO LEVEL {n}`
+		l:text(line, left + 8, 178, 120, if level > before then GOLD else DIM)
+	end
+
+	-- the build you ended with
+	if s and s.items then
+		bag(l, left, 196)
+		l:text(if r.win then "THE BUILD THAT DID IT" else "YOUR BUILD", left + 142, 205, 120, DIM)
+	end
+
+	-- What you take home, landing one after the other. Point at a part to read it.
+	local rx, rw = left + wide + 6, 166
+	local rewards: { any } = {}
+	if Game.tickets > 0 then
+		table.insert(rewards, { icon = "ticket", tone = hex("#ff8ad0"), name = `+{Game.tickets} TICKETS`, sub = "FOR SKINS" })
+	end
+	if b and b.crates > 0 then
+		table.insert(rewards, { icon = "chest", tone = GOLD, name = if b.crates == 1 then "SKIN CRATE" else `{b.crates} SKIN CRATES`, sub = "OPEN IT ON THE MAIN MENU" })
+	end
+	for i = #Game.found, 1, -1 do
+		local d = Game.found[i]
+		local tone = Game.rarityColor(d.rarity)
+		table.insert(rewards, { icon = partIcon(d.id), tone = tone, name = Game.Parts.get(d.id).name, sub = `{Game.Parts.Rarities[d.rarity].name} PART`, part = d })
+	end
+	local hoverPart, hoverY: any = nil, 0
+	local step = math.min(33, math.floor(164 / math.max(1, #rewards)))
+	local landed = 0
+	for i, d in rewards do
+		local on = enter(0.35 + i * 0.16, 0.12)
+		if on == 0 then
+			continue
+		end
+		landed += 1
+		local x, y, h = rx + (1 - on) * 30, 58 + (i - 1) * step, step - 3
+		local over = d.part ~= nil and button("found" .. i, rx, y, rw, h)
+		l:panel(x, y, rw, h, 110, if on < 1 or over then WHITE else d.tone, d.tone:Lerp(INK, if over then 0.65 else 0.82))
+		l:sprite("glow", x + 17, y + h / 2, 114, { scale = math.min(0.6, h / 48), tint = d.tone, alpha = 0.7 })
+		l:sprite(d.icon, x + 17, y + h / 2, 120, { scale = if d.icon == "chest" and h < 32 then 0.75 else 1 })
+		l:text(d.name, x + 35, y + (if h >= 24 then math.floor(h / 2) - 9 else math.floor(h / 2) - 4), 120, d.tone:Lerp(WHITE, 0.4))
+		if h >= 24 then
+			l:text(d.sub, x + 35, y + math.floor(h / 2) + 2, 120, d.tone)
+		end
+		if over then
+			hoverPart, hoverY = d.part, y
+		end
+	end
+	if landed > tallied then
+		Sfx.play(if rewards[landed].part then "snap" else "coin")
+	end
+	tallied = landed
+	if #rewards == 0 then
+		l:panel(rx, 58, rw, 60, 110, LINE, PLUM)
+		for i, line in { "NOTHING TO TAKE HOME", "BEAT A FLOOR'S BOSS FOR", "GUN PARTS AND TICKETS" } do
+			l:text(line, rx + rw / 2, 60 + i * 12, 120, if i == 1 then TEXT else DIM, { align = "c" })
 		end
 	end
 	if hoverPart then
-		Tip.draw(l, Tip.part(hoverPart.id, hoverPart.rarity), cx - 24, 92, 200)
+		local tip = Tip.part(hoverPart.id, hoverPart.rarity)
+		Tip.draw(l, tip, rx - Tip.Width - 6, math.clamp(hoverY, 58, 226 - Tip.height(tip)), 200)
 	end
-	if count > 0 then
-		l:text(if #Game.found == 1 then "PART FOUND" else `{#Game.found} PARTS FOUND`, cx + 186, 81, 120, GOLD, { align = "c" })
+
+	-- what now
+	if press(l, "menu", "MAIN MENU", left, 232, 110, 26, SLATE, 110) then
+		Menu.send("restart")
 	end
-	local s = Game.state
-	if Game.progress and s and s.core then
-		local level, into, need = Game.Progress.level(Game.progress.xp[s.core])
-		local gained = Game.xp and Game.xp.total or 0
-		l:text(`{Game.Cores[s.core].name} LEVEL {level}`, cx - 60, 200, 130, Game.color(s.core))
-		l:text(if gained > 0 then `+{gained} XP` else "BEAT A FLOOR FOR XP", cx + 60, 200, 130, if gained > 0 then hex("#7fdcff") else DIM, { align = "r" })
-		l:rect(cx - 61, 210, 122, 7, Color3.new(0, 0, 0), 128)
-		l:rect(cx - 60, 211, 120, 5, hex("#3a3448"), 129)
-		l:rect(cx - 60, 211, 120 * (if level >= Game.Progress.MaxLevel then 1 else into / need), 5, hex("#7fdcff"), 130)
-	end
-	-- tickets and crates, left side
-	if Game.tickets > 0 then
-		l:panel(cx - 234, 92, 96, 26, 110, hex("#ff8ad0"), hex("#2a1426"))
-		l:sprite("ticket", cx - 220, 105, 120)
-		l:text(`+{Game.tickets}`, cx - 205, 101, 120, hex("#ff8ad0"))
-		if b and b.crates > 0 then
-			l:panel(cx - 234, 122, 96, 40, 110, GOLD, hex("#2a200c"))
-			l:sprite("chest", cx - 214, 142, 120)
-			l:text(if b.crates == 1 then "SKIN" else `{b.crates} SKIN`, cx - 194, 132, 120, GOLD)
-			l:text(if b.crates == 1 then "CRATE" else "CRATES", cx - 194, 144, 120, GOLD)
+	local go = if r.win then r.chapter + 1 else r.chapter
+	local dark = r.nightmare and (not r.win or Game.progress ~= nil and go <= Game.progress.best)
+	local tone = if dark then BAD else GOLD
+	if press(l, "again", if r.win then `PLAY CHAPTER {go}: {Game.zone(go).short}` else "TRY AGAIN", left + 116, 232, 340, 26, if now % 0.8 < 0.4 then tone else tone:Lerp(WHITE, 0.35), 110, true) then
+		if s and s.core then
+			again = { core = s.core, chapter = go, nightmare = dark, at = now }
 		end
-	end
-	local _, again, y = card(l, "again", cx - 62, 226, 124, 24, GOLD, 0.2)
-	l:text(if math.floor(now * 2.5) % 2 == 0 then "CONTINUE?" else "INSERT COIN", cx, y + 8, 120, GOLD, { align = "c" })
-	if again then
 		Menu.send("restart")
 	end
 end
@@ -857,26 +1208,47 @@ function Menu.togglePause()
 	end
 end
 
-local function textButton(l: any, id: string, text: string, y: number, edge: Color3, width: number?): boolean
-	local w = width or 130
-	local x = Draw.width / 2 - w / 2
-	local over, click = button(id, x, y, w, 22)
-	l:panel(x, y, w, 22, 160, if over then edge:Lerp(WHITE, 0.4) else edge, if over then hex("#2c2440") else hex("#1d182a"))
-	l:text(text, Draw.width / 2, y + 7, 168, if over then WHITE else TEXT, { align = "c" })
-	return click
+-- Gamepad B and the bumpers inside menus. Returns whether it did something.
+function Menu.pad(action: string): boolean
+	local now = Menu.current()
+	if action == "reload" then
+		if overlay ~= "" then
+			Menu.togglePause()
+		elseif now == "choice" and replacing then
+			replacing, screenAt = nil, os.clock()
+			Sfx.play("ui")
+		elseif now == "shop" then
+			Game.shopOpen = false
+			Sfx.play("ui")
+		else
+			return false
+		end
+		return true
+	elseif action == "ability" or action == "secondary" then
+		turned = if action == "ability" then -1 else 1
+		return true
+	end
+	return false
 end
 
-local function backdrop(l: any, heading: string)
-	l:rect(0, 0, Draw.width, Draw.height, INK, 150, 0.8)
-	l:text(heading, Draw.width / 2, 11, 168, GOLD, { align = "c", size = 3 })
+local function textButton(l: any, id: string, text: string, y: number, edge: Color3, width: number?): boolean
+	local w = width or 130
+	return press(l, id, text, Draw.width / 2 - w / 2, y, w, 24, edge, 160)
+end
+
+local function backdrop(l: any, text: string)
+	if inRun() then
+		l:rect(0, 0, Draw.width, Draw.height, INK, 150, 0.88)
+	else
+		hall(l)
+		l:rect(0, 0, Draw.width, Draw.height, INK, 150, 0.84)
+	end
+	heading(l, text, 9, 166, GOLD)
 end
 
 local function pausePage(l: any)
 	local s = Game.state
 	backdrop(l, "PAUSED")
-	if not Clock.paused then
-		l:text("YOUR TEAM IS STILL FIGHTING", Draw.width / 2, 42, 168, BAD, { align = "c" })
-	end
 	-- Your build. Hover an item to read what it does.
 	local list = {}
 	for _, it in s.items do
@@ -889,29 +1261,31 @@ local function pausePage(l: any)
 		end
 	end
 	local cx = Draw.width / 2
-	l:text(if #list == 0 then "NO ITEMS YET" else "YOUR ITEMS AND GUN PARTS. POINT AT ONE TO READ IT", cx, 86, 168, DIM, { align = "c" })
 	if s.secondary then
 		table.insert(list, 1, { id = s.secondary, level = 0, card = Tip.secondary(s.secondary) })
 	end
 	table.insert(list, 1, { id = "ab_" .. s.core, level = 0, card = Tip.ability(s.core) })
+	l:text(if not Clock.paused then "YOUR TEAM IS STILL FIGHTING" elseif Input.mode == "touch" then "TAP ANYTHING YOU CARRY TO READ IT" else "POINT AT ANYTHING YOU CARRY TO READ IT", cx, 40, 168, if Clock.paused then DIM else BAD, { align = "c" })
 	local shown: any = nil
 	for i, it in list do
 		local x = cx - #list * 15 + (i - 1) * 30 + 2
 		local over = button("item" .. i, x, 54, 26, 26)
 		local card = it.card or (if Game.Parts.get(it.id) then Tip.part(it.id, Game.rarity(it.id)) else Tip.item(it.id, it.level))
-		l:panel(x, 54, 26, 26, 160, if over then WHITE else card.tone)
-		l:sprite(card.icon, x + 13, 67, 166)
+		local y = 54 + (1 - enter(i * 0.02)) * 10
+		l:panel(x, y, 26, 26, 160, if over then WHITE else card.tone, if over then card.tone:Lerp(INK, 0.6) else card.tone:Lerp(INK, 0.86))
+		l:sprite(card.icon, x + 13, y + 13, 166)
 		for k = 1, it.level do
-			l:rect(x + 4 + (k - 1) * 5, 75, 4, 2, GOLD, 167)
+			l:rect(x + 4 + (k - 1) * 6, y + 21, 5, 2, GOLD, 167)
 		end
 		if over then
 			shown = card
 		end
 	end
 	-- the floor so far, left of the buttons
-	local mx = cx - 152
-	l:panel(mx - 82, 100, 156, 116, 160, hex(Game.zone().color), hex("#151021"))
-	l:text(`{Game.zone().short}, FLOOR {Game.phase.floor}`, mx - 4, 104, 168, hex(Game.zone().color), { align = "c" })
+	local mx, tone = cx - 152, hex(Game.zone().color)
+	l:panel(mx - 82, 90, 156, 154, 160, tone, hex("#151021"))
+	l:rect(mx - 80, 92, 152, 14, tone:Lerp(INK, 0.75), 164)
+	l:text(`{Game.zone().short}, FLOOR {Game.phase.floor}`, mx - 4, 95, 168, tone, { align = "c" })
 	-- Cells as large as the floor allows: they are buttons while nothing is fighting you.
 	local x1, x2, y1, y2 = 99, -99, 99, -99
 	for _, r in Game.phase.map do
@@ -929,35 +1303,63 @@ local function pausePage(l: any)
 			return over
 		end
 		else nil)
-	l:text(if not calm then "CLEAR THE ROOM TO TELEPORT" elseif Input.mode == "touch" then "TAP A ROOM TO TELEPORT" else "CLICK A ROOM TO TELEPORT", mx - 4, 221, 168, if calm then GOOD else DIM, { align = "c" })
+	l:text(if calm then `{verb()} A ROOM TO TELEPORT` else "CLEAR THE ROOM TO TELEPORT", mx - 4, 222, 168, if calm then GOOD else DIM, { align = "c" })
 	l:text("GOLD DOT: LOOT LEFT BEHIND", mx - 4, 232, 168, DIM, { align = "c" })
 	if target then
 		Menu.open("")
 		Menu.send("warp", target.x, target.y)
 		return
 	end
-	if shown then -- shown beside the buttons so nothing moves around
-		Tip.draw(l, shown, cx + 76, 100, 170)
+	-- right of the buttons: what you are pointing at, or how the run is going
+	if shown then
+		Tip.draw(l, shown, cx + 76, 90, 170)
+	else
+		local color = Game.color(s.core)
+		l:panel(cx + 78, 90, 156, 154, 160, color, hex("#151021"))
+		l:rect(cx + 80, 92, 152, 14, color:Lerp(INK, 0.75), 164)
+		l:text("THIS RUN", cx + 156, 95, 168, color, { align = "c" })
+		local level = if Game.progress then (Game.Progress.level(Game.progress.xp[s.core])) else 0
+		local rows = {
+			{ "CHAPTER", `{Game.phase.chapter or 1}`, TEXT }, { "FLOOR", `{Game.phase.floor} OF {Game.phase.floors or Game.Run.Stages}`, TEXT },
+			{ "HEALTH", `{math.ceil(s.hp)}/{math.ceil(s.maxHp)}`, if s.hp < s.maxHp * 0.3 then BAD else GOOD }, { "SCRAP", `{math.floor(s.scrap)}`, GOLD },
+			{ "ITEMS", `{#s.items} OF {Game.Items.Slots}`, TEXT }, { "PARTS FOUND", `{#Game.found}`, TEXT }, { "TICKETS EARNED", `{Game.tickets}`, hex("#ff8ad0") },
+			{ `{Game.Cores[s.core].name} LEVEL`, `{level}`, hex("#7fdcff") },
+		}
+		for i, row in rows do
+			local y = 95 + i * 16
+			l:text(row[1], cx + 86, y, 168, DIM)
+			l:text(row[2], cx + 226, y, 168, row[3], { align = "r" })
+			if i > 1 then
+				l:rect(cx + 86, y - 5, 140, 1, hex("#2a2338"), 164)
+			end
+		end
+		if Game.phase.nightmare then
+			l:text("NIGHTMARE", cx + 156, 232, 168, BAD, { align = "c" })
+		end
 	end
-	if textButton(l, "resume", "RESUME", 100, GOOD) then
+	if textButton(l, "resume", "RESUME", 90, GOOD) then
 		Menu.open("")
-	elseif textButton(l, "build", "GUN SETUP", 126, Game.color(s.core)) then
+	elseif textButton(l, "build", "GUN SETUP", 120, Game.color(s.core)) then
 		Menu.toggleBuild()
-	elseif textButton(l, "settings", "SETTINGS", 152, hex("#6d6486")) then
+	elseif textButton(l, "settings", "SETTINGS", 150, SLATE) then
 		Menu.open("settings")
-	elseif textButton(l, "controls", "CONTROLS", 178, hex("#6d6486")) then
+	elseif textButton(l, "controls", "CONTROLS", 180, SLATE) then
 		Menu.open("controls")
-	elseif textButton(l, "quit", "MAIN MENU", 204, hex("#ff5a6e")) then
+	elseif textButton(l, "quit", "MAIN MENU", 220, hex("#ff5a6e")) then
 		Menu.open("quit")
 	end
 end
 
 local function quitPage(l: any)
 	backdrop(l, "LEAVE THE RUN?")
-	l:text("YOU WILL LOSE ALL ITEMS AND PROGRESS FROM THIS RUN", Draw.width / 2, 80, 168, TEXT, { align = "c" })
-	if textButton(l, "no", "KEEP PLAYING", 112, GOOD) then
+	local cx = Draw.width / 2
+	l:panel(cx - 130, 64, 260, 74, 160, BAD, hex("#1c1019"))
+	for i, line in { { "YOU LOSE", BAD }, { "YOUR ITEMS, SCRAP AND PROGRESS IN THIS CHAPTER", TEXT }, { "YOU KEEP", GOOD }, { "GUN PARTS, XP AND TICKETS", TEXT } } do
+		l:text(line[1], cx, 59 + i * 13 + (if i > 2 then 6 else 0), 168, line[2], { align = "c" })
+	end
+	if textButton(l, "no", "KEEP PLAYING", 152, GOOD, 160) then
 		Menu.open("pause")
-	elseif textButton(l, "yes", "LEAVE", 142, hex("#ff5a6e")) then
+	elseif textButton(l, "yes", "LEAVE", 184, hex("#ff5a6e"), 160) then
 		Menu.open("")
 		Menu.send("leave")
 	end
@@ -969,12 +1371,14 @@ local function settingsPage(l: any)
 	if not Input.down then
 		dragging = nil
 	end
+	local step = math.min(21, 176 // #Options)
 	for i, o in Options do
-		local y = 30 + i * 21
+		local y = 25 + step + (i - 1) * step
 		local value = Settings[o.id]
 		local x, w = cx + 14, 110
-		local over, click = button((if o.kind == "slider" then "slider" else "toggle") .. o.id, cx - 150, y - 6, 300, 21)
-		l:rect(cx - 150, y - 6, 300, 19, if over then hex("#2c2440") else hex("#1d182a"), 160)
+		local over, click = button((if o.kind == "slider" then "slider" else "toggle") .. o.id, cx - 150, y - 6, 300, step)
+		l:rect(cx - 150, y - 6, 300, step - 2, if over then LIT else PLUM, 160)
+		l:rect(cx - 150, y - 6, 2, step - 2, if over then GOLD else LINE, 161)
 		l:text(o.name, cx - 142, y + 1, 168, if over then WHITE else TEXT)
 		local new = value
 		if o.kind == "slider" then
@@ -1010,12 +1414,12 @@ local function settingsPage(l: any)
 			Sfx.play("hover")
 		end
 	end
-	if textButton(l, "reset", "RESET TO DEFAULT", 212, hex("#6d6486")) then
+	if press(l, "reset", "RESET TO DEFAULT", cx - 150, 228, 146, 26, SLATE, 160) then
 		for _, o in Options do
 			Settings[o.id] = o.default
 		end
 		changed = true
-	elseif textButton(l, "back", "BACK", 236, GOOD) then
+	elseif press(l, "back", "BACK", cx + 4, 228, 146, 26, GOOD, 160) then
 		Menu.open(if inRun() then "pause" else "")
 	end
 end
@@ -1046,7 +1450,7 @@ local function partsPage(l: any)
 	backdrop(l, if looking then "GUN SETUP" else "GUN PARTS")
 	local Parts, P, data = Game.Parts, Game.Progress, Game.progress
 	local cx, now = Draw.width / 2, os.clock()
-	if textButton(l, "back", "BACK", 242, GOOD) then
+	if textButton(l, "back", "BACK", 239, GOOD) then
 		if not looking then
 			table.clear(Game.fresh)
 		end
@@ -1064,6 +1468,11 @@ local function partsPage(l: any)
 		l:sprite("face_" .. partsCore, cx - 211, 54, 166, { scale = 0.8, skin = Game.skin(partsCore) })
 		l:text(`{Game.Cores[partsCore].name}, LEVEL {P.level(data.xp[partsCore])}`, cx - 194, 45, 168, color)
 		l:text("PARTS CAN ONLY BE CHANGED BETWEEN RUNS, ON THE MAIN SCREEN", cx - 194, 57, 168, TEXT)
+	end
+	if turned ~= 0 and not looking then
+		local n = #Game.Cores.Order
+		partsCore = Game.Cores.Order[((table.find(Game.Cores.Order, partsCore) or 1) - 1 + turned) % n + 1]
+		Sfx.play("switch")
 	end
 	for i, id in if looking then {} else Game.Cores.Order do
 		local tw = 460 / #Game.Cores.Order
@@ -1106,7 +1515,12 @@ local function partsPage(l: any)
 			l:sprite("glow", sx + 14, sy + 14, 176, { scale = 0.4, tint = edge, alpha = 0.8 })
 			l:sprite(partIcon(id), sx + 14, sy + 14, 177)
 		else
-			l:text(if locked then `LV{slot.level}` else "+", sx + 14, sy + 11, 177, if locked then BAD else DIM, { align = "c" })
+			if locked then
+				l:sprite("lock", sx + 14, sy + 9, 177)
+				l:text(`LV{slot.level}`, sx + 14, sy + 17, 178, DIM, { align = "c" })
+			else
+				l:text("+", sx + 14, sy + 11, 177, DIM, { align = "c" })
+			end
 		end
 		l:text(slot.name, if left then sx + 32 else sx - 4, if up then sy + 1 else sy + 20, 177, if on then WHITE else DIM, { align = if left then "l" else "r" })
 		if click then
@@ -1143,8 +1557,8 @@ local function partsPage(l: any)
 		end
 		l:sprite(partIcon(id), rx + 19, ry + 17, 167, if rarity > 0 then { scale = if over then 1.15 else 1 } else { tint = Color3.new(0, 0, 0), alpha = 0.7 })
 		l:text(part.name, rx + 38, ry + 8, 168, if rarity > 0 then tone:Lerp(WHITE, 0.5) else hex("#6d6486"))
-		l:text(if rarity > 0 then Parts.Rarities[rarity].name else "NOT FOUND YET", rx + 38, ry + 20, 168, if rarity > 0 then tone else hex("#5a5270"))
-		local note = if equipped then "EQUIPPED" elseif rarity == 0 then "" elseif locked then `LEVEL {slot.level}` elseif Game.fresh[id] then "NEW" elseif over and not looking then "EQUIP" else ""
+		l:text(if rarity > 0 then Parts.Rarities[rarity].name else "NOT FOUND YET. BOSSES DROP IT", rx + 38, ry + 20, 168, if rarity > 0 then tone else hex("#5a5270"))
+		local note = if equipped then "EQUIPPED" elseif rarity == 0 then "" elseif looking then "" elseif locked then `LEVEL {slot.level}` elseif Game.fresh[id] then "NEW" elseif over then "EQUIP" else ""
 		l:text(note, rx + rw - 7, ry + 8, 168, if locked then BAD else GOLD, { align = "r" })
 		for k = 1, 4 do -- how far this part has come
 			l:rect(rx + rw - 34 + (k - 1) * 7, ry + 22, 5, 4, if k <= rarity then Game.rarityColor(math.max(k, rarity)) else hex("#3a3448"), 168)
@@ -1154,8 +1568,8 @@ local function partsPage(l: any)
 			Sfx.play(if equipped then "ui" else "snap")
 		end
 	end
-	l:text(if locked then `{slot.name}: UNLOCKS AT LEVEL {slot.level}` else slot.name, rx, 77, 168, if locked then BAD else TEXT)
-	l:text(`{owned}/{#list} FOUND`, rx + rw, 77, 168, DIM, { align = "r" })
+	l:text(if locked then `{slot.name}: OPENS AT LEVEL {slot.level}, YOU ARE {level}` else slot.name, rx, 77, 168, if locked then BAD else TEXT)
+	l:text(`{owned}/{#list} FOUND`, rx + rw - 1, 77, 168, DIM, { align = "r" })
 
 	-- what the hovered or equipped part does
 	l:panel(x, 170, 222, 66, 160, if show then Game.rarityColor(data.parts[show] or 0) else hex("#4a3f6b"))
@@ -1170,19 +1584,25 @@ local function partsPage(l: any)
 			l:text(line, x + 7, 186 + k * 9, 168, DIM)
 		end
 		statLines(l, Parts.lines(show, math.max(rarity, base)), x + 106, 176, 112, 168, "l")
+		local worn = loadout[partsSlot]
+		if rarity > 0 and worn and worn ~= show and not part.core then
+			l:text("INSTEAD OF", x + 106, 215, 168, DIM)
+			l:text(Parts.get(worn).name, x + 106, 224, 168, Game.rarityColor(data.parts[worn]))
+		end
 	else
 		l:text("BOSSES DROP GUN PARTS.", x + 111, 186, 168, TEXT, { align = "c" })
 		l:text("BETTER COPIES REPLACE WORSE ONES.", x + 111, 198, 168, DIM, { align = "c" })
 		l:text("LEVELS UNLOCK SLOTS AND IMPROVE LUCK.", x + 111, 210, 168, DIM, { align = "c" })
 	end
-	l:text(if level >= P.MaxLevel then "MAX LEVEL" else `{into}/{need} XP`, x, 243, 168, DIM)
+	l:text(if level >= P.MaxLevel then "MAX LEVEL" else `LEVEL {level + 1} IN {need - into} XP`, x + 1, 243, 168, DIM)
 	if level < P.MaxLevel then
 		local n = level + 1
 		local reward = if n < P.LevelRewardsFrom
 			then "NEW SLOT"
 			elseif n % P.LevelPartEvery == 0 then `{P.LevelTickets} TICKETS + RARE PART`
 			else `{P.LevelTickets} TICKETS`
-		l:text("NEXT: " .. reward, x + 140, 243, 168, GOLD, { align = "r" })
+		l:text(reward, cx + 227, 243, 168, GOLD, { align = "r" })
+		l:text(`REWARD FOR LEVEL {n}`, cx + 227, 253, 168, DIM, { align = "r" })
 	end
 	l:rect(x - 1, 253, 142, 7, Color3.new(0, 0, 0), 160)
 	l:rect(x, 254, 140, 5, hex("#3a3448"), 161)
@@ -1192,10 +1612,11 @@ end
 ---------------------------------------------------------------- skins
 
 local skinCore, trying = "Fire", nil :: string? -- trying: the skin being previewed
+local buying, buyingAt = nil :: string?, -9 -- skin waiting for a second click, so nobody spends tickets by accident
 local crate, crateAt = nil :: any, -9 -- what the last crate held and when it opened
 
 function Menu.openSkins(core: string)
-	skinCore, trying, crate = core, Game.skin(core), nil
+	skinCore, trying, crate, buying = core, Game.skin(core), nil, nil
 	Menu.open("skins")
 end
 
@@ -1234,7 +1655,7 @@ local function crateScreen(l: any)
 		l:sprite("ticket", cx, 118, 260, { scale = 4 * grow, rot = math.sin(now * 3) * 6 })
 		l:text(`+{crate.tickets} TICKETS`, cx, 178, 270, tone:Lerp(WHITE, 0.4), { align = "c", size = 2 })
 	end
-	l:text(if math.floor(now * 2) % 2 == 0 then "CLICK TO CONTINUE" else "", cx, 244, 270, DIM, { align = "c" })
+	l:text(if math.floor(now * 2) % 2 == 0 then `{if Input.mode == "gamepad" then "PRESS A" else verb()} TO CONTINUE` else "", cx, 244, 270, DIM, { align = "c" })
 	if t > 1.9 and (Input.click or Input.accept) then
 		if skin and not crate.duplicate then
 			skinCore, trying = skin.core, skin.id
@@ -1248,13 +1669,19 @@ local function skinsPage(l: any)
 	backdrop(l, "SKINS")
 	local S, P, data = Game.Skins, Game.Progress, Game.progress
 	local cx, now = Draw.width / 2, os.clock()
-	if textButton(l, "back", "BACK", 242, GOOD) and not crate then
+	if textButton(l, "back", "BACK", 239, GOOD) and not crate then
 		Menu.open("")
 		return
 	end
 	if not data then
 		l:text("LOADING...", cx, 120, 168, DIM, { align = "c" })
 		return
+	end
+	if turned ~= 0 and not crate then
+		local n = #Game.Cores.Order
+		skinCore = Game.Cores.Order[((table.find(Game.Cores.Order, skinCore) or 1) - 1 + turned) % n + 1]
+		trying, buying = data.wearing[skinCore], nil
+		Sfx.play("switch")
 	end
 	for i, id in Game.Cores.Order do
 		local tw = 460 / #Game.Cores.Order
@@ -1265,7 +1692,7 @@ local function skinsPage(l: any)
 		l:sprite("face_" .. id, x + 17, 54, 166, { scale = 0.8, skin = data.wearing[id] })
 		l:text(Game.Cores[id].name, x + 34, 51, 168, if on then color else DIM)
 		if click and not crate then
-			skinCore, trying = id, data.wearing[id]
+			skinCore, trying, buying = id, data.wearing[id], nil
 		end
 	end
 	local core, color = skinCore, Game.color(skinCore)
@@ -1288,12 +1715,15 @@ local function skinsPage(l: any)
 	end
 	World.body(l, core, anim, frame, nil, x + 95, y + 68, 168, { scale = 2.6, skin = trying })
 	-- tickets and crates
-	l:sprite("ticket", x + 13, 215, 168)
-	l:text(`{P.tickets(data)} TICKETS`, x + 28, 211, 168, hex("#ff8ad0"))
+	l:sprite("ticket", x + 11, 217, 168)
+	l:text(`{P.tickets(data)} TICKETS`, x + 26, 213, 168, hex("#ff8ad0"))
 	local crates = P.crates(data)
-	local cOver, cClick = button("crate", x + 98, 205, 92, 20)
-	l:panel(x + 98, 205, 92, 20, 160, if crates == 0 then hex("#3a3448") elseif cOver then WHITE elseif math.sin(now * 6) > 0 then GOLD else hex("#a8700f"), if crates > 0 then hex("#3a2a0c") else nil)
-	l:text(if crates > 0 then `OPEN CRATE ({crates})` else "NO CRATES", x + 144, 211, 168, if crates > 0 then GOLD else hex("#6d6486"), { align = "c" })
+	local cClick = press(l, "crate", if crates > 0 then `OPEN CRATE ({crates})` else "NO CRATES", x + 90, 205, 100, 26, if crates == 0 then hex("#3a3448") elseif math.sin(now * 6) > 0 then GOLD else hex("#a8700f"), 160)
+	if crates == 0 then
+		l:text("BEAT A NIGHTMARE", x + 1, 243, 168, DIM)
+		l:text("CHAPTER FOR A CRATE", x + 1, 253, 168, DIM)
+	end
+	l:text("BOSSES PAY TICKETS", cx + 227, 248, 168, DIM, { align = "r" })
 	if cClick and not crate then
 		if crates > 0 then
 			Menu.send("openCrate")
@@ -1302,6 +1732,9 @@ local function skinsPage(l: any)
 		end
 	end
 	-- the rack
+	if now - buyingAt > 4 then
+		buying = nil
+	end
 	local rows: { any } = { { name = "ORIGINAL", rarity = 0 } }
 	for _, s in S.of(core) do
 		table.insert(rows, s)
@@ -1327,8 +1760,15 @@ local function skinsPage(l: any)
 		elseif pass then
 			l:text("BUY WITH ROBUX", rx + rw - 8, ry + 10, 168, GOOD, { align = "r" })
 		else
-			l:sprite("ticket", rx + rw - 14, ry + 13, 168)
-			l:text(`{price}`, rx + rw - 28, ry + 10, 168, if P.tickets(data) >= price then hex("#ff8ad0") else BAD, { align = "r" })
+			local short = price - P.tickets(data)
+			if buying == s.id then
+				l:text(if now % 0.5 < 0.3 then `{verb()} AGAIN TO BUY` else "", rx + rw - 30, ry + 10, 168, GOLD, { align = "r" })
+			elseif short > 0 and over then
+				l:text(`{short} MORE TO GO`, rx + rw - 30, ry + 10, 168, BAD, { align = "r" })
+			else
+				l:text(`{price}`, rx + rw - 30, ry + 10, 168, if short <= 0 then hex("#ff8ad0") else SLATE, { align = "r" })
+			end
+			l:sprite("ticket", rx + rw - 16, ry + 13, 168, { tint = if short <= 0 then WHITE else hex("#8a80a8") })
 		end
 		if click and not crate then
 			if owned then
@@ -1337,8 +1777,14 @@ local function skinsPage(l: any)
 			elseif pass then
 				game:GetService("MarketplaceService"):PromptGamePassPurchase(game:GetService("Players").LocalPlayer, pass)
 			elseif P.tickets(data) >= price then
-				Menu.send("buySkin", s.id)
-				Sfx.play("buy")
+				if buying == s.id then
+					Menu.send("buySkin", s.id)
+					Menu.send("wearSkin", core, s.id)
+					Sfx.play("buy")
+					buying = nil
+				else
+					buying, buyingAt = s.id, now
+				end
 			else
 				Sfx.play("deny")
 			end
@@ -1353,15 +1799,16 @@ local function controlsPage(l: any)
 	backdrop(l, "CONTROLS")
 	local cx = Draw.width / 2
 	local column = if Input.mode == "touch" then 4 elseif Input.mode == "gamepad" then 3 else 2
+	local step = math.min(15, 172 // #Input.guide)
 	for i, row in Input.guide do
-		local y = 34 + i * 15
-		l:rect(cx - 120, y - 4, 240, 15, if i % 2 == 0 then hex("#1d182a") else hex("#262036"), 160)
-		l:text(row[1], cx - 112, y, 168, TEXT)
-		l:text(row[column], cx + 112, y, 168, GOLD, { align = "r" })
+		local y = 38 + (i - 1) * step
+		l:rect(cx - 150, y, 300, step, if i % 2 == 0 then PLUM else hex("#262036"), 160)
+		l:text(row[1], cx - 142, y + step // 2 - 3, 168, TEXT)
+		l:text(row[column], cx + 142, y + step // 2 - 3, 168, GOLD, { align = "r" })
 	end
-	l:text("RELOAD: PRESS IT AGAIN IN THE GOLD WINDOW FOR A BOOST", cx, 210, 168, DIM, { align = "c" })
-	if textButton(l, "back", "BACK", 230, GOOD) then
-		Menu.open("pause")
+	l:text("RELOAD: PRESS IT AGAIN IN THE GOLD WINDOW FOR A BOOST", cx, 214, 168, GOOD, { align = "c" })
+	if press(l, "back", "BACK", cx - 73, 230, 146, 26, GOOD, 160) then
+		Menu.open(if inRun() then "pause" else "")
 	end
 end
 
@@ -1370,7 +1817,7 @@ end
 Menu.key = 0
 function Menu.current(): string
 	local s, phase = Game.state, Game.phase.phase
-	if overlay ~= "" and (Game.playing() or (overlay == "settings" or overlay == "parts" or overlay == "skins") and phase ~= "results") then
+	if overlay ~= "" and (Game.playing() or (overlay == "settings" or overlay == "controls" or overlay == "parts" or overlay == "skins") and phase ~= "results") then
 		return overlay
 	end
 	if phase == "results" then
@@ -1385,9 +1832,55 @@ function Menu.current(): string
 	return ""
 end
 
+-- Where a gamepad starts on each screen.
+local START: { [string]: string } = {
+	arcade = "coin", choice = "card1", shop = "shop1", results = "again", pause = "resume", settings = "slider" .. Options[1].id, controls = "back", quit = "no", parts = "slotcore", skins = "skin1",
+}
+
+-- Blinking corners around the button a gamepad is on.
+local function brackets(l: any)
+	local b = nil
+	for _, x in buttons do
+		b = if x.id == focus then x else b
+	end
+	if Input.mode ~= "gamepad" or not b or focus == "coin" or focus == "gun" or focus == "body" or crate then
+		return
+	end
+	local grow = if os.clock() % 0.5 < 0.25 then 2 else 3
+	for _, dx in { -1, 1 } do
+		for _, dy in { -1, 1 } do
+			local x, y = b.x + dx * (b.w / 2 + grow), b.y + dy * (b.h / 2 + grow)
+			for i, c in { INK, GOLD } do
+				local o, long, thick = 2 - i, if i == 1 then 9 else 7, if i == 1 then 4 else 2
+				l:rect(if dx < 0 then x - o else x - long + o, if dy < 0 then y - o else y - thick + o, long, thick, c, 286 + i)
+				l:rect(if dx < 0 then x - o else x - thick + o, if dy < 0 then y - o else y - long + o, thick, long, c, 286 + i)
+			end
+		end
+	end
+end
+
+-- Pages of the main menu change behind a blocky diagonal wipe.
+local function wipe(l: any)
+	local t = (os.clock() - wipeAt) / 0.3
+	if t >= 1 then
+		return
+	end
+	local size = 30
+	local across, down = math.ceil(Draw.width / size), math.ceil(Draw.height / size)
+	for i = 0, across do
+		for j = 0, down do
+			local k = math.clamp(1.5 + (i + j) / (across + down) * 1.5 - t * 3, 0, 1)
+			k = math.floor(k * 5 + 0.5) / 5
+			if k > 0 then
+				l:rect(i * size + size * (1 - k) / 2, j * size + size * (1 - k) / 2, size * k, size * k, INK, 285)
+			end
+		end
+	end
+end
+
 function Menu.draw(l: any)
 	-- The run ended while a pause page was open.
-	if overlay ~= "" and not Game.playing() and ((overlay ~= "settings" and overlay ~= "parts" and overlay ~= "skins") or Game.phase.phase == "results") then
+	if overlay ~= "" and not Game.playing() and ((overlay ~= "settings" and overlay ~= "controls" and overlay ~= "parts" and overlay ~= "skins") or Game.phase.phase == "results") then
 		overlay = ""
 	end
 	local now = Menu.current()
@@ -1397,14 +1890,20 @@ function Menu.draw(l: any)
 		key = "choice:" .. Game.state.choice.id
 	end
 	if key ~= screen then
+		-- Only between full pages: in a run the game should come back at once.
+		if screen ~= "" and now ~= "" and not Game.playing() and now ~= "results" then
+			wipeAt = os.clock()
+		end
 		screen, screenAt = key, os.clock()
 		if now == "choice" and Game.state.choice.chest and Game.state.choice.id ~= seenChest then
 			introAt, burstPlayed, seenChest = screenAt, false, Game.state.choice.id
 		else
 			introAt = -9
 		end
-		replacing, focus, hovered = nil, 1, ""
-		wantFocus = if key == "arcade" then "coin" else nil
+		replacing, hovered, focus, tallied = nil, "", START[now] or "", 0
+		if Input.mode == "touch" then
+			Input.pointer = Vector2.new(-99, -99) -- the last tap belongs to the old screen
+		end
 	end
 	Game.menuOpen = now ~= ""
 	l.zoom = 1
@@ -1433,13 +1932,17 @@ function Menu.draw(l: any)
 	end
 	if now == "arcade" and os.clock() - noticeAt < 3 then
 		local wide = Draw.textWidth(noticeText) + 20
-		l:panel(math.floor(Draw.width / 2 - wide / 2), 120, wide, 20, 270, BAD)
+		l:panel(math.floor(Draw.width / 2 - wide / 2), 120, wide, 20, 270, noticeTone)
 		l:text(noticeText, Draw.width / 2, 126, 276, WHITE, { align = "c" })
 	end
 	if now == "" then
 		Menu.resetArcade()
 	end
-	Menu.key = 0
+	if now ~= "" then
+		brackets(l)
+		wipe(l)
+	end
+	Menu.key, turned = 0, 0
 	if now ~= "" and Input.mode == "keyboard" then
 		l:sprite("pointer", Input.pointer.X + 5, Input.pointer.Y + 7, 290)
 	end

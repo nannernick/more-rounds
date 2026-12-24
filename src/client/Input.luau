@@ -35,6 +35,7 @@ Input.guide = {
 local aimTouch: InputObject? = nil
 local menuTouch: InputObject? = nil
 local peekTouch: InputObject? = nil
+local pushed = false -- left stick is already pushed over: one menu step per push
 
 local function toArt(p: Vector3 | Vector2): Vector2
 	local inset = game:GetService("GuiService"):GetGuiInset()
@@ -114,6 +115,13 @@ UserInputService.InputChanged:Connect(function(input)
 	if input.KeyCode.Name == "Thumbstick2" then
 		local v = Vector2.new(input.Position.X, -input.Position.Y)
 		Input.stick = if v.Magnitude > 0.25 then v else nil
+	elseif input.KeyCode.Name == "Thumbstick1" then
+		local x, y = input.Position.X, -input.Position.Y
+		local far = math.max(math.abs(x), math.abs(y))
+		if far > 0.65 and not pushed and Game.menuOpen then
+			Input.nav = if math.abs(x) > math.abs(y) then Vector2.new(math.sign(x), 0) else Vector2.new(0, math.sign(y))
+		end
+		pushed = if far > 0.65 then true elseif far < 0.4 then false else pushed
 	elseif input == menuTouch then
 		Input.pointer = toArt(input.Position)
 	elseif input == aimTouch and Input.stickFrom then
