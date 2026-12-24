@@ -2,6 +2,7 @@
 -- built-in sounds and songs stay silent. The files are in audio/; upload them at create.roblox.com > Creations > Audio.
 return {
 	effects = 70699716446715, -- audio/effects.ogg
+	effects2 = 0, -- audio/effects2.ogg (until then older sounds stand in for the ones in it)
 
 	menu = 96552560719186, -- audio/menu.ogg
 	shop = 121278775111454, -- audio/shop.ogg

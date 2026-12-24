@@ -75,10 +75,23 @@ def build(name, combat):
             if bar % 4 == 2: s.add("drums", clang(50 + bar % 5), at + 6, .2, -.5)
         if flavor == "swing" and bar % 4 == 3:  # a payout
             for i, d in enumerate((7, 9, 11, 14, 11, 14, 16, 18)): m = s.dur(1.5); s.add("fx", fm(hz(key + 24 + deg(c["scale"], d - 7)), m, 3.5, 1.2, 14) * decay(m, 10), at + 8 + i, .3, .5 * (-1) ** i)
-        if flavor == "dune":  # hand drum and finger cymbals
-            for k, deep in (((0, 1), (3, 0), (6, 0), (8, 1), (11, 0), (14, 0)), ((0, 1), (2, 0), (3, 0), (7, 1), (10, 0), (12, 0), (13, 0)))[bar % 2]:
-                m = s.dur(2 if deep else .9); f0 = 88 if deep else 240; s.add("drums", (sine(f0 * (1 + .5 * np.exp(-np.arange(m) / SR * 60)), m) * decay(m, 14 if deep else 34) + filt(rng.standard_normal(m), 900, 4000) * decay(m, 70) * .25), at + k, .42 if full else .5, .25 if deep else -.3)
-            for k in (4, 12): m = s.dur(2); s.add("fx", fm(3100, m, 1.41, 1.2, 9) * decay(m, 16), at + k, .1, .5)
+        if flavor == "dune":  # goblet drum (dum on the skin, tek on the rim, quiet ghost notes between), finger cymbals, a jingle, and a roll into every eighth bar
+            for k, kind in (((0, 2), (2, 1), (3, 0), (6, 1), (8, 2), (10, 0), (11, 0), (12, 1), (15, 0)), ((0, 2), (3, 0), (4, 1), (6, 1), (8, 2), (9, 0), (12, 1), (14, 0), (15, 0)))[bar % 2] + (((13, 1), (13.5, 0), (14, 1), (14.5, 0), (15, 1), (15.5, 0)) if last else ()):
+                m = s.dur(2.4 if kind == 2 else 1); k2 = np.arange(m) / SR; f0 = (460, 390, 92)[kind]
+                x = sine(f0 * (1 + (.55 if kind == 2 else .2) * np.exp(-k2 * 55)), m) * decay(m, 13 if kind == 2 else 46) + filt(rng.standard_normal(m), 1100, 6000) * decay(m, 90) * (.2 if kind == 2 else .42)
+                s.add("drums", x, at + k, (.17, .4, .5)[kind] * (1 if full else 1.15), (.35, -.35, .1)[kind])
+            for k in (4, 12): m = s.dur(2.6); s.add("fx", (fm(3100, m, 1.41, 1.2, 9) + sine(4650, m) * .4) * decay(m, 13), at + k, .1, .5)
+            if full:
+                for k in range(2, 16, 4): m = s.dur(.9); s.add("drums", filt(rng.standard_normal(m), 5500, 12000) * decay(m, 34) * (.7 + .3 * np.sign(np.sin(np.arange(m) / SR * 2 * np.pi * 95))), at + k, .16, -.45)
+            for k, v in ((0, 0), (6, 7), (8, 0), (14, 12)) if not full else ((0, 0), (8, 7)):  # a low string that never changes chord
+                m = s.dur(7); s.add("arp", filt(saw(hz(key + v), m) * .5 + pulse(hz(key + v) * 1.003, m, .1) * .4, 90, 2600) * decay(m, 4.2), at + k, .24 if full else .3, -.25)
+            if bar % 8 in (3, 7):  # a run down the strings before the phrase turns over
+                for i, d in enumerate((14, 12, 11, 10, 9, 8, 7, 5)):
+                    m = s.dur(1.6); f0 = hz(key + 12 + deg(c["scale"], d)); s.add("arp", fade((saw(f0, m) * .35 + fm(f0, m, 2, 2.4, 26) * .6) * decay(m, 11)), at + 8 + i, .3 if full else .24, .5 - i * .14)
+            if not full and sec in (1, 2) and bar % 4 < 2:  # a flute far off, while the strings rest
+                for k, d, ln in (((0, 11, 5), (5, 10, 1), (6, 9, 6)), ((0, 8, 3), (3, 9, 1), (4, 7, 10)))[bar % 4]:
+                    m = s.dur(ln); k2 = np.arange(m) / SR; f = hz(key + 12 + deg(c["scale"], d)) * (1 - .055 * np.exp(-k2 * 26)) * (1 + .007 * np.sin(2 * np.pi * 5.2 * k2) * np.minimum(1, k2 * 4))
+                    s.add("lead", (sine(f, m) * .8 + sine(f * 2, m) * .22 + filt(noise(m), 900, 4200) * .09) * adsr(m, .05, .12, .8, .08), at + k, .34, .2)
         if flavor == "space" and bar % 4 == 0:  # a ping from far away
             m = s.dur(14); s.add("fx", sine(hz(key + 48), m) * decay(m, 2.2) * (.6 + .4 * np.sin(2 * np.pi * 6 * np.arange(m) / SR)), at + 6, .2, .6 if bar % 8 else -.6)
         # ---- bass
@@ -94,7 +107,7 @@ def build(name, combat):
         # ---- chords: soft pad when calm, house stabs when busy
         voices = [key + 12 + v for v in ch]
         n = s.dur(16); pad = sum(filt(saw(hz(v) * d, n, .13 * i), 180, 1500 if not full else 1000) for i, v in enumerate(voices) for d in (.996, 1.004)) / len(voices)
-        s.add("pad", np.stack([pad, np.roll(pad, 430)]) * adsr(n, .15, .2, .85, .2), at, .26 if full else .4)
+        s.add("pad", np.stack([pad, np.roll(pad, 430)]) * adsr(n, .15, .2, .85, .2), at, (.26 if full else .4) * (.7 if flavor == "dune" else 1))
         if house or (full and sec in (1, 2, 3)) or (not full and sec >= 2):
             for k in ((0, 3, 6, 10), (2, 5, 8, 11, 14))[bar % 2] if house or full else (0, 6): 
                 n = s.dur(1.3); st = sum(fm(hz(v), n, 2, 1.8, 14) * .6 + pulse(hz(v), n, .25) * .22 for v in voices) / len(voices); s.add("stab", st * decay(n, 9) * adsr(n, .002, .05, .9, .02), at + k, .5 if full else .34, .15 * (-1) ** k)
@@ -118,6 +131,9 @@ def build(name, combat):
                 if k // 16 != bar % 4: continue
                 v = key + 12 + deg(c["scale"], d); n = s.dur(ln * .92); t = np.arange(n) / SR; vib = 1 + .006 * np.sin(2 * np.pi * 5.6 * t) * np.minimum(1, t * 5); f = hz(v) * vib
                 x = (pulse(f, n, .5) * .5 + pulse(f * 2, n, .25) * .2) if full else (chiptri(f, n) * .9 + fm(f, n, 2, .8, 6) * .3)
+                if flavor == "dune":  # a reed: thin, nasal, sliding up into each note, with a flick above it on the long ones
+                    f = f * (1 - .06 * np.exp(-t * 34)); flick = (t > .055) & (t < .1) if ln >= 3 else t < 0; f = np.where(flick, f * 2 ** (1 / 12), f) * (1 + .009 * np.sin(2 * np.pi * 6.1 * t) * np.minimum(1, t * 4))
+                    x = filt(pulse(f, n, .3) * .6 + pulse(f * 1.006, n, .18) * .4, 350, 5200, 2, .8) * 1.1 if full else chiptri(f, n) * .7 + filt(pulse(f, n, .3), 500, 2600, 2) * .5
                 s.add("lead", x * adsr(n, .004, .12, .62, .03), at + k % 16, .36 if full else .32)
         if flavor == "boss" and sec % 2 == 0 and bar % 4 == 3: n = s.dur(16); s.add("fx", filt(pulse(hz(key + 24) * (1 + .12 * np.sign(np.sin(2 * np.pi * np.arange(n) / SR * (c["bpm"] / 60)))), n, .5), 400, 3000) * adsr(n, .1, .1, .9, .2), at, .14)
     for b in ("arp", "lead"):

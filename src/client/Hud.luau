@@ -6,6 +6,7 @@ local Input = require(script.Parent.Input)
 local Gun = require(script.Parent.Gun)
 local View = require(script.Parent.View)
 local World = require(script.Parent.World)
+local Sfx = require(script.Parent.Sfx)
 local Settings = require(script.Parent.Settings)
 local Clock = require(script.Parent.Clock)
 local GunArt = require(script.Parent.GunArt)
@@ -456,6 +457,9 @@ local function drawLessons(l: any)
 	end
 	if step[2] and now - lessonAt > 0.8 or now - lessonAt > 25 then
 		lesson, lessonAt = lesson + 1, now
+		if step[2] then
+			Sfx.play("lesson")
+		end
 		return
 	end
 	local w = Draw.textWidth(step[1]) + 20
