@@ -473,6 +473,9 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 	end
 	local intro = load("src/client/Clock").now() - load("src/client/Hud").bossAt
 	once("intro_" .. (info.boss or ""), info.boss ~= nil and intro > 0.8 and intro < 1)
+	local act = World.actor(me)
+	once("land_" .. core, act.dropAt ~= nil and load("src/client/Clock").now() - act.dropAt > 0.26 and load("src/client/Clock").now() - act.dropAt < 0.32)
+	once("won_" .. core, act.winAt ~= nil and load("src/client/Clock").now() - act.winAt > 0.15 and load("src/client/Clock").now() - act.winAt < 0.25)
 	-- Stand still in a cleared room now and then: fidget, then taunt.
 	if screen == "" and info.phase == "clear" and info.kind == "start" and info.floor == 1 then
 		local a = World.actor(me)
@@ -828,6 +831,10 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			once("unique_" .. (s.unique or "none"), s.unique ~= nil and count >= 4 and clock - lastClick > 1.5)
 			local gameNow = load("src/client/Clock").now()
 			local cast = gameNow - (World.actor(me).castAt or -99)
+			local thrown = gameNow - (World.actor(me).throwAt or -99)
+			once("throw_" .. core, thrown > 0.02 and thrown < 0.07)
+			once("flinch_" .. core, gameNow - World.actor(me).hurtAt > 0.09 and gameNow - World.actor(me).hurtAt < 0.15)
+			once("perfect_" .. core, gameNow - Gun.perfectAt > 0.05 and gameNow - Gun.perfectAt < 0.12)
 			for i, t in { 0.12, 0.25, 0.4 } do
 				once(`cast{i}_{core}`, cast > t and cast < t + 0.08 and count >= 2)
 			end

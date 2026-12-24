@@ -245,26 +245,36 @@ end
 local function actor(plr: any): any
 	local a = World.actors[plr]
 	if not a then
-		a = { x = 0, z = 0, aim = 0, facing = 1, dashAt = -9, shotAt = -9, hurtAt = -9, trail = {}, puffAt = 0, moving = false, stepAt = 0 }
+		a = { x = 0, z = 0, aim = 0, facing = 1, dashAt = -9, shotAt = -9, hurtAt = -9, trail = {}, speed = 0, step = 0 }
 		World.actors[plr] = a
 	end
 	return a
 end
 World.actor = actor
 
--- out: how far the gun sits from the body, size: sprite height, reach: muzzle distance past the gun
+-- out: how far the gun sits from the body, size: sprite height. When firing the gun jumps back by kick, its muzzle climbs
+-- by climb degrees and it takes settle seconds to come back. fore: where the front hand holds the gun, from the gun's center.
+-- mag, pull: the Cold Slab's magazine sits on top and comes out upwards. spins: a minigun, no magazine. smokes: smokes instead of
+-- bleeding when almost dead. shadow: how wide.
 local GUN: any = {
-	Fire = { feet = 10, hand = 3, out = 9, kick = 4, size = 32, reach = 18 }, Storm = { feet = 10, hand = 3, out = 10, kick = 2, size = 32, reach = 21 },
-	Frost = { feet = 10, hand = 2, out = 9, kick = 5, size = 36, reach = 22 }, Steel = { feet = 10, hand = 0, out = 11, kick = 2, size = 36, reach = 17 },
-	Blood = { feet = 10, hand = 3, out = 9, kick = 4, size = 36, reach = 19 },
+	Fire = { feet = 10, hand = 3, out = 9, size = 32, kick = 6, climb = 16, settle = 0.28, fore = { 16, 9 }, shadow = 0.8 },
+	Storm = { feet = 10, hand = 3, out = 10, size = 32, kick = 2.5, climb = 3, settle = 0.1, fore = { 12, 10 }, shadow = 0.8, smokes = true },
+	Frost = { feet = 10, hand = 2, out = 9, size = 36, kick = 8, climb = 11, settle = 0.38, fore = { 16, 7 }, mag = { -21, -14 }, pull = -0.7, shadow = 0.8 },
+	Steel = { feet = 10, hand = 0, out = 11, size = 36, kick = 2, climb = 2, settle = 0.09, fore = { -20, -18 }, shadow = 1, spins = true, smokes = true },
+	Blood = { feet = 10, hand = 3, out = 9, size = 36, kick = 3.5, climb = 20, settle = 0.17, fore = { 10, 8 }, shadow = 0.8 },
 }
+local GUN_SCALE = 0.42
+-- The front hand during a reload: progress, then the offset from the magazine. It pulls the old one out and shoves a new one in.
+local RELOAD = { { 0.1, 0, 0 }, { 0.25, 0, 16 }, { 0.45, -20, 14 }, { 0.65, 0, 16 }, { 0.85, 0, 2 } }
+local CAST, THROW, HURT, FALL, HOP = 0.42, 0.26, 0.16, 0.24, 0.42
 
 local HAS_BACK: { [string]: boolean } = { Dragon = true, Phoenix = true, Railgun = true, Blink = true, Casket = true, Winter = true, Vein = true, Colony = true, Noon = true }
 
--- One character frame with their core part's outfit. o: skin, scale, alpha, flip, white, tint, flash (0-1, in their color)
+-- One character frame with their core part's outfit. o: skin, scale, sx, sy, alpha, flip, white, tint, flash (0-1, in their color)
 function World.body(l: any, core: string, anim: string, frame: number, unique: string?, x: number, y: number, z: number, o: any)
 	local name = `{core}_{anim}`
 	local scale, alpha, flip = o.scale or 1, o.alpha or 1, o.flip or false
+	local sx, sy = o.sx, o.sy
 	local bob = Art.Bob[name]
 	local f = math.floor(os.clock() * 6) % 2 + 1
 	local bx, by = 0, 0
@@ -272,11 +282,11 @@ function World.body(l: any, core: string, anim: string, frame: number, unique: s
 		bx, by = bob[frame * 2 - 1] * scale * (if flip then -1 else 1), bob[frame * 2] * scale
 	end
 	if unique and HAS_BACK[unique] then
-		l:sprite(`u_{unique}_back`, x + bx, y + by, z - 1, { frame = f, scale = scale, alpha = alpha, flip = flip })
+		l:sprite(`u_{unique}_back`, x + bx, y + by, z - 1, { frame = f, scale = scale, sx = sx, sy = sy, alpha = alpha, flip = flip })
 	end
-	l:sprite(name, x, y, z, { frame = frame, scale = scale, alpha = alpha, flip = flip, skin = o.skin })
+	l:sprite(name, x, y, z, { frame = frame, scale = scale, sx = sx, sy = sy, alpha = alpha, flip = flip, skin = o.skin })
 	if unique then
-		l:sprite(`u_{unique}_body`, x + bx, y + by, z + 1, { frame = f, scale = scale, alpha = alpha, flip = flip })
+		l:sprite(`u_{unique}_body`, x + bx, y + by, z + 1, { frame = f, scale = scale, sx = sx, sy = sy, alpha = alpha, flip = flip })
 	end
 	local skin = Game.Skins.get(o.skin)
 	if skin and skin.aura and Settings.fancy == 1 and alpha > 0.5 then
@@ -288,7 +298,7 @@ function World.body(l: any, core: string, anim: string, frame: number, unique: s
 		end
 	end
 	if o.flash and o.flash > 0 then
-		l:sprite(name, x, y, z + 4, { frame = frame, scale = scale, flip = flip, white = true, tint = o.tint or Game.color(core), alpha = o.flash })
+		l:sprite(name, x, y, z + 4, { frame = frame, scale = scale, sx = sx, sy = sy, flip = flip, white = true, tint = o.tint or Game.color(core), alpha = o.flash })
 	end
 end
 
@@ -296,6 +306,66 @@ function World.taunt(key: any)
 	local a = actor(key)
 	a.tauntAt = Clock.now()
 	Sfx.play("taunt_" .. (Game.cores[key] or "Fire"), if key == Players.LocalPlayer then 1 else 0.6)
+end
+
+-- Secondaries don't say who used them, so the player standing closest makes the throw.
+function World.thrown(draw: (any) -> ()): (any) -> ()
+	return function(d: any)
+		draw(d)
+		local x, z = d.x1 or d.x, d.z1 or d.z
+		if d.x2 and draw == Fx.wall then
+			x, z = (d.x1 + d.x2) / 2, (d.z1 + d.z2) / 2
+		end
+		local best, bestD = nil, 14
+		for plr, a in World.actors do
+			local far = math.sqrt((a.x - x) ^ 2 + (a.z - z) ^ 2)
+			if far < bestD and Game.cores[plr] and not Game.downed[plr] then
+				best, bestD = a, far
+			end
+		end
+		if best then
+			best.throwAt = Clock.now()
+		end
+	end
+end
+
+-- Notices what happened to a player since the last frame: arrivals, a cleared room, going down and getting up.
+local function watch(a: any, plr: any, jumped: boolean, now: number)
+	local info = Game.phase
+	if a.floor ~= info.floor then
+		-- Lands together with the beam of light, once the screen has opened up.
+		a.floor, a.dropAt = info.floor, now + 0.3
+	elseif jumped and math.abs(a.x) < 12 and math.abs(a.z) < 10 then
+		a.dropAt = now -- teleported; doors put you at the edge of the room
+	elseif jumped then
+		a.enterAt = now
+	end
+	if info.phase ~= a.phase then
+		if info.phase == "clear" and a.phase == "combat" and not Game.downed[plr] then
+			a.winAt = now
+			a.cheerAt = if info.kind == "boss" then now + 0.8 else nil
+		end
+		a.phase = info.phase
+	end
+	local down = Game.downed[plr] == true
+	if down ~= (a.down or false) then
+		a.down = down
+		if down then
+			a.downAt = now
+		else
+			a.upAt = now
+		end
+	end
+end
+
+-- Draws the arm that supports the gun, from the shoulder (x, y) to the hand (hx, hy).
+local function drawArm(l: any, core: string, skin: string?, x: number, y: number, hx: number, hy: number, armZ: number, handZ: number)
+	local dx, dy = hx - x, hy - y
+	local long = math.sqrt(dx * dx + dy * dy)
+	local flip = dx < 0
+	local k = math.max(0.35, 1 - 3.5 / math.max(long, 1)) -- the sleeve ends where the fist starts
+	l:sprite(core .. "_arm", x + dx * k * 0.5, y + dy * k * 0.5, armZ, { sx = math.clamp(long * k / 11, 0.4, 2.2), rot = math.deg(math.atan2(dy, dx)) + (if flip then 180 else 0), flip = flip, skin = skin })
+	l:sprite(core .. "_hand", hx, hy, handZ, { flip = flip, skin = skin })
 end
 
 function World.drawPlayers(l: any, dt: number)
@@ -310,22 +380,36 @@ function World.drawPlayers(l: any, dt: number)
 		local a = actor(plr)
 		local mine = plr == Players.LocalPlayer
 		local nx, nz = root.Position.X, root.Position.Z
-		local speed = math.sqrt((nx - a.x) ^ 2 + (nz - a.z) ^ 2) / math.max(dt, 1e-3)
-		a.speed = (a.speed or 0) * 0.7 + speed * 0.3
+		local far = math.sqrt((nx - a.x) ^ 2 + (nz - a.z) ^ 2)
+		local jumped = far > 9
+		local moveX = if jumped then 0 else nx - a.x
+		if not jumped then
+			a.speed = a.speed * 0.7 + far / math.max(dt, 1e-3) * 0.3
+		end
 		a.x, a.z = nx, nz
+		watch(a, plr, jumped, now)
 		if mine then
 			a.aim = Game.aim
 		end
-		a.facing = if math.cos(a.aim) >= 0 then 1 else -1
+		-- Aiming almost straight up or down keeps the side you were on, so the sprite does not flicker.
+		if math.abs(math.cos(a.aim)) > 0.06 then
+			a.facing = if math.cos(a.aim) >= 0 then 1 else -1
+		end
 		local x, y = View.screen(nx, nz)
 		local g = GUN[core]
 		local size = g.size
 		local cy = y + g.feet - size / 2
 		local z = depth(nz)
-		local down = Game.downed[plr]
+		local skin = Game.skins[plr]
 		local dashing = now - a.dashAt < Game.Tuning.DashTime
 		if dashing then
-			table.insert(a.trail, { x = nx, z = nz, at = now, facing = a.facing })
+			-- Lean into the dash, wherever you aim.
+			if math.abs(moveX) > 0.05 then
+				a.dashSide = if moveX > 0 then 1 else -1
+			end
+			table.insert(a.trail, { x = nx, z = nz, at = now, facing = a.dashSide or a.facing })
+		else
+			a.dashSide = nil
 		end
 		for i = #a.trail, 1, -1 do
 			local tr = a.trail[i]
@@ -334,79 +418,205 @@ function World.drawPlayers(l: any, dt: number)
 				table.remove(a.trail, i)
 			elseif i % 2 == 0 then
 				local tx, ty = View.screen(tr.x, tr.z)
-				l:sprite(core .. "_dash", tx, ty + g.feet - size / 2, z - 1, { flip = tr.facing < 0, white = true, tint = Game.color(core), alpha = 0.55 * (1 - t) })
+				l:sprite(core .. "_dash", tx, ty + g.feet - size / 2, z - 7, { flip = tr.facing < 0, white = true, tint = Game.color(core), alpha = 0.55 * (1 - t) })
 			end
 		end
+		-- lift: how far off the floor. sx, sy: squash and stretch, with the feet staying put.
+		local lift, sx, sy = 0, 1, 1
+		local drop, won = now - (a.dropAt or -9), now - (a.winAt or -9)
+		if drop < FALL then
+			local k = math.clamp(1 - drop / FALL, 0, 1)
+			lift, sx, sy = k * 130, 0.86, 1.2
+			a.landed = false
+		elseif not a.landed and drop < 1 then
+			a.landed = true
+			for side = -1, 1 do
+				Fx.puff(nx + side * 2.5, nz + 2, nil, 0.9)
+			end
+		end
+		if drop >= FALL and drop < FALL + 0.12 then
+			sx, sy = 1.18, 0.82
+		elseif won < HOP and not a.down then
+			lift = math.sin(won / HOP * math.pi) * 9
+		end
+		cy += (1 - sy) * size / 2 - lift
 		Fx.glow(l, x, y + 2, 46, Game.color(core), if mine then 0.3 else 0.2, 9)
-		l:sprite("shadow", x, y + g.feet - 1, 10, { sx = if core == "Steel" then 1 else 0.8, alpha = 0.4 })
-		if down then
-			l:sprite(core .. "_down", x, cy, z, { skin = Game.skins[plr] })
-			if math.floor(now * 3) % 2 == 0 then
+		l:sprite("shadow", x, y + g.feet - 1, 10, { sx = g.shadow * math.max(0.4, 1 - lift / 60), sy = math.max(0.4, 1 - lift / 60), alpha = 0.4 })
+		if a.down then
+			local since = now - a.downAt
+			local bounce = if since < 0.3 then math.abs(math.cos(since / 0.3 * math.pi)) * (1 - since / 0.3) * 8 else 0
+			if since < 0.1 then
+				l:sprite(core .. "_hurt", x, cy, z, { flip = a.facing < 0, skin = skin })
+			else
+				l:sprite(core .. "_down", x, cy - bounce, z, { frame = if since > 0.6 and since % 1.4 < 0.7 then 2 else 1, flip = a.facing < 0, skin = skin })
+			end
+			if #Players:GetPlayers() > 1 and math.floor(now * 3) % 2 == 0 then
 				l:text("HELP!", x, cy - size / 2 - 4, 1720, hex("#ff5a6e"), { align = "c" })
 			end
 			continue
 		end
-		local moving = a.speed > 3 and not dashing
-		-- Run backwards when moving away from where you aim.
-		local back = (nx - (a.lastX or nx)) * a.facing < -0.01
-		a.lastX = nx
-		if moving or dashing or now - a.shotAt < 1 or now - a.hurtAt < 1 or (mine and Gun.reloadAt ~= nil) then
+		-- Walking through a door carries the run over into the next room.
+		local moving = (a.speed > 3 or now - (a.enterAt or -9) < 0.2) and not dashing
+		-- Run backwards when moving away from where you aim. Remembered, so running straight up or down does not flicker.
+		if math.abs(moveX) > 0.01 then
+			a.back = moveX * a.facing < 0
+		end
+		local reloading = mine and Gun.reloadAt ~= nil
+		if moving or dashing or now - a.shotAt < 1 or now - a.hurtAt < 1 or reloading or drop < 1 then
+			a.busyAt = now
+			a.tauntAt = -9
+		end
+		local cast, throw, hurt = now - (a.castAt or -9), now - (a.throwAt or -9), now - a.hurtAt
+		if cast < CAST or throw < THROW then
 			a.busyAt = now
 			a.tauntAt = -9
 		end
 		local rest = now - (a.busyAt or now)
+		if a.cheerAt and now >= a.cheerAt then
+			-- Boss down: show off, unless they are already running for the loot.
+			if rest > 0.4 then
+				a.tauntAt = now
+			end
+			a.cheerAt = nil
+		end
+		-- Lockdown: Tetanus folds into a gun emplacement and the minigun moves on top.
+		local turret = core == "Steel" and a.buff == "lockdown" and now < (a.buffUntil or 0)
 		local taunting = now - (a.tauntAt or -9) < 1.6
+		local weak = mine and Game.state and Game.state.hp and Game.state.hp > 0 and Game.state.hp < Game.state.maxHp * 0.25
+		local step = math.floor(a.step)
+		if moving then
+			a.step += dt * 14 * math.clamp(a.speed / 20, 0.6, 1.5)
+			-- Dust where a foot comes down: twice per cycle.
+			if math.floor(a.step / 4) ~= math.floor(step / 4) then
+				Fx.puff(nx - math.sign(moveX) * 0.5, nz + 2.3, nil, 0.45)
+			end
+			step = math.floor(a.step)
+		end
 		local anim, frame = "idle", math.floor(now * 6) % 6 + 1
 		if dashing then
 			anim, frame = "dash", math.floor(now * 14) % 2 + 1
+		elseif drop < FALL or ((drop < FALL + 0.3 or now - (a.upAt or -9) < 0.35) and not moving) then
+			anim, frame = if drop < FALL then "hurt" else "up", 1
+		elseif cast < CAST and Art.Frames[core .. "_cast"] then
+			anim, frame = "cast", if cast < 0.06 then 1 elseif cast < 0.14 then 2 elseif cast < 0.3 then 3 else 4
+		elseif throw < THROW then
+			anim, frame = "throw", if throw < 0.08 then 1 else 2
+		elseif hurt < HURT then
+			anim, frame = "hurt", 1
 		elseif moving then
-			anim, frame = "run", math.floor(now * 14 * (if back then -1 else 1)) % 8 + 1
+			anim, frame = if a.back then "back" else "run", step % (if a.back then 6 else 8) + 1
 		elseif taunting then
 			anim, frame = "taunt", math.floor((now - a.tauntAt) * 10) % 8 + 1
+		elseif weak then
+			anim, frame = "tired", math.floor(now * 2.6) % 2 + 1
 		elseif rest > 4 and (rest - 4) % 6 < 1.6 and not Game.menuOpen then -- bored
 			anim, frame = "quirk", math.floor((rest - 4) % 6 * 8) % 8 + 1
 		end
-		local empty = anim == "taunt" or anim == "quirk" -- both hands busy, so the gun is put away
-		if moving and now - a.puffAt > 0.24 then
-			a.puffAt = now
-			Fx.puff(nx - a.facing * 0.5, nz + 2.3, nil, 0.45)
+		if weak and math.random() < dt * 5 then
+			if g.smokes then
+				Fx.puff(nx - a.facing, nz - 3, hex("#3a3440"), 0.7)
+			else
+				Fx.bit(nx, nz + 1, hex("#d8233f"), 3, 2, 4)
+			end
 		end
-		local hurt = now - a.hurtAt < 0.1
-		local blink = now - a.hurtAt < Game.Tuning.HitInvuln and math.floor(now * 20) % 2 == 0
-		local kick = math.max(0, 1 - (now - a.shotAt) / 0.09) * g.kick
-		-- Lockdown: Tetanus folds into a gun emplacement and the minigun moves on top.
-		local turret = core == "Steel" and a.buff == "lockdown" and now < (a.buffUntil or 0)
+		-- Hands full, so the gun is put away. Shooting always brings it back.
+		local empty = anim == "taunt" or anim == "quirk" or (anim == "cast" and a.shotAt < a.castAt)
+		local blink = hurt > HURT and hurt < Game.Tuning.HitInvuln and math.floor(now * 20) % 2 == 0
+		local alpha = if blink then 0.35 else 1 -- see-through rather than gone, so you never lose yourself
+		local shot = now - a.shotAt
+		local recoil = math.max(0, 1 - shot / g.settle) ^ 2
 		if turret then
 			local age, left = now - a.buffAt, a.buffUntil - now
 			frame = if age < 0.08 or left < 0.08 then 4 elseif age < 0.16 or left < 0.16 then 3 else math.floor(now * 6) % 2 + 1
 		end
-		local gx, gy = x + math.cos(a.aim) * (g.out - kick), y + g.hand + math.sin(a.aim) * (g.out - kick) * 0.8 - (if turret then 9 else 0)
-		-- Aiming up tucks the gun behind the body.
-		local gunZ = if math.sin(a.aim) < -0.35 and not turret then z - 3 else z + 2
-		local unique = Game.uniques[plr]
 		local flipped = a.facing < 0
-		if not blink then
-			if turret then
-				l:sprite("Steel_turret", x, cy, z, { frame = frame, flip = flipped, skin = Game.skins[plr] })
-			else
-				World.body(l, core, anim, frame, unique, x, cy, z, { flip = flipped, flash = if hurt then 1 else 0, tint = WHITE, skin = Game.skins[plr] })
+		local bodyFlip = if a.dashSide then a.dashSide < 0 else flipped
+		local ax, ay = math.cos(a.aim), math.sin(a.aim)
+		-- Aiming up holds the gun over the shoulder, behind the body. Aiming down pushes it out so the face stays clear.
+		local up = ay < -0.35 and not turret
+		local behind = up or anim == "throw"
+		local steep = math.abs(ay) ^ 2
+		local out = g.out + steep * (if ay > 0 then 6 else 5) - recoil * g.kick
+		local bob = Art.Bob[`{core}_{anim}`]
+		local bx, by = 0, 0
+		if bob and not turret then
+			bx, by = bob[frame * 2 - 1] * (if bodyFlip then -1 else 1), bob[frame * 2]
+		end
+		local gx = x + ax * out + bx * 0.5 + (if up then a.facing * steep * 7 else 0)
+		local gy = y + g.hand + ay * out * (0.8 + steep * 0.2) + by * 0.8 - lift - (if turret then 9 elseif up then 4 else 0)
+		local gunZ = if behind and not turret then z - 6 else z + 3
+		-- Casting puts them in front of their own fireworks.
+		local bodyZ = if anim == "cast" and empty then 1610 else z
+		local unique = Game.uniques[plr]
+		local muzzleX, muzzleY = gx, gy
+		if turret then
+			l:sprite("Steel_turret", x, cy, z, { frame = frame, flip = flipped, skin = skin, alpha = alpha })
+		else
+			-- The whole body gives a little with every shot.
+			World.body(l, core, anim, frame, unique, x - ax * recoil * math.min(2, g.kick / 4), cy, bodyZ, { flip = bodyFlip, flash = if hurt < 0.08 then 1 else 0, tint = WHITE, skin = skin, sx = sx, sy = sy, alpha = alpha })
+		end
+		if not empty or turret then
+			-- Mirror instead of turning upside down: flipping horizontally plus 180 degrees keeps the grip below.
+			local pose, progress = 1, if mine then Gun.progress() else nil
+			local hot = mine and now < Gun.overheatUntil
+			if g.spins then
+				local spinning = if mine then Gun.spin > 0.05 else shot < 0.25
+				pose = if hot then 7 else (if spinning then math.floor(now * 24) % 3 else 0) + (if shot < 0.05 then 4 else 1)
+			elseif progress then
+				pose = if progress < 0.25 then 3 elseif progress < 0.65 then 4 elseif progress < 0.9 then 5 else 1
+			elseif shot < 0.05 then
+				pose = 2
 			end
-			if not empty or turret then
-				-- Mirror instead of turning upside down: flipping horizontally plus 180 degrees keeps the grip below.
-				local shot = now - a.shotAt
-				local pose, progress = 1, if mine then Gun.progress() else nil
-				if core == "Steel" then
-					pose = (if shot < 0.25 then math.floor(now * 24) % 3 else 0) + (if shot < 0.05 then 4 else 1)
-				elseif progress then
-					pose = if progress < 0.25 then 3 elseif progress < 0.65 then 4 elseif progress < 0.9 then 5 else 1
-				elseif shot < 0.05 then
-					pose = 2
+			local tip = if progress and progress < 0.95 then math.sin(progress * math.pi) * 14 else 0
+			tip += g.climb * recoil * math.min(1, shot / 0.04)
+			if hot then
+				tip -= 12
+				gx += math.random() - 0.5
+				if math.random() < dt * 14 then
+					Fx.puff(nx + ax * 4, nz + ay * 3 - 1, hex("#d8d4dc"), 0.7)
 				end
-				local tip = if progress and progress < 0.95 then math.sin(progress * math.pi) * 14 else 0
-				GunArt.draw(l, core, if mine then Game.loadout(core) else { core = unique }, gx, gy, gunZ, {
-					frame = pose, flip = flipped, scale = if turret then 0.52 else 0.42, rot = math.deg(a.aim) + (if flipped then 180 + tip else -tip),
-					coreFrame = if core == "Steel" then math.min(7, (if mine then math.floor(Gun.heat / 100 * 6) else 0) + 1) else nil,
-				})
+			elseif progress and Gun.jammed then
+				gx += math.sin(now * 60) * 0.8
+			end
+			-- A perfect reload spins the gun on one finger; so does clearing a room.
+			local perfect = if mine then now - Gun.perfectAt else 9
+			local spin = math.min(perfect / 0.28, if shot > won then won / HOP else 1)
+			local spinning = spin < 1 and not turret
+			if spinning then
+				tip += 360 * (1 - (1 - spin) ^ 2)
+			end
+			local rot = math.deg(a.aim) + (if flipped then 180 + tip else -tip)
+			local scale = if turret then 0.52 else GUN_SCALE
+			local c, s = math.cos(math.rad(rot)), math.sin(math.rad(rot))
+			local function on(px: number, py: number): (number, number)
+				return gx + (px * a.facing * c - py * s) * scale, gy + (px * a.facing * s + py * c) * scale
+			end
+			GunArt.draw(l, core, if mine then Game.loadout(core) else { core = unique }, gx, gy, gunZ, {
+				frame = pose, flip = flipped, scale = scale, rot = rot, alpha = alpha,
+				coreFrame = if g.spins then math.min(7, (if mine then math.floor(Gun.heat / 100 * 6) else 0) + 1) else nil,
+			})
+			if perfect < 0.4 then
+				l:sprite("hud_" .. core, gx, gy, gunZ + 4, { frame = pose, flip = flipped, scale = scale, rot = rot, white = true, tint = hex("#fff0a0"), alpha = 0.8 * (1 - perfect / 0.4) })
+			end
+			muzzleX, muzzleY = on(GunArt.anchor[core].barrel[1] + 10, GunArt.anchor[core].barrel[2])
+			if not blink and not turret and not spinning and anim ~= "throw" and anim ~= "cast" and not hot then
+				local px, py = g.fore[1], g.fore[2]
+				if progress and not g.spins then
+					local m, pull = g.mag or GunArt.anchor[core].mag, g.pull or 1
+					local at, fx, fy = 0, px, py
+					local to, tx, ty = 1, px, py
+					for _, key in RELOAD do
+						if progress < key[1] then
+							to, tx, ty = key[1], m[1] + key[2], m[2] + key[3] * pull
+							break
+						end
+						at, fx, fy = key[1], m[1] + key[2], m[2] + key[3] * pull
+					end
+					local k = (progress - at) / (to - at)
+					px, py = fx + (tx - fx) * k, fy + (ty - fy) * k
+				end
+				local hx, hy = on(px, py)
+				drawArm(l, core, skin, x + bx * 0.6 + a.facing * 2, y - 3 + by - lift, hx, hy, if behind then z - 7 else z + 2, gunZ + 5)
 			end
 		end
 		if a.buff and now < a.buffUntil and not turret then
@@ -415,12 +625,11 @@ function World.drawPlayers(l: any, dt: number)
 				Fx.bit(nx, nz, Game.color(core), 6, 2, 16)
 			end
 		end
-		if now - a.shotAt < 0.07 then
-			Fx.glow(l, x + math.cos(a.aim) * (g.out + 10), gy + math.sin(a.aim) * 10, 40, Game.color(core), 0.75 * (1 - (now - a.shotAt) / 0.07), 1586)
+		if shot < 0.07 then
+			Fx.glow(l, muzzleX, muzzleY, 40, Game.color(core), 0.75 * (1 - shot / 0.07), 1586)
 		end
-		if now - a.shotAt < 0.05 then
-			local reach = g.out + g.reach
-			l:sprite("muzzle", x + math.cos(a.aim) * reach, gy + math.sin(a.aim) * (reach - g.out), 1596, { frame = (now - a.shotAt) / 0.017 + 1, tint = Game.color(core):Lerp(WHITE, 0.4) })
+		if shot < 0.05 then
+			l:sprite("muzzle", muzzleX, muzzleY, 1596, { frame = shot / 0.017 + 1, tint = Game.color(core):Lerp(WHITE, 0.4) })
 		end
 		if a.drone then
 			local da = now * 2
