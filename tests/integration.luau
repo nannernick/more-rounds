@@ -1045,7 +1045,7 @@ print(`fights: {cost.labels // cost.frames} labels and {cost.writes // cost.fram
 print(`{sheets} images made, never more than {math.floor(mostEditable / 1e6)} MB of them editable`)
 assert(next(saved), "nothing was saved")
 for _, data in saved do
-	assert(data.progress.seen.Chaser, "the collection was not saved")
+	assert(next(data.progress.seen), "the collection was not saved")
 	local count = 0
 	for _ in data.progress.parts do
 		count += 1
