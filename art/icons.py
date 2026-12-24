@@ -74,8 +74,28 @@ for n, f in dict(Fork=fork, Slugs=slugs, Trigger=trigger, Drill=drill, Barrel=ba
     icon(n, f)
 
 s = Spr(11, 10); s.grid(1, 1, [".RR.RR...", "RLLRRRR..", "RLRRRRR..", "RRRRRRR..", ".RRRRR...", "..RRR....", "...R....."], {"R": R, "L": "#ffffff"}); add("heart", s.outline())
-s = Spr(11, 11); s.ball(5, 5, 4, 4, "#c98a5a"); [s.rect(5 + math.cos(a * math.pi / 3) * 4 - .5, 5 + math.sin(a * math.pi / 3) * 4 - .5, 2, 2, "#c98a5a") for a in range(6)]; s.oval(5, 5, 1.4, 1.4, INK); add("scrap", s.outline())
+# Scrap: five kinds of junk that make up the piles, and a gear with a bolt for the counter
+def gear(s, x=0, y=0):
+    s.grid(x, y, ["....LYY....", ".LY.LYY.YY.", ".LYYYYYYYD.", "..YLLYYYYD.", "LLYLIIIYYDD", "YYYYIIIYYDD", "YYYYIIIYYDD", "..YYYYYYDD.", ".YYYYYYYDD.", ".YD.YDD.DD.", "....DDD...."], {"L": "#fff3b0", "Y": "#ffb03b", "D": "#a8700f", "I": INK})
+def hexbolt(s, x, y):  # head up left, thread down right
+    [s.rect(x + 3 + k, y + 3 + k, 3, 2, "#dfe6f2" if k % 2 else "#6d7890") for k in range(5)]
+    s.grid(x, y, [".LLL.", "LLMMD", "LMMMD", "MMMDD", ".DDD."], {"L": "#ffffff", "M": "#a9b4ca", "D": "#5a6480"})
+def spring(s):  # coil: bright front turns, dark ones behind
+    for k in range(4): y = 1 + k * 3; s.line(2, y + 2, 9, y + 4, "#3a5a78"); s.line(1, y + 1, 9, y, "#c8f4ff" if k % 2 == 0 else "#8ad0f0"); s.line(1, y + 2, 9, y + 1, "#5a8fb8")
+def shard(s):  # torn hazard plate
+    s.grid(1, 1, ["..YYYYYYY..", ".YYKKYYKKY.", "YYKKYYKKYYY", "YKKYYKKYYKK", ".KYYKKYYKK.", "..YKKYY.K..", "...KYY....."], {"Y": "#ffc93c", "K": "#3a3140"}); s.rect(3, 1, 7, 1, "#fff0a8"); s.px(3, 3, "#ffffff"); s.px(9, 4, "#ffffff")
+def chip(s):  # snapped circuit board
+    s.grid(1, 1, [".GGGGGGG", "GGgGGGGG", "GgBBBGgG", "GGBbBGgG", "GgBBBGG.", "GGgGgG..", "O.O.O..."], {"G": "#37b56a", "g": "#8cf0ae", "B": "#1a1626", "b": "#ff5a4a", "O": "#ffd97a"})
+s = Spr(13); gear(s, 1, 1); add("scrap_1", s.outline())
+s = Spr(12); hexbolt(s, 1, 1); add("scrap_2", s.outline())
+s = Spr(12, 17); spring(s); add("scrap_3", s.outline())
+s = Spr(13, 9); shard(s); add("scrap_4", s.outline())
+s = Spr(10, 9); chip(s); add("scrap_5", s.outline())
+s = Spr(15, 14); gear(s, 1, 1); hexbolt(s, 6, 5); add("scrap", s.outline())
 s = Spr(9); s.grid(1, 1, [".WWWWW.", "WWWWWWW", "WIWWWIW", "WIIWIIW", "WWWIWWW", ".WWWWW.", ".WIWIW."], {"W": "#ffd0d6", "I": INK}); add("map_boss", s)
+s = Spr(9); s.grid(2, 1, [".QQQ.", "Q...Q", "...Q.", "..Q..", ".....", "..Q.."], {"Q": "#a79fc0"}); add("map_unknown", s)
+s = Spr(9); s.grid(1, 1, ["...S...", "..SSS..", ".SSSSS.", "SS.S.SS", "...S...", "...S..."], {"S": "#7fdcff"}); add("map_start", s)
+s = Spr(9); s.grid(1, 1, ["...M...", "..M.M..", ".M.M.M.", "M..M..M", "M.....M", "M..M..M", "MMMMMMM"], {"M": "#ffffff"}); add("map_mod", s)
 s = Spr(9); s.grid(1, 1, ["...Y...", "...Y...", "YYYYYYY", ".YYYYY.", "..YYY..", ".YY.YY.", ".Y...Y."], {"Y": yl}); add("map_item", s)
 s = Spr(9); s.grid(1, 0, ["...G...", ".GGGGG.", "GG.G...", ".GGGGG.", "...G.GG", ".GGGGG.", "...G..."], {"G": "#b8ffd4"}); add("map_shop", s)
 

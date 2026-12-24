@@ -1,6 +1,35 @@
 # Push notes
 
-**Latest: audio connected**
+**Latest: desert, better maps, better fights**
+
+New
+- Chapter 3 is now a desert: the Buried Temple, with 3 new enemies, quicksand, its own song and a sand worm boss that dives under the floor and comes up beneath you. **Cold Storage and everything after it moved up one chapter**
+- Every enemy and boss redrawn or reworked with real walk cycles, a wind-up and a strike. Mother Thorn has actual petals
+- Lady Luck's reels spin and stop on what she rolls. The outer two spin back to eyes, the middle one keeps the number
+- Rooms that are not rectangles, pits you can shoot over, exploding barrels, a hazard for each zone, and one room per floor with a twist
+- Click a cleared room on the pause map to teleport to it
+- New scrap: piles of gears, bolts, springs, plates and circuit boards that slide towards you
+- Descriptions for secondaries, gun parts, items and abilities: on pickup, on the floor, and when you point at them
+- See your gun setup during a run (G). It cannot be changed there
+- A new secondary drops the old one on the floor
+- First-run tips
+
+Changed
+- Combat rooms come in two waves. Elites have traits: Bomber, Splitter, Shielded
+- Bosses rear back before they shoot
+- Abilities and secondaries grow with the floor, so they stay useful
+- Sawn Barrel and Hair Trigger are worth taking, overheating is worth avoiding, late items can still pay off
+- You walk faster in cleared rooms. Doors wait 4 seconds for the team
+- Levels past 4 pay tickets and parts
+
+Fixed
+- Progress could be lost when leaving right after a run or when a save failed to load
+- Rejoining gave a free revive, a run nobody was in kept going, and Robux-only skins could be bought with tickets
+- Large enemies could get stuck behind cover
+
+**Needs 1 upload:** `audio/desert.ogg`, id into `desert` in `src/shared/AudioIds.luau`. Until then the desert plays the foundry song
+
+**Audio connected**
 - All 11 uploaded sound files are linked, so effects and music now play
 
 **Nocturne and four new zones (update 3 of 3)**

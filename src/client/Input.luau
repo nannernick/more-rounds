@@ -14,6 +14,8 @@ local Input = {
 	accept = false, -- gamepad A in menus, one frame
 	action = function(_name: string) end,
 	touchButtons = {} :: { any }, -- filled by Hud: { name, x, y, r }
+	spots = {} :: { any }, -- filled by Hud: things on screen that explain themselves, { x, y, w, h }
+	peek = nil :: Vector2?, -- where a finger is holding one of those
 	stickFrom = nil :: Vector2?, -- where the touch aim stick started, for drawing
 }
 
@@ -21,17 +23,18 @@ local KEYS: { [string]: string } = {
 	Space = "dash", LeftShift = "dash", ButtonA = "dash", ButtonL2 = "dash",
 	Q = "ability", ButtonL1 = "ability", E = "secondary", ButtonR1 = "secondary",
 	R = "reload", ButtonB = "reload", F = "interact", ButtonX = "interact",
-	One = "pick1", Two = "pick2", Three = "pick3", Four = "pick4", Five = "pick5", T = "taunt", DPadUp = "taunt", P = "pause", Tab = "pause", ButtonY = "pause",
+	One = "pick1", Two = "pick2", Three = "pick3", Four = "pick4", Five = "pick5", T = "taunt", DPadUp = "taunt", G = "build", DPadDown = "build", P = "pause", Tab = "pause", ButtonY = "pause",
 }
 local mouseDown, triggerDown = false, false
 -- Shown on the controls page: { action, keyboard, gamepad, touch }
 Input.guide = {
 	{ "MOVE", "WASD", "LEFT STICK", "LEFT THUMB" }, { "AIM", "MOUSE", "RIGHT STICK", "RIGHT THUMB" }, { "SHOOT", "LEFT CLICK", "R2 OR AIM", "AIM" },
 	{ "DASH", "SPACE / SHIFT", "A OR L2", "DASH" }, { "ABILITY", "Q", "LB", "Q" }, { "SECONDARY", "E / RIGHT CLICK", "RB", "E" },
-	{ "RELOAD", "R", "B", "R" }, { "INTERACT", "F", "X", "GRAB" }, { "TAUNT", "T", "D-PAD UP", "-" }, { "PAUSE", "P / TAB", "Y", "II" },
+	{ "RELOAD", "R", "B", "R" }, { "INTERACT", "F", "X", "GRAB" }, { "TAUNT", "T", "D-PAD UP", "-" }, { "GUN SETUP", "G", "D-PAD DOWN", "PAUSE MENU" }, { "PAUSE", "P / TAB", "Y", "II" },
 }
 local aimTouch: InputObject? = nil
 local menuTouch: InputObject? = nil
+local peekTouch: InputObject? = nil
 
 local function toArt(p: Vector3 | Vector2): Vector2
 	local inset = game:GetService("GuiService"):GetGuiInset()
@@ -68,6 +71,12 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		for _, b in Input.touchButtons do
 			if (b.x - at.X) ^ 2 + (b.y - at.Y) ^ 2 < (b.r + 4) ^ 2 then
 				Input.action(b.name)
+				return
+			end
+		end
+		for _, s in Input.spots do
+			if at.X >= s.x and at.X <= s.x + s.w and at.Y >= s.y and at.Y <= s.y + s.h then
+				Input.peek, peekTouch = at, input
 				return
 			end
 		end
@@ -115,6 +124,8 @@ end)
 UserInputService.InputEnded:Connect(function(input)
 	if input == aimTouch then
 		aimTouch, Input.stickFrom, Input.stick = nil, nil, nil
+	elseif input == peekTouch then
+		Input.peek, peekTouch = nil, nil
 	elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
 		mouseDown, Input.down = false, false
 	elseif input == menuTouch then
@@ -156,8 +167,8 @@ end
 
 function Input.label(action: string): string
 	local names: any = {
-		keyboard = { dash = "SPACE", ability = "Q", secondary = "E", interact = "F", reload = "R", pause = "P" },
-		gamepad = { dash = "A", ability = "LB", secondary = "RB", interact = "X", reload = "B", pause = "Y" },
+		keyboard = { dash = "SPACE", ability = "Q", secondary = "E", interact = "F", reload = "R", pause = "P", build = "G" },
+		gamepad = { dash = "A", ability = "LB", secondary = "RB", interact = "X", reload = "B", pause = "Y", build = "D-PAD" },
 		touch = { dash = "", ability = "", secondary = "", interact = "GRAB", reload = "", pause = "" },
 	}
 	return names[Input.mode][action] or ""

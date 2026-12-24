@@ -6,7 +6,8 @@ M, D, L, W = "#8a92a5", "#4a5064", "#e6ebf5", "#ffffff"
 G, g, gl = "#ffc93c", "#a8700f", "#fff3b0"
 R, r, rl = "#ff4d5e", "#96203a", "#ffb8c0"
 COLORS = dict(Fork="#9fc0ff", Slugs="#ffb02b", Trigger="#ff5a4a", Drill="#58d8e8", Barrel="#c98a5a", Knuckles="#ffe04a", Keg="#ff7a2b", Boots="#b0c46a",
-              Energy="#4dff7a", Spinner="#4a9bff", Tags="#c8d0e0", Plate="#5a86e8", Mag="#8f8aa8", Fang="#ff3d6a", Coin="#ffd23c", Drone="#ff9a4a")
+              Energy="#4dff7a", Spinner="#4a9bff", Tags="#c8d0e0", Plate="#5a86e8", Mag="#8f8aa8", Fang="#ff3d6a", Coin="#ffd23c", Drone="#ff9a4a",
+              Power="#ffc93c", Vigor="#6fe08a")
 
 
 def poly(s, c, *pts): ImageDraw.Draw(s.im).polygon(pts, fill=rgb(c)); s.p = s.im.load()
@@ -151,11 +152,17 @@ def noon(s):  # black sun over a sheriff's star
     pts = [(20 + math.cos(-1.57 + k * math.pi / 5) * (11 if k % 2 == 0 else 5), 19 + math.sin(-1.57 + k * math.pi / 5) * (11 if k % 2 == 0 else 5)) for k in range(10)]; poly(s, G, *pts); [s.oval(*pts[k], 1.6, 1.6, gl) for k in range(0, 10, 2)]; s.oval(20, 19, 3, 3, "#d8183c"); s.px(19, 18, W); poly(s, "#3a1c28", (0, 39), (6, 33), (34, 33), (39, 39))
 
 
+def power(s):  # a cog running far too hot
+    s.oval(20, 20, 15, 15, "#ff7a2b"); [s.box(20 + math.cos(a * .785) * 15 - 3, 20 + math.sin(a * .785) * 15 - 3, 7, 7, "#ff9a3d") for a in range(8)]; s.oval(20, 20, 12, 12, "#ffc93c"); s.oval(20, 20, 9, 9, "#2a1420"); poly(s, W, (23, 9), (13, 22), (19, 22), (16, 32), (28, 17), (21, 17))
+def vigor(s):  # a bolted plate with a plus
+    poly(s, "#4a5568", (20, 2), (36, 8), (34, 26), (20, 38), (6, 26), (4, 8)); poly(s, "#8c9ab4", (20, 5), (33, 10), (31, 25), (20, 35), (9, 25), (7, 10)); s.rect(17, 11, 7, 18, "#6fe08a"); s.rect(12, 16, 17, 7, "#6fe08a"); s.rect(17, 11, 7, 2, "#c8ffd4"); [s.oval(x, y, 1.6, 1.6, W) for x, y in ((11, 12), (30, 12), (12, 25), (29, 25))]
+
+
 F = globals()
 import icons
 for name in list(COLORS) + ["Dragon", "Phoenix", "Meteor", "Railgun", "Tesla", "Blink", "Avalanche", "Casket", "Winter", "Twin", "Meltdown", "RedHot", "Vein", "Colony", "Noon"]:
     s = Spr(40); F[name.lower()](s); add("big_" + name, s.outline().thick())
-    if name in ("Vein", "Colony", "Noon"): t = Spr(20); t.im = s.im.resize((20, 20), 0); t.p = t.im.load(); add("icon_" + name, t.outline())
+    if name in ("Vein", "Colony", "Noon", "Power", "Vigor"): t = Spr(20); t.im = s.im.resize((20, 20), 0); t.p = t.im.load(); add("icon_" + name, t.outline())
 
 # ---------------------------------------------------------------- gun parts: card icon and attachment on the big gun in one
 def p_heavy(s):  # fat muzzle brake

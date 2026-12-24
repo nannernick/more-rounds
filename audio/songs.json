@@ -41,6 +41,12 @@
   "length": 45.17646,
   "bpm": 170
  },
+ "desert": {
+  "calm": 0.4,
+  "combat": 47.11429,
+  "length": 45.71429,
+  "bpm": 168
+ },
  "station": {
   "calm": 0.4,
   "combat": 45.53794,

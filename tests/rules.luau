@@ -517,6 +517,244 @@ for _, id in defs.Run.Bosses do
 	check(id .. " gets through all three phases", next(used) ~= nil and defs.Enemies[defs.Enemies[id].minion] ~= nil)
 end
 
+-- Rooms: every layout, mirrored too, leaves the doors and all of its floor reachable for a large enemy.
+do
+	local Rooms, Geo, T = defs.Rooms, defs.Geo, defs.Tuning
+	local bad = {}
+	for _, kind in { "combat", "boss" } do
+		for i in if kind == "boss" then Rooms.Boss else Rooms.Layouts do
+			for flip = 0, 3 do
+				local boxes = Rooms.boxes(kind, i + flip * 100)
+				-- Enemies path through any gap they see, so a gap is either closed or wide enough for the largest.
+				for a = 1, #boxes do
+					for axis, lim in { T.Half.x, T.Half.z } do
+						local gap = lim - math.abs(boxes[a][axis]) - boxes[a][axis + 2] / 2
+						if gap > 0 and gap < 7.5 then
+							table.insert(bad, `{kind} {i}: {gap} from the wall`)
+						end
+					end
+					for b = a + 1, #boxes do
+						local A, B = boxes[a], boxes[b]
+						local dx = math.max(0, math.abs(A[1] - B[1]) - (A[3] + B[3]) / 2)
+						local dz = math.max(0, math.abs(A[2] - B[2]) - (A[4] + B[4]) / 2)
+						local gap = math.sqrt(dx * dx + dz * dz)
+						if gap > 0 and gap < 7.5 then
+							table.insert(bad, `{kind} {i}: gap of {gap}`)
+						end
+					end
+				end
+				local open, count = {}, 0
+				for x = -44, 44, 2 do
+					for z = -24, 24, 2 do
+						local rx, rz = Geo.resolve(x, z, 2.9, boxes, T.Half)
+						if rx == x and rz == z then
+							open[x * 1000 + z] = { x, z }
+							count += 1
+						end
+					end
+				end
+				local queue, seen, n = { { 44, 0 } }, { [44000] = true }, 0
+				while #queue > 0 do
+					local c = table.remove(queue) :: any
+					n += 1
+					for _, d in { { 2, 0 }, { -2, 0 }, { 0, 2 }, { 0, -2 } } do
+						local k = (c[1] + d[1]) * 1000 + c[2] + d[2]
+						if open[k] and not seen[k] then
+							seen[k] = true
+							table.insert(queue, open[k])
+						end
+					end
+				end
+				if n ~= count or not (seen[-44000] and seen[24] and seen[-24]) then
+					table.insert(bad, `{kind} {i} flip {flip}: {n} of {count}`)
+				end
+			end
+		end
+	end
+	check("every layout is fully connected: " .. table.concat(bad, ", "), #bad == 0)
+end
+
+-- Barrels and vents
+sim, p = setup("Storm")
+p.safeUntil = 0
+sim.boxes = {}
+sim.barrels[900] = { id = 900, x = 26, z = 0 }
+sim.barrels[901] = { id = 901, x = 34, z = 0 }
+e = dummy(sim, 30, 5)
+e.speed = 0
+sim:fire(1, 1, 0, 0, 0)
+sim:claimHit(1, 1, 1, 900)
+check("a shot cannot reach a barrel before it could have flown there", not sim.barrels[900].lit)
+wait(sim, 0.3)
+sim:claimHit(1, 1, 1, 900)
+check("shooting a barrel lights it", sim.barrels[900] and sim.barrels[900].lit)
+wait(sim, 0.5)
+check("it hurts enemies and sets off the next one", sim.barrels[900] == nil and sim.barrels[901] == nil and e.hp < 5000 * 0.55)
+check("barrels far away do not hurt you", p.hp == p.maxHp)
+sim.barrels[902] = { id = 902, x = p.x + 3, z = p.z }
+sim:popBarrel(sim.barrels[902], p)
+wait(sim, 0.3)
+check("standing next to one does", p.hp < p.maxHp)
+local made = 0
+for seed = 1, 40 do
+	local s = setup("Fire")
+	s.rngState = seed * 7919
+	s.floor = 2
+	s:buildFloor()
+	for _, r in s.rooms do
+		for _, list in { r.barrels, r.vents } do
+			for _, thing in list do
+				made += 1
+				local x, z = defs.Geo.resolve(thing.x, thing.z, 1.5, defs.Rooms.boxes(r.kind, r.layout), defs.Tuning.Half)
+				assert(x == thing.x and z == thing.z, "a barrel or vent is inside cover")
+			end
+		end
+	end
+end
+check("floors get barrels and vents", made > 100)
+
+-- Teleporting between cleared rooms
+sim, p = setup("Storm")
+local home = sim.room
+local other
+for _, r in sim.rooms do
+	if r.kind == "combat" and r ~= home then
+		other = r
+	end
+end
+sim.phase = "clear"
+sim:warp(1, other.x, other.y)
+check("you cannot teleport to a room you have not cleared", sim.room == home)
+other.seen, other.cleared = true, true
+sim.phase = "combat"
+sim:warp(1, other.x, other.y)
+check("or out of a fight", sim.room == home)
+sim.phase, sim.lootUntil = "clear", 0
+sim:warp(1, other.x, other.y)
+check("alone it is instant", sim.room == other and sim.phase == "clear")
+for i, layout in defs.Rooms.Layouts do
+	home.layout, home.kind, home.cleared, home.seen = i, "combat", true, true
+	sim:warpTo(home)
+	local x, z = defs.Geo.resolve(p.x, p.z, defs.Tuning.PlayerRadius, sim.boxes, defs.Tuning.Half)
+	assert(math.abs(x - p.x) + math.abs(z - p.z) < 0.01, `teleported into cover in layout {i}`)
+end
+
+-- Sight over pits, modifiers, second wave, overclock
+sim, p = setup("Storm")
+sim.boxes = { { 10, 0, 8, 8, "pit" }, { 30, 0, 8, 8 } }
+check("bullets cross pits but not crates", #sim:cover() == 1)
+for _, id in defs.Items.Order do
+	if #p.items < defs.Items.Slots then
+		table.insert(p.items, { id = id, level = defs.Items.MaxLevel })
+	end
+end
+sim:recompute(p)
+local dmg = p.stats.damage
+p.choices = {}
+sim:addChoice(p, "item")
+check("with everything maxed you are offered an overclock", p.choices[1].kind == "overclock")
+sim:pickItem(1, 1)
+check("which makes you stronger", p.stats.damage > dmg)
+for n = 1, 20 do
+	local s = setup("Fire")
+	s.rngState, s.floor = n * 7919, 2
+	s:buildFloor()
+	local mods = 0
+	for _, r in s.rooms do
+		mods += if r.mod then 1 else 0
+	end
+	assert(mods == 1, "one modified room per floor")
+end
+passed += 1
+
+-- Scrap slides to you; the worm dives, cannot be hurt down there, and comes up near you
+sim, p = setup("Storm")
+sim.phase, p.x, p.z = "combat", 0, 0
+sim.room.scrap[77] = { id = 77, x = 9, z = 0, amount = 1 }
+sim.room.scrap[78] = { id = 78, x = 20, z = 0, amount = 1 }
+wait(sim, 2.5)
+check("scrap close by comes to you", sim.room.scrap[77] == nil)
+check("scrap far away stays", sim.room.scrap[78] ~= nil and sim.room.scrap[78].x == 20)
+sim, p = setup("Storm")
+local worm = sim:spawn("SandWorm", false, -30, 0)
+worm.bossPhase, worm.step, worm.nextAttack, p.x, p.z, p.safeUntil = 1, 0, 0, 10, 0, math.huge
+sim:step(1 / 30)
+check("it starts by diving", worm.state == "under")
+wait(sim, 0.3)
+local whole = worm.hp
+sim:damage(worm, 500, p, "hit")
+check("it cannot be hurt under the sand", worm.hp == whole)
+wait(sim, 1.2)
+check("it comes up near you", (worm.x - 10) ^ 2 + worm.z ^ 2 < 60 and worm.state == "rise")
+wait(sim, 1)
+sim:damage(worm, 500, p, "hit")
+check("and can be hurt again", worm.hp < whole)
+
+-- Leaving a barrel behind, vent kills, quitting, attacks that cancel each other
+sim, p = setup("Storm")
+sim.room.barrels[7] = { id = 7, x = 30, z = 0, lit = true }
+sim:enterRoom(sim.room)
+check("a barrel you ran from can still be shot later", sim.barrels[7] and not sim.barrels[7].lit)
+sim, p = setup("Storm")
+sim.pendingSpawns = 1
+sim:kill(sim:spawn("Sludge", false, 20, 0), nil)
+wait(sim, 0.3)
+check("Sludge killed by a vent still splits", sim.enemyCount == 2)
+sim, p = setup("Fire", nil, "Phoenix")
+p.safeUntil, p.hp = 0, 1
+for i = 1, 3 do
+	local bomb = sim:spawn("Exploder", false, 4 + i, 0)
+	bomb.hp, bomb.state, bomb.stateEnd = 1, "windup", math.huge
+	bomb.strike = sim:strike(0, 0, 5, 0, 50)
+end
+wait(sim, 0.3)
+check("a Phoenix revive in the middle of an attack does not break anything", p.hp > 1)
+sim, p = setup("Storm")
+local q = sim:addPlayer(2, "b", 77)
+sim:selectCore(2, "Fire")
+sim:leaveRun(2)
+sim:selectCore(2, "Fire")
+check("leaving a fight is not a free revive", q.core == nil)
+sim.phase = "clear"
+sim:selectCore(2, "Fire")
+check("you can rejoin once the room is clear", q.core == "Fire")
+sim:leaveRun(2)
+sim:removePlayer(1)
+check("a run nobody is in ends", sim.phase == "lobby")
+defs.Skins.robux.BlueBlood = 123
+q.progress.ticketsEarned = 1e6
+sim:buySkin(2, "BlueBlood")
+check("skins sold for Robux cannot be bought with tickets", not q.progress.skins.BlueBlood)
+defs.Skins.robux.BlueBlood = nil
+q.locked = true
+sim:buySkin(2, "BlueBlood")
+check("no spending while the save is loading", not q.progress.skins.BlueBlood)
+
+-- Secondaries on the floor
+sim, p = setup("Fire")
+p.secondary = "Grenade"
+sim.phase, sim.room.kind = "clear", "shop"
+p.scrap, p.x, p.z = 50, 3, 0
+for i, item in defs.Run.Shop do
+	if item.id == "Secondary" then
+		sim:buy(1, i)
+	end
+end
+local dropped = nil
+for _, pk in sim.pickups do
+	dropped = pk
+end
+check("a gun crate drops your old secondary on the floor", p.secondary ~= "Grenade" and dropped and dropped.kind == "Grenade" and dropped.x > defs.Tuning.InteractRange)
+local fresh = p.secondary
+p.x, p.z = dropped.x, dropped.z
+sim:interact(1)
+check("and you can swap back", p.secondary == "Grenade" and select(2, next(sim.pickups)).kind == fresh)
+for id, w in defs.Secondaries do
+	if type(w) == "table" and w.cooldown then
+		check(id .. " explains itself", #w.stats >= 2 and #w.desc > 10)
+	end
+end
+
 -- Every zone points at things that exist.
 local artText = require("@lune/fs").readFile("src/client/Art.luau")
 local ids, sounds = require("../src/shared/AudioIds") :: any, (require("../src/shared/Sounds") :: any).Songs
@@ -556,7 +794,7 @@ for stat in defs.Parts.Text do
 end
 for id, item in everything do
 	if type(item) == "table" and item.name then
-		check(id .. " is implemented", code:find(`"{id}"`, 1, true))
+		check(id .. " is implemented", code:find(`"{id}"`, 1, true) or code:find(`p.over.{id}`, 1, true))
 		check(id .. " has an icon", art:find(`icon_{id} =`, 1, true))
 	end
 end

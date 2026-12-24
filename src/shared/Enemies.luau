@@ -9,6 +9,10 @@ return {
 	-- sewer
 	Sludge = { ai = "melee", name = "SLUDGE", hp = 74, speed = 12, radius = 2, damage = 9, reach = 4.5, windup = 0.5, split = 2, scrap = 1, drop = 0.4, color = "#7fc93a" },
 	Spitter = { ai = "lob", name = "SEWER RAT", hp = 38, speed = 13, radius = 1.7, damage = 13, keep = 24, interval = 2.2, blast = 5.5, scrap = 1, drop = 0.5, color = "#b4ff4a" },
+	-- desert
+	Scarab = { ai = "charge", name = "SCARAB", hp = 52, speed = 14, radius = 1.9, damage = 11, windup = 0.55, chargeSpeed = 60, chargeTime = 0.45, rest = 1.1, scrap = 1, drop = 0.45, color = "#1fa0a0" },
+	Prickler = { ai = "ranged", name = "PRICKLER", hp = 58, speed = 8, radius = 1.8, damage = 7, keep = 22, interval = 2.6, shotSpeed = 26, shots = 5, fan = 13, shot = "needle", scrap = 1, drop = 0.5, color = "#4fa84a" },
+	Stinger = { ai = "lob", name = "STINGER", hp = 46, speed = 15, radius = 1.8, damage = 13, keep = 18, interval = 2, blast = 5, scrap = 1, drop = 0.5, color = "#d8783a" },
 	-- casino
 	Dealer = { ai = "ranged", name = "DEALER", hp = 40, speed = 12, radius = 1.8, damage = 7, keep = 22, interval = 2.4, shotSpeed = 30, shots = 3, fan = 15, shot = "card", scrap = 1, drop = 0.5, color = "#e0244a" },
 	Roller = { ai = "charge", name = "BAD ROLL", hp = 70, speed = 11, radius = 2, damage = 13, windup = 0.6, chargeSpeed = 56, chargeTime = 0.38, rest = 1.3, again = 2, scrap = 2, drop = 0.6, color = "#ff4d6a" },
@@ -18,6 +22,12 @@ return {
 	-- space station
 	Drifter = { ai = "warp", name = "DRIFTER", hp = 52, speed = 9, radius = 1.8, damage = 8, interval = 3.4, shotSpeed = 21, ring = 7, float = true, scrap = 1, drop = 0.5, color = "#c05af0" },
 	Orbiter = { ai = "laser", name = "WATCHER", hp = 58, speed = 11, radius = 2, damage = 13, keep = 27, interval = 3, windup = 0.95, float = true, scrap = 2, drop = 0.6, color = "#ffb03b" },
+	-- Elites also get one of these from floor 2. color: their outline.
+	Traits = {
+		{ id = "bomb", name = "BOMBER", color = "#ff5a3c" }, -- blows up when it dies
+		{ id = "split", name = "SPLITTER", color = "#6ade5a" }, -- leaves two smaller ones
+		{ id = "shield", name = "SHIELDED", color = "#7fdcff" }, -- untouchable for a second, every five
+	},
 	Elite = { hp = 2.6, damage = 1.35, scale = 1.35, scrap = 3 },
 
 	-- Each boss has an attack list for each of its 3 phases. Attacks live in server/Enemies.luau.
@@ -55,5 +65,11 @@ return {
 		ai = "boss", boss = true, name = "THE STOWAWAY", hp = 3200, speed = 7, radius = 5, damage = 10, scrap = 8, color = "#c05ae8", chargeSpeed = 0, float = true,
 		patterns = { { "collapse", "lasers", "blink" }, { "collapse", "blink", "spiral", "lasers", "summon" }, { "blink", "collapse", "lasers", "blink", "spiral", "collapse", "summon" } },
 		minion = "Drifter",
+	},
+	-- Never walks: it dives under the floor and comes up beneath you.
+	SandWorm = {
+		ai = "boss", boss = true, name = "OLD SWALLOWER", hp = 3500, speed = 0, radius = 5, damage = 10, scrap = 8, color = "#ffb84a", chargeSpeed = 64, digSpeed = 25,
+		patterns = { { "burrow", "spit", "fan" }, { "burrow", "quicksand", "charge", "spit" }, { "burrow", "charge", "quicksand", "spit", "charge", "summon" } },
+		minion = "Scarab",
 	},
 }

@@ -35,6 +35,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local TEST = defs.Tuning.TestParts and game:GetService("RunService"):IsStudio()
 
 local place: () -> ()
+local saveSoon: (Player, Session) -> ()
 local sim: any
 sim = Sim.new(defs, os.time() + math.floor(os.clock() * 1000), function(name: string, data: any, only: any)
 	if name == "place" then
@@ -44,6 +45,9 @@ sim = Sim.new(defs, os.time() + math.floor(os.clock() * 1000), function(name: st
 	elseif name == "progress" and only then
 		if not TEST then
 			Save.progress(only, data)
+			if sessions[only] then
+				saveSoon(only, sessions[only]) -- so a crash costs seconds, not the run
+			end
 		end
 	elseif name == "results" then
 		-- A finished run is a good moment to save. Everything is saved again when players leave.
@@ -118,7 +122,8 @@ local function onPlayer(plr: Player)
 		return
 	end
 	sessions[plr] = { tokens = 60, slack = 10, ready = false, stateAt = 0, placed = os.clock(), saving = false }
-	sim:addPlayer(plr, plr.DisplayName)
+	sim:addPlayer(plr, plr.DisplayName, plr.UserId)
+	sim.players[plr].locked = true -- no spending until the save has loaded
 	plr.CharacterAdded:Connect(function(c)
 		onCharacter(plr, c)
 	end)
@@ -134,7 +139,7 @@ local function num(v: any): boolean
 end
 
 -- At most one save every 15 seconds per player; the last change always gets saved.
-local function saveSoon(plr: Player, s: Session)
+saveSoon = function(plr: Player, s: Session)
 	if s.saving then
 		return
 	end
@@ -169,9 +174,15 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 		end
 		net:FireClient(plr, "sync", { phase = sim:phaseInfo(), enemies = enemies, pickups = pickups, scrap = scrap, cores = cores })
 		sim.players[plr].dirty = true
+		if sim.phase == "results" and sim.lastResults then
+			net:FireClient(plr, "results", sim.lastResults)
+		end
 		task.spawn(function()
-			local record = Save.load(plr)
-			if record then
+			local record = Save.load(plr, function()
+				net:FireClient(plr, "say", { text = "YOUR SAVE IS SLOW TO LOAD" })
+			end)
+			if record and sim.players[plr] then
+				sim.players[plr].locked = not Save.ready(plr)
 				net:FireClient(plr, "settings", record.settings or {})
 				local progress = record.progress
 				if TEST then
@@ -256,6 +267,11 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 	pause = function(_, _, on)
 		sim:setPaused(on == true)
 	end,
+	warp = function(plr, _, x, y)
+		if num(x) and num(y) then
+			sim:warp(plr, x, y)
+		end
+	end,
 	leave = function(plr)
 		sim:leaveRun(plr)
 	end,
@@ -310,6 +326,10 @@ local function readPosition(plr: Player, p: any, s: Session, dt: number)
 	end
 	s.slack = math.min(s.slack + math.max(walk, 10) * 1.25 * dt, 45)
 	local x, z = r.Position.X, r.Position.Z
+	if x ~= x or z ~= z or r.Position.Y ~= r.Position.Y then -- not a number: every check below would let it through
+		putAt(plr, p.x, p.z)
+		return
+	end
 	local moved = math.sqrt((x - p.x) ^ 2 + (z - p.z) ^ 2)
 	if moved > s.slack or math.abs(x) > T.Half.x + 1 or math.abs(z) > T.Half.z + 1 or r.Position.Y < -10 then
 		putAt(plr, p.x, p.z)
@@ -338,6 +358,7 @@ local function sendSnapshot()
 		buffer.writeu8(b, at + 7, math.clamp(math.ceil(e.hp / e.maxHp * 255), 0, 255))
 		local flags = (if e.burn > 0 then 1 else 0) + (if sim:isFrozen(e) then 2 else 0) + (if e.chill > 25 then 4 else 0)
 			+ (if e.state == "windup" then 8 else 0) + (if sim.time < e.shieldUntil then 16 else 0) + (if e.state == "charge" then 32 else 0)
+			+ (if sim.time < (e.castUntil or 0) then 64 else 0) + (if e.state == "under" or e.state == "rise" or (e.def.digSpeed and e.state == "windup" and not e.pending) then 128 else 0)
 		buffer.writeu8(b, at + 8, flags)
 		-- Status numbers: burn stacks in the low half, chill (or freeze time left) in the high half.
 		local burn = math.clamp(math.ceil(e.burn), 0, 15)
@@ -365,11 +386,7 @@ Players.PlayerRemoving:Connect(function(plr)
 	Save.forget(plr)
 end)
 Arena.build(sim)
-game:BindToClose(function()
-	for _, plr in Players:GetPlayers() do
-		Save.write(plr)
-	end
-end)
+game:BindToClose(Save.close)
 
 local STEP = 1 / 30
 local bank, snapBank = 0, 0

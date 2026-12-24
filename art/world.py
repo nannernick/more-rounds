@@ -10,6 +10,7 @@ THEMES = {
     5: dict(floor="#37192a", alt="#3f2031", line="#241019", wall="#8a2440", top="#e0a83a", dark="#240a14", glow="#ffd23c", crate="#1f7a4a"),  # casino
     6: dict(floor="#4a3a2a", alt="#3f5230", line="#2c2419", wall="#5f8f7a", top="#dfe8d8", dark="#16241a", glow="#ffd0f0", crate="#a85a34"),  # greenhouse
     7: dict(floor="#3a4156", alt="#424a62", line="#272c3e", wall="#c0c8dc", top="#f0f4ff", dark="#0a0c18", glow="#7a8cff", crate="#8a94b4"),  # station
+    8: dict(floor="#7d5c3a", alt="#876542", line="#664a30", wall="#a5703f", top="#dca862", dark="#2a1912", glow="#ffb84a", crate="#b07a48"),  # desert
 }
 
 
@@ -48,6 +49,13 @@ def floor(t, seed):
                 s.rect(x + 2, y + 7, 12, 2, "#5a68c8"); s.rect(x + 2, y + 7, 12, 1, "#a8b4ff")
             elif t == 7 and k < .4:
                 s.box(x + 3, y + 3, 9, 9, base); s.px(x + 5, y + 5, "#8a94b4"); s.px(x + 9, y + 9, "#8a94b4")
+            elif t == 8:  # sand blown over sandstone slabs
+                if k < .62:
+                    s.rect(x, y, 16, 16, base)
+                    for r in range(3): yy = y + 3 + r * 5 + rng.randint(-1, 1); [s.px(x + i, yy + round(math.sin((x + i) * .35 + r + ty) * 1.2), mix(base, "#ffe0a0" if r % 2 else INK, .16)) for i in range(16)]
+                elif k < .7: s.line(x + 3, y + 5, x + 8, y + 9, c["line"]); s.line(x + 8, y + 9, x + 12, y + 8, c["line"]); s.line(x + 8, y + 9, x + 7, y + 13, c["line"])
+                elif k < .74: s.line(x + 4, y + 9, x + 10, y + 6, "#e8dcc0", 2); [s.rect(x + a, y + b, 2, 2, "#e8dcc0") for a, b in ((3, 8), (3, 10), (10, 5), (11, 7))]  # a bone
+                elif k < .8: s.box(x + 4, y + 4, 7, 7, base); s.rect(x + 6, y + 6, 3, 1, c["line"]); s.rect(x + 7, y + 5, 1, 5, c["line"])  # carved slab
             for _ in range(4 if t != 5 else 0):
                 s.px(x + rng.randint(1, 14), y + rng.randint(1, 14), mix(base, rng.choice((INK, "#ffffff")), .12))
     if seed == 3 and t == 4:
@@ -92,6 +100,14 @@ def wall_n(t, seed):
         s.rect(0, 31, 32, 2, "#5a68c8"); s.rect(0, 31, 32, 1, "#a8b4ff")
         if seed == 1: s.box(3, 17, 26, 12, "#0a0c1c", "#8a94b4", "#ffffff"); [s.px(x, y, q) for x, y, q in ((6, 20, "#ffffff"), (11, 25, "#a8b4ff"), (15, 19, "#ffffff"), (9, 22, "#ffd0f0"), (25, 26, "#ffffff"))]; s.oval(21, 23, 4, 4, "#d8708a"); s.oval(20, 22, 2, 2, "#ffa8b8"); s.line(15, 25, 27, 21, "#ffe0c0")
         if seed == 2: s.box(8, 18, 16, 11, "#2a3048", "#ffffff"); [s.rect(10 + k * 3, 20 + (k * 5) % 4, 2, 2, ("#5affc8", "#ff5a6e", "#ffd23c")[k % 3]) for k in range(4)]; s.rect(10, 26, 11, 1, "#7a8cff")
+    elif t == 8:  # sandstone blocks: carvings, a torch bowl
+        for j in range(4): y = 16 + j * 5; s.rect(0, y + 4, 32, 1, mix(c["wall"], INK, .35)); s.rect(0, y, 32, 1, mix(c["wall"], "#ffffff", .14)); [s.rect((x + j % 2 * 8) % 32, y, 1, 4, mix(c["wall"], INK, .35)) for x in (3, 19)]
+        s.rect(0, 34, 32, 2, "#1f8a8a"); [s.rect(k * 4, 34, 2, 2, "#ffc93c") for k in range(8)]
+        if seed == 1:  # a worm swallowing the sun
+            s.box(5, 16, 22, 16, "#c08a50", "#e8b878", "#6a4424"); s.oval(21, 22, 3.4, 3.4, "#ffc93c"); [s.px(21 + round(math.cos(a) * 5), 22 + round(math.sin(a) * 5), "#ffe9a0") for a in [k * .785 for k in range(8)]]
+            for i in range(12): s.rect(7 + i, 27 - round(math.sin(i * .5) * 3 + i * .25), 2, 3, "#5a2f1a")
+            s.rect(17, 21, 2, 1, "#5a2f1a"); s.rect(17, 25, 2, 1, "#5a2f1a")
+        if seed == 2: s.rect(14, 25, 4, 7, "#6a4424"); s.box(10, 22, 12, 4, "#c98a2a", "#ffd97a", "#7a4a12"); s.oval(15.5, 18.5, 4, 4, "#ff7a2b"); s.oval(15.5, 19.5, 2.6, 2.6, "#ffd24a"); s.rect(15, 13, 2, 3, "#ff9a3d")
     else:
         for x in range(3, 32, 10): s.rect(x, 16, 4, 20, mix(c["wall"], INK, .3)); s.rect(x, 16, 1, 20, mix(c["wall"], "#ffffff", .2))
         if seed == 1: s.rect(0, 23, 32, 3, c["glow"]); s.rect(0, 24, 32, 1, "#ffd0e0")
@@ -127,6 +143,9 @@ def cover(t, seed):
     elif t == 7:  # cargo crate or console
         s.box(2, 2, 12, 12, "#e8ecf6"); s.rect(4, 7, 8, 2, "#7a8cff"); s.rect(3, 19, 10, 2, "#7a8cff")
         if seed: s.box(3, 3, 10, 9, "#1a2038", "#ffffff"); s.rect(5, 5, 4, 1, "#5affc8"); s.rect(5, 7, 6, 1, "#ff5a6e"); s.rect(5, 9, 3, 1, "#ffd23c")
+    elif t == 8:  # sandstone block with an eye, or a clay jar
+        if seed: s.rect(0, 0, 16, 16, "#7a5232"); s.oval(7.5, 7, 7, 6.6, "#c8784a"); s.oval(7.5, 7, 5.4, 5, "#3a1f16"); s.oval(6, 5, 5.4, 4, "#e09a68", lambda x, y: (x - 7.5) ** 2 + (y - 7) ** 2 > 28); s.rect(1, 16, 14, 7, "#b0623a"); s.rect(2, 18, 12, 1, "#1f8a8a"); s.rect(2, 20, 12, 1, "#ffc93c"); s.rect(3, 16, 2, 6, "#d8885a")
+        else: s.box(2, 2, 12, 12, k); s.oval(7.5, 7.5, 5, 2.8, "#5a3a20"); s.oval(7.5, 7.5, 2, 2.4, "#1fa0a0"); s.px(7, 7, "#ffffff"); s.rect(3, 19, 10, 1, mix(k, INK, .55)); s.rect(5, 21, 4, 1, mix(k, INK, .55))
     else:
         s.box(2, 2, 12, 12, k); s.oval(7.5, 7.5, 3 + seed, 3 + seed, c["glow"]); s.oval(7.5, 7.5, 1.5, 1.5, "#ffffff"); s.rect(2, 19, 12, 2, mix(c["glow"], INK, .3))
     return s
@@ -236,6 +255,21 @@ for yy in range(200):
         if abs(x - 23.5) <= half: s.p[x, yy] = (255, 255, 255, int(255 * (yy / 199) ** 1.3) // 32 * 32)
 add("ray", s)
 add("chest", chest(False), chest(True)); add("keeper", keeper(0), keeper(1)); add("hatch", hatch(0), hatch(1))
+
+def barrel(lit):
+    s = Spr(20, 26); R = "#ff6a4a" if lit else "#d83a34"; t = "#ffd0b0" if lit else "#ff8a78"
+    s.oval(9.5, 21, 7, 3, "#7a1c20"); s.rect(3, 6, 14, 15, R); s.rect(4, 6, 3, 15, t); s.rect(14, 6, 3, 15, "#8a2024"); s.oval(9.5, 5.5, 7, 3, "#f08a6a"); s.oval(9.5, 5.5, 5, 1.8, "#5a1418")
+    for y in (9, 18): s.rect(3, y, 14, 1, "#5a1418")
+    s.rect(6, 11, 8, 6, "#ffc93c"); s.grid(7, 11, ["..X...", ".XXX..", "XX.XX.", ".XXX..", "..X..."], {"X": INK}); s.rect(9, 1, 2, 3, "#5d6272")
+    return s.outline()
+def vent(hot):
+    s = Spr(34, 24); s.oval(16.5, 11.5, 15.5, 10.5, "#17121f"); s.oval(16.5, 11, 14.5, 9.6, "#5d6272"); s.oval(16.5, 11.5, 12, 7.8, "#ffffff" if hot else "#0c0a12")
+    for k in range(6): s.rect(6 + k * 4, 4, 2, 15, "#8c94a8"); s.rect(7 + k * 4, 4, 1, 15, "#4a4f62")
+    s.oval(16.5, 11, 14.5, 9.6, "#5d6272", ) if False else None
+    for a in range(8): s.px(16.5 + math.cos(a * .785) * 13.4, 11 + math.sin(a * .785) * 8.8, "#d8deec")
+    return s
+add("barrel", barrel(False), barrel(True)); add("vent", vent(False), vent(True))
+
 
 if __name__ == "__main__":
     room = Image.new("RGBA", (448, 160 * len(THEMES)))

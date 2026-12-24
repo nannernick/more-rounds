@@ -24,9 +24,10 @@ function Sim.new(defs: any, seed: number, emit: (string, any, any) -> ()): any
 		floor = 0, -- floor of the chapter, 1 to Run.Stages
 		 rooms = {}, room = nil, boxes = {}, cleared = 0, roomCount = 0,
 		players = {}, enemies = {}, enemyCount = 0,
-		bullets = {}, strikes = {}, pickups = {}, turrets = {}, walls = {}, timers = {}, pendingSpawns = 0,
-		damageLog = {}, bulletLog = {}, layoutBag = {}, bossBag = {},
+		bullets = {}, strikes = {}, pickups = {}, barrels = {}, turrets = {}, walls = {}, timers = {}, pendingSpawns = 0,
+		damageLog = {}, bulletLog = {}, layoutBag = {}, bossBag = {}, modBag = {}, reserve = {},
 		runTime = 0,
+		quitters = {}, -- who left during which room's fight
 	}, Sim) :: any
 end
 
@@ -80,8 +81,8 @@ function Sim:neighbor(room: any, dir: string): any
 	return self.rooms[key(room.x + d[1], room.y + d[2])]
 end
 
--- Grows a map one room at a time. New rooms touch exactly one existing room, which leaves dead ends for
--- the boss (farthest), item room and shop.
+-- Grows a map one room at a time. New rooms touch one existing room (one per floor may touch two), which
+-- leaves dead ends for the boss (farthest), item room and shop.
 function Sim:buildFloor()
 	local run = self.defs.Run
 	local want = math.min(run.RoomsMax, math.floor(run.RoomsBase + run.RoomsPerFloor * (self.floor - 1)))
@@ -89,11 +90,12 @@ function Sim:buildFloor()
 		self.rooms = {}
 		local list = {}
 		local function add(x: number, y: number, dist: number)
-			local r = { x = x, y = y, dist = dist, kind = "combat", cleared = false, seen = false, links = 0, scrap = {} }
+			local r = { x = x, y = y, dist = dist, kind = "combat", cleared = false, seen = false, links = 0, scrap = {}, pickups = {}, barrels = {}, vents = {} }
 			self.rooms[key(x, y)] = r
 			table.insert(list, r)
 			return r
 		end
+		local looped = false
 		add(0, 0, 0)
 		for _ = 1, 400 do
 			if #list >= want then
@@ -109,15 +111,30 @@ function Sim:buildFloor()
 						touching += 1
 					end
 				end
-				if touching == 1 then
-					add(x, y, from.dist + 1)
-					from.links += 1
+				-- One room per floor may close a loop, so there is not always a dead end to walk back from.
+				if touching == 1 or touching == 2 and not looped and #list >= 4 then
+					looped = looped or touching == 2
+					add(x, y, 0)
+				end
+			end
+		end
+		-- Doors and distance from the start.
+		local queue, reached = { list[1] }, { [list[1]] = true }
+		for _, r in queue do
+			for _, dir in DIR_ORDER do
+				local n = self:neighbor(r, dir)
+				if n then
+					r.links += 1
+					if not reached[n] then
+						reached[n], n.dist = true, r.dist + 1
+						table.insert(queue, n)
+					end
 				end
 			end
 		end
 		local ends = {}
 		for i = 2, #list do
-			if list[i].links == 0 then
+			if list[i].links == 1 then
 				table.insert(ends, list[i])
 			end
 		end
@@ -130,15 +147,63 @@ function Sim:buildFloor()
 			table.remove(ends, self:randInt(1, #ends)).kind = "item"
 			table.remove(ends, self:randInt(1, #ends)).kind = "shop"
 			list[1].kind = "start"
+			local fights = {}
+			for _, r in list do
+				if r.kind == "combat" and r.dist > 0 then
+					table.insert(fights, r)
+				end
+			end
+			if self.floor > 1 or self.chapter > 1 then
+				fights[self:randInt(1, #fights)].mod = self:draw(self.modBag, self.defs.Rooms.Mods.Order)
+			end
 			for _, r in list do
 				r.layout = 0
 				if r.kind == "combat" then
-					r.layout = self:draw(self.layoutBag, self:layoutIds())
+					r.layout = self:draw(self.layoutBag, self:layoutIds()) + 100 * self:randInt(0, 3)
+					self:furnish(r)
+				elseif r.kind == "boss" then
+					r.layout = self:randInt(1, #self.defs.Rooms.Boss)
 				end
 			end
 			self.roomCount = #list
 			return
 		end
+	end
+end
+
+-- Scatters barrels and vents, away from cover, doors and each other.
+function Sim:furnish(r: any)
+	local rooms, half = self.defs.Rooms, self.T.Half
+	local boxes, taken = rooms.boxes(r.kind, r.layout), {}
+	local mod = r.mod and rooms.Mods[r.mod]
+	local function place(list: { any }, rule: any, apart: number, sure: number?)
+		if not sure and self:rand() > rule.chance + 0.05 * (self.floor - 1) then
+			return
+		end
+		for _ = 1, sure or self:randInt(rule.min, rule.max) do
+			for _ = 1, 12 do
+				local x, z = (self:rand() * 2 - 1) * (half.x - 7), (self:rand() * 2 - 1) * (half.z - 6)
+				local cx, cz = self.Geo.resolve(x, z, rule.radius + 1.5, boxes, half)
+				local ok = cx == x and cz == z and math.abs(x) + math.abs(z) > 8
+				for _, d in DIRS do
+					ok = ok and (x - d[1] * half.x) ^ 2 + (z - d[2] * half.z) ^ 2 > 14 ^ 2
+				end
+				for _, o in taken do
+					ok = ok and (x - o.x) ^ 2 + (z - o.z) ^ 2 > apart ^ 2
+				end
+				if ok then
+					local thing = { id = self:id(), x = math.floor(x * 4) / 4, z = math.floor(z * 4) / 4 }
+					table.insert(taken, thing)
+					list[thing.id] = thing
+					break
+				end
+			end
+		end
+	end
+	place(r.barrels, rooms.Barrels, 9, mod and mod.barrels)
+	-- Nobody meets a vent in the very first room.
+	if self.floor > 1 or self.chapter > 1 or r.dist > 1 then
+		place(r.vents, rooms.Vents, 12)
 	end
 end
 
@@ -161,10 +226,25 @@ function Sim:phaseInfo(): any
 	if room then
 		info.kind, info.layout, info.x, info.y = room.kind, room.layout, room.x, room.y
 		info.exit = room.kind == "boss" and room.cleared or false
+		info.mod, info.rooms, info.seen = room.mod, self.roomCount, 0
+		for _, r in self.rooms do
+			info.seen += if r.seen then 1 else 0
+		end
+		info.barrels, info.vents = {}, {}
+		for _, b in room.barrels do
+			table.insert(info.barrels, { id = b.id, x = b.x, z = b.z })
+		end
+		for _, v in room.vents do
+			table.insert(info.vents, { x = v.x, z = v.z })
+		end
 		for dir in DIRS do
 			local n = self:neighbor(room, dir)
 			if n then
 				info.doors[dir] = n.kind
+				if n.mod and not n.cleared then
+					info.doorMods = info.doorMods or {}
+					info.doorMods[dir] = n.mod
+				end
 			end
 		end
 		-- The map only includes rooms you have been in or next to.
@@ -175,7 +255,7 @@ function Sim:phaseInfo(): any
 				known = known or (n ~= nil and n.seen)
 			end
 			if known then
-				table.insert(info.map, { x = r.x, y = r.y, kind = r.kind, seen = r.seen })
+				table.insert(info.map, { x = r.x, y = r.y, kind = r.kind, seen = r.seen, mod = not r.cleared and r.mod or nil, left = r ~= room and (next(r.scrap) ~= nil or next(r.pickups) ~= nil) or nil })
 			end
 		end
 	end
@@ -190,10 +270,10 @@ end
 
 function Sim:clearRoom()
 	self.enemies, self.enemyCount = {}, 0
-	self.bullets, self.strikes, self.pickups, self.turrets, self.walls, self.timers = {}, {}, {}, {}, {}, {}
+	self.bullets, self.strikes, self.pickups, self.barrels, self.turrets, self.walls, self.timers = {}, {}, {}, {}, {}, {}, {}
 	self.damageLog, self.bulletLog = {}, {}
 	self.pendingSpawns = 0
-	self.boss, self.spawned = nil, false
+	self.boss, self.spawned, self.reserve, self.leaving = nil, false, {}, nil
 end
 
 -- 0 for the first chapter's worth of difficulty, growing with each chapter.
@@ -208,7 +288,7 @@ function Sim:zone(): any
 end
 
 function Sim:startRun()
-	self.floor, self.runTime = 0, 0
+	self.floor, self.runTime, self.quitters = 0, 0, {}
 	self.bossBag, self.layoutBag = {}, {}
 	for _, p in self.players do
 		self:resetPlayer(p)
@@ -227,12 +307,18 @@ function Sim:nextFloor()
 	self:buildFloor()
 	-- The zone's own boss is saved for the last floor.
 	local own = self:zone().boss
+	-- And the next chapter's stays a surprise until somebody here has met it.
+	local zones, best = self.defs.Zones, 0
+	for _, p in self.players do
+		best = math.max(best, if p.core then p.progress.best else 0)
+	end
+	local surprise = if best > self.chapter then nil else zones[self.chapter % #zones + 1].boss
 	if self.floor >= self.defs.Run.Stages then
 		self.bossKind = own
 	else
 		local others = {}
 		for _, id in self.defs.Run.Bosses do
-			if id ~= own then
+			if id ~= own and id ~= surprise then
 				table.insert(others, id)
 			end
 		end
@@ -252,7 +338,12 @@ function Sim:enterRoom(room: any, fromDir: string?)
 	self.room = room
 	room.seen = true
 	local rooms = self.defs.Rooms
-	self.boxes = if room.kind == "combat" then rooms.Layouts[room.layout] elseif room.kind == "boss" then rooms.Boss else {}
+	self.boxes = rooms.boxes(room.kind, room.layout)
+	self.pickups, self.barrels = room.pickups, room.barrels
+	self.ventAt = self.time + rooms.Vents.every
+	for _, b in room.barrels do
+		b.lit = nil -- you left before it blew
+	end
 	-- Arrive just inside the door you came through.
 	local half, x, z, sx, sz = self.T.Half, 0, 6, 1, 0
 	if fromDir then
@@ -277,7 +368,10 @@ function Sim:enterRoom(room: any, fromDir: string?)
 		room.cleared = true
 	end
 	self:setPhase(if room.cleared then "clear" else "combat")
-	-- Scrap you left behind is still here.
+	-- Scrap and guns you left behind are still here.
+	for _, pk in room.pickups do
+		self.emit("pickup", pk)
+	end
 	for _, pile in room.scrap do
 		self.emit("scrap", pile)
 	end
@@ -293,7 +387,10 @@ function Sim:spawnRoom()
 	local players = math.max(1, self:playerCount())
 	local dark = if self.nightmare then run.Nightmare else nil
 	local base = (run.CountBase + run.CountPerFloor * (self.floor - 1) + run.CountPerRoom * self.cleared + math.min(6, run.CountPerChapter * (self.chapter - 1))) * (dark and dark.count or 1)
-	local total = math.floor(math.min(run.CountMax * (dark and dark.count or 1), base) * (1 + run.CountPerPlayer * (players - 1)))
+	local mod = self.room.mod and self.defs.Rooms.Mods[self.room.mod]
+	local total = math.floor(math.min(run.CountMax * (dark and dark.count or 1), base) * (1 + run.CountPerPlayer * (players - 1)) * (mod and mod.count or 1))
+	local first = math.ceil(total * run.FirstWave)
+	self.wave = first
 	-- Difficulty counts every room so far, so new enemies keep appearing.
 	local progress = (self.chapter - 1) * 3 + (self.floor - 1) * 5 + self.cleared
 	local pool, sum = {}, 0
@@ -308,23 +405,50 @@ function Sim:spawnRoom()
 		for _, s in pool do
 			roll -= s[3]
 			if roll <= 0 then
-				local x, z = self:spawnPoint()
-				local elite = progress >= 3 and self:rand() < run.EliteChance + run.EliteChancePerFloor * (self.floor - 1) + (dark and dark.elite or 0)
-				self:queueSpawn(s[1], elite, x, z, 0.7 + (i % 6) * 0.1)
+				local elite = (i == 1 and self.room.mod == "Bounty") or progress >= 3 and self:rand() < run.EliteChance + run.EliteChancePerFloor * (self.floor - 1) + (dark and dark.elite or 0)
+				if i <= first then
+					local x, z = self:spawnPoint()
+					self:queueSpawn(s[1], elite, x, z, 0.7 + (i % 6) * 0.1)
+				else
+					table.insert(self.reserve, { s[1], elite })
+				end
 				break
 			end
 		end
 	end
 end
 
+-- The rest of the room arrives once you have thinned out the start.
+function Sim:nextWave()
+	if #self.reserve == 0 or self.enemyCount + self.pendingSpawns > self.wave * self.defs.Run.NextWave then
+		return
+	end
+	for i, s in self.reserve do
+		local x, z = self:spawnPoint()
+		self:queueSpawn(s[1], s[2], x, z, 0.8 + (i % 5) * 0.12)
+	end
+	self.reserve = {}
+	self.emit("wave", {})
+end
+
 function Sim:roomCleared()
 	local run = self.defs.Run
-	self.bullets, self.strikes, self.turrets, self.walls = {}, {}, {}, {}
+	self.bullets, self.strikes, self.turrets, self.walls, self.reserve = {}, {}, {}, {}, {}
 	self.room.cleared = true
 	self.emit("clear", { boss = self.room.kind == "boss" })
 	local boss = self.room.kind == "boss"
 	if not boss then
 		self.cleared += 1
+	end
+	if self.room.mod then
+		local pay = self.defs.Rooms.Mods.Pay
+		for _, p in self.players do
+			if p.core then
+				p.scrap += pay
+				p.dirty = true
+			end
+		end
+		self.emit("bounty", { amount = pay })
 	end
 	if boss then
 		local P = self.defs.Progress
@@ -367,7 +491,8 @@ function Sim:finish(win: boolean)
 		end
 	end
 	self.bullets, self.strikes = {}, {}
-	self.emit("results", { win = win, time = math.floor(self.runTime), floor = self.floor, chapter = self.chapter, nightmare = self.nightmare, stats = stats })
+	self.lastResults = { win = win, time = math.floor(self.runTime), floor = self.floor, chapter = self.chapter, nightmare = self.nightmare, stats = stats }
+	self.emit("results", self.lastResults)
 	self:setPhase("results")
 end
 
@@ -392,27 +517,77 @@ function Sim:toLobby()
 	self:setPhase("lobby")
 end
 
--- Cleared rooms: walking into a door takes the whole party through it.
+-- Cleared rooms: walking into a door takes the whole party through it. If someone is far away they get a few seconds first.
 function Sim:stepDoors()
-	if self.time < (self.lootUntil or 0) then
+	if self.time < (self.lootUntil or 0) or self.phaseTime < 0.3 then
 		return
 	end
 	local half, w = self.T.Half, self.T.DoorHalf
 	for _, p in self.players do
-		if p.core and not p.down and self.phaseTime > 0.3 then
+		if p.core and not p.down then
 			for dir, d in DIRS do
 				local along = if d[1] == 0 then p.x else p.z
 				local depth = if d[1] == 0 then half.z - p.z * d[2] else half.x - p.x * d[1]
-				if math.abs(along) < w and depth < 2.4 then
-					local n = self:neighbor(self.room, dir)
-					if n then
-						self:enterRoom(n, d[3])
-						return
+				local n = if math.abs(along) < w and depth < 2.4 then self:neighbor(self.room, dir) else nil
+				if n then
+					local together = true
+					for _, o in self.players do
+						together = together and (not o.core or (o.x - d[1] * half.x) ^ 2 + (o.z - d[2] * half.z) ^ 2 < 14 ^ 2)
 					end
+					if not together and (not self.leaving or self.leaving.dir ~= dir) then
+						self.leaving = { dir = dir, at = self.time + self.T.DoorWait }
+						self.emit("leaving", { name = p.name, wait = self.T.DoorWait })
+					end
+					if together or self.time >= self.leaving.at then
+						self:enterRoom(n, d[3])
+					end
+					return
 				end
 			end
 		end
 	end
+	local to = self.leaving
+	if to and to.room then
+		if self.time >= to.at then
+			self:warpTo(to.room)
+		end
+	elseif to then
+		self.leaving = nil
+		self.emit("leaving", {})
+	end
+end
+
+-- Teleport from the floor map: any cleared room, as long as nothing is fighting you. Alone it is instant, a team gets a few
+-- seconds, like at a door.
+function Sim:warp(key: any, x: number, y: number)
+	local p = self.players[key]
+	if not p or not p.core or p.down or self.phase ~= "clear" or self.time < (self.lootUntil or 0) then
+		return
+	end
+	local n = 0
+	for _, o in self.players do
+		n += if o.core then 1 else 0
+	end
+	for _, r in self.rooms do
+		if r.x == x and r.y == y and r ~= self.room and r.seen and r.cleared then
+			if n == 1 then
+				self:warpTo(r)
+			elseif not self.leaving then
+				self.leaving = { room = r, at = self.time + self.T.DoorWait }
+				self.emit("leaving", { name = p.name, wait = self.T.DoorWait, warp = true })
+			end
+			return
+		end
+	end
+end
+
+function Sim:warpTo(room: any)
+	self:enterRoom(room)
+	for _, p in self.players do
+		p.x, p.z = self.Geo.resolve(p.x, p.z, self.T.PlayerRadius, self.boxes, self.T.Half)
+	end
+	self.emit("place", {})
+	self.emit("teleport", {})
 end
 
 -- The hatch after a boss. Everyone inside drops at once; otherwise a countdown starts.
@@ -461,6 +636,9 @@ function Sim:leaveRun(k: any)
 	local p = self.players[k]
 	if not p or not p.core or self.phase == "lobby" or self.phase == "results" then
 		return
+	end
+	if self.phase == "combat" then
+		self.quitters[p.id] = self.room
 	end
 	self:setPaused(false)
 	p.core = nil
@@ -513,17 +691,21 @@ function Sim:step(dt: number)
 	end
 	self:stepPlayers(dt)
 	self:stepCombat(dt)
-	self:stepScrap()
+	self:stepScrap(dt)
 	if self.phase == "combat" then
 		self:stepEnemies(dt)
+		self:stepVents()
 		if self:partyDown() then
 			self:finish(false)
 		elseif not self.spawned then
 			if self.phaseTime > 0.5 then
 				self:spawnRoom()
 			end
-		elseif self.pendingSpawns == 0 and self.enemyCount == 0 then
-			self:roomCleared()
+		else
+			self:nextWave()
+			if self.pendingSpawns == 0 and self.enemyCount == 0 then
+				self:roomCleared()
+			end
 		end
 	elseif self.phase == "clear" then
 		if self.room.kind == "boss" then

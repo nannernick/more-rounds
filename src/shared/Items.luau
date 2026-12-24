@@ -7,11 +7,15 @@ return {
 	Order = {
 		"Fork", "Slugs", "Trigger", "Drill", "Barrel", "Knuckles", "Keg", "Boots", "Energy", "Spinner", "Tags", "Plate", "Mag", "Fang", "Coin", "Drone",
 	},
+	-- Offered instead of items once everything you hold is maxed. These stack.
+	Overclock = { "Power", "Vigor" },
+	Power = { name = "OVERCLOCK", desc = "Everything you own runs a little hotter", stats = { { "+5% DAMAGE", "STACKS FOREVER" } } },
+	Vigor = { name = "REINFORCE", desc = "Another plate, another day", stats = { { "+10 MAX HEALTH", "STACKS FOREVER" } } },
 	Fork = { name = "TUNING FORK", desc = "Your hits jump to nearby enemies", stats = { { "+1 ARC TARGET", "40% DAMAGE PER ARC" }, { "+2 ARC TARGETS", "40% DAMAGE PER ARC" }, { "+3 ARC TARGETS", "40% DAMAGE PER ARC" } } },
 	Slugs = { name = "HEAVY SLUGS", desc = "Bigger, slower, meaner bullets", stats = { { "+30% DAMAGE", "!-7% FIRE RATE" }, { "+60% DAMAGE", "!-14% FIRE RATE" }, { "+90% DAMAGE", "!-21% FIRE RATE" } } },
-	Trigger = { name = "HAIR TRIGGER", desc = "It goes off if you look at it", stats = { { "+18% FIRE RATE" }, { "+36% FIRE RATE" }, { "+54% FIRE RATE" } } },
+	Trigger = { name = "HAIR TRIGGER", desc = "It goes off if you look at it", stats = { { "+25% FIRE RATE" }, { "+50% FIRE RATE" }, { "+75% FIRE RATE" } } },
 	Drill = { name = "DRILL BITS", desc = "Bullets go through enemies", stats = { { "+1 PIERCE" }, { "+2 PIERCE" }, { "+3 PIERCE" } } },
-	Barrel = { name = "SAWN BARREL", desc = "More bullets, less aiming", stats = { { "+1 BULLET PER SHOT", "!-15% BULLET DAMAGE" }, { "+2 BULLETS PER SHOT", "!-28% BULLET DAMAGE" }, { "+3 BULLETS PER SHOT", "!-39% BULLET DAMAGE" } } },
+	Barrel = { name = "SAWN BARREL", desc = "More bullets, less aiming", stats = { { "+1 BULLET PER SHOT", "+20% TOTAL DAMAGE", "!EACH BULLET IS WEAKER" }, { "+2 BULLETS PER SHOT", "+40% TOTAL DAMAGE", "!EACH BULLET IS WEAKER" }, { "+3 BULLETS PER SHOT", "+60% TOTAL DAMAGE", "!EACH BULLET IS WEAKER" } } },
 	Knuckles = { name = "BRASS KNUCKLES", desc = "Rewards getting in their face", stats = { { "+40% DAMAGE UP CLOSE" }, { "+80% DAMAGE UP CLOSE" }, { "+120% DAMAGE UP CLOSE" } } },
 	Keg = { name = "POWDER KEG", desc = "Enemies explode when you kill them", stats = { { "25% OF THEIR HEALTH", "AS BLAST DAMAGE" }, { "50% OF THEIR HEALTH", "AS BLAST DAMAGE" }, { "75% OF THEIR HEALTH", "AS BLAST DAMAGE" } } },
 	Boots = { name = "SPIKED BOOTS", desc = "Dash straight through people", stats = { { "50 DASH DAMAGE" }, { "100 DASH DAMAGE" }, { "150 DASH DAMAGE" } } },

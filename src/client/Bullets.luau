@@ -56,7 +56,7 @@ function Bullets.step(dt: number)
 		local d2 = math.min(s.range, s.d + s.speed * dt)
 		local x1, z1 = s.x + s.dx * s.d, s.z + s.dz * s.d
 		local x2, z2 = s.x + s.dx * d2, s.z + s.dz * d2
-		local wall = Geo.cast(x1, z1, x2, z2, Game.boxes, 0, T.Half)
+		local wall = Geo.cast(x1, z1, x2, z2, Game.Rooms.cover(Game.boxes), 0, T.Half)
 		if wall then
 			d2 = s.d + (d2 - s.d) * wall
 			x2, z2 = s.x + s.dx * d2, s.z + s.dz * d2
@@ -66,6 +66,11 @@ function Bullets.step(dt: number)
 		for _, e in World.enemies do
 			if not s.hit[e.id] and Geo.distToSeg(e.x, e.z, x1, z1, x2, z2) < e.radius + 0.4 then
 				table.insert(touched, { e = e, d = (e.x - x1) * s.dx + (e.z - z1) * s.dz })
+			end
+		end
+		for _, b in Game.barrels do
+			if not s.hit[b.id] and Geo.distToSeg(b.x, b.z, x1, z1, x2, z2) < Game.Rooms.Barrels.radius + 0.4 then
+				table.insert(touched, { e = { id = b.id, x = b.x, z = b.z, radius = Game.Rooms.Barrels.radius, barrel = b }, d = (b.x - x1) * s.dx + (b.z - z1) * s.dz })
 			end
 		end
 		table.sort(touched, function(a, b)
@@ -82,7 +87,11 @@ function Bullets.step(dt: number)
 			Fx.burst(e.x - s.dx * e.radius, e.z - s.dz * e.radius, color, 1, 12)
 			Fx.sparks(e.x - s.dx * e.radius, e.z - s.dz * e.radius, s.a + math.pi, color, 2)
 			if s.mine then
-				World.flash(e)
+				if e.barrel then
+					e.barrel.litAt = e.barrel.litAt or Clock.now()
+				else
+					World.flash(e)
+				end
 				table.insert(Bullets.pending, { s.id, s.pellet, e.id })
 			end
 		end
@@ -140,7 +149,9 @@ function Bullets.draw(l: any)
 			else
 				Fx.glow(l, x, y, 15, Fx.color("enemy"), 0.45, 1583)
 				l:sprite("orb", x, y, 1585, { frame = math.floor(now * 10) % 2 + 1 })
-				if b.look == "card" or b.look == "petal" or b.look == "chip" then
+				if b.look == "needle" then
+					l:sprite("needle", x, y, 1586, { frame = math.floor(now * 8 + id) % 2 + 1, rot = math.deg(math.atan2(b.vz, b.vx)) })
+				elseif b.look then
 					-- Drawn over the orb, so it always reads as a bullet first.
 					l:sprite(b.look, x, y, 1586, { frame = math.floor(now * 8 + id) % 2 + 1, rot = now * 400 + id * 40 })
 				end

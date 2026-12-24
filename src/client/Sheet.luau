@@ -1,18 +1,22 @@
 --!native
--- Turns the pixel data in ArtSheet1-6 into images at startup, so nothing needs uploading to Roblox.
+-- Turns the pixel data in ArtSheet1-13 into images at startup, so nothing needs uploading to Roblox.
 -- In a published game this needs "Enable Mesh / Image APIs" (Creator Dashboard > Configure > Settings).
--- Prefer uploaded images? Upload the twelve PNG sheets in art/ and list their ids here, in this order:
--- sheet.png, sheet_white.png, sheet2.png, sheet2_white.png, sheet3.png, ... sheet6_white.png
+-- Prefer uploaded images? Upload the 26 PNG sheets in art/ and list their ids here, in this order:
+-- sheet.png, sheet_white.png, sheet2.png, sheet2_white.png, sheet3.png, ... sheet13_white.png
 local IDS: { string } = {} -- e.g. { "rbxassetid://1", "rbxassetid://2", ... }
 
 local AssetService = game:GetService("AssetService")
 local Art = require(script.Parent.Art)
-local SHEETS: { any } = { require(script.Parent.ArtSheet1), require(script.Parent.ArtSheet2), require(script.Parent.ArtSheet3), require(script.Parent.ArtSheet4), require(script.Parent.ArtSheet5), require(script.Parent.ArtSheet6) }
+local SHEETS: { any } = {}
+for i = 1, 13 do
+	SHEETS[i] = require(script.Parent:WaitForChild("ArtSheet" .. i))
+end
 local Skins = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Skins"))
 local Sheet = { color = {} :: { any }, white = {} :: { any }, failed = false }
 
+-- Returns the color pixels and, unless recoloring, a white copy.
 -- recolor: changes palette entries (0-1 RGB in and out) for skins
-local function decode(sheet: any, recolor: ((number, number, number) -> (number, number, number))?): (buffer, buffer)
+local function decode(sheet: any, recolor: ((number, number, number) -> (number, number, number))?): (buffer, buffer?)
 	local lookup = {}
 	for i, c in { string.byte("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", 1, 64) } do
 		lookup[c] = i - 1
@@ -29,7 +33,7 @@ local function decode(sheet: any, recolor: ((number, number, number) -> (number,
 		table.insert(whites, bit32.bor(0xffffff, bit32.lshift(a, 24)))
 	end
 	local size = Art.Width * sheet.Height
-	local color, white = buffer.create(size * 4), buffer.create(size * 4)
+	local color, white = buffer.create(size * 4), if recolor then nil else buffer.create(size * 4)
 	local at, run = 0, nil :: number?
 	-- base64 -> (run length, palette index) pairs
 	local function byte(v: number)
@@ -38,9 +42,15 @@ local function decode(sheet: any, recolor: ((number, number, number) -> (number,
 			return
 		end
 		local c, w = palette[v + 1], whites[v + 1]
-		for i = at, at + run - 1 do
-			buffer.writeu32(color, i * 4, c)
-			buffer.writeu32(white, i * 4, w)
+		if bit32.rshift(c, 24) > 0 then -- new buffers are already see-through
+			for i = at, at + run - 1 do
+				buffer.writeu32(color, i * 4, c)
+			end
+			if white then
+				for i = at, at + run - 1 do
+					buffer.writeu32(white, i * 4, w)
+				end
+			end
 		end
 		at += run
 		run = nil
@@ -74,19 +84,41 @@ else
 		image:WritePixelsBuffer(Vector2.zero, size, pixels)
 		return Content.fromObject(image)
 	end
+	local LATE = 10 -- bosses. You cannot meet one in the first seconds, so they are made while the menu is up.
 	local ok, err = pcall(function()
-		for i, sheet in SHEETS do
+		for i = 1, LATE - 1 do
 			local color
-			color, whites[i] = decode(sheet)
+			color, whites[i] = decode(SHEETS[i])
 			Sheet.color[i] = make(i, color)
 		end
 	end)
 	-- The white copies (hit flashes, outlines) come second: a weak device that runs out of image memory loses those, not the game.
+	local function copy(i: number)
+		local fine, white = pcall(make, i, whites[i])
+		Sheet.white[i] = if fine then white else Sheet.color[i]
+		whites[i] = nil
+	end
 	if ok then
-		for i in SHEETS do
-			local fine, white = pcall(make, i, whites[i])
-			Sheet.white[i] = if fine then white else Sheet.color[i]
+		for i = 1, LATE - 1 do
+			copy(i)
 		end
+		for i = LATE, #SHEETS do
+			Sheet.color[i], Sheet.white[i] = Sheet.color[1], Sheet.white[1]
+		end
+		task.spawn(function()
+			for i = LATE, #SHEETS do
+				task.wait(0.1)
+				local fine = pcall(function()
+					local color
+					color, whites[i] = decode(SHEETS[i])
+					Sheet.color[i] = make(i, color)
+				end)
+				if fine then
+					task.wait()
+					copy(i)
+				end
+			end
+		end)
 	end
 	if not ok then
 		Sheet.failed = true
@@ -121,11 +153,16 @@ local function painter(skin: any): (number, number, number) -> (number, number, 
 	end
 end
 
--- The color sheet in a skin's colors. Made the first time someone wears it, then kept.
+-- The color sheet in a skin's colors, made the first time someone wears it. At most one per frame or so: until its turn comes
+-- the normal colors are returned, with false.
 local dyed: { [string]: any } = {}
-function Sheet.dye(i: number, id: string): any
+local dyedAt = 0
+function Sheet.dye(i: number, id: string): (any, boolean)
 	local key = `{i}{id}`
 	if not dyed[key] then
+		if os.clock() - dyedAt < 0.04 then
+			return Sheet.color[i], false
+		end
 		local ok, content = pcall(function()
 			local size = Vector2.new(Art.Width, SHEETS[i].Height)
 			local image = AssetService:CreateEditableImage({ Size = size })
@@ -133,8 +170,9 @@ function Sheet.dye(i: number, id: string): any
 			return Content.fromObject(image)
 		end)
 		dyed[key] = if ok then content else Sheet.color[i]
+		dyedAt = os.clock()
 	end
-	return dyed[key]
+	return dyed[key], true
 end
 
 return Sheet

@@ -19,9 +19,9 @@ return {
 	PerfectTo = 0.7,
 	PerfectBonus = 1.3,
 
-	HeatCoolDelay = 0.35,
-	HeatCool = 38,
-	OverheatTime = 2.1,
+	HeatCoolDelay = 0.25,
+	HeatCool = 65, -- letting go in time must beat overheating
+	OverheatTime = 2.6,
 
 	ReviveRadius = 7,
 	ReviveTime = 3,
@@ -39,7 +39,11 @@ return {
 	LootEquip = 3.1, -- when a dropped part snaps onto your gun, as the animation reaches you
 	InteractRange = 7,
 	ScrapRange = 4, -- walk this close to a scrap pile to grab it
+	ScrapPull = 11, -- from this close it slides towards you, faster the nearer it is
+	ScrapPullSpeed = 16,
 	ExitWait = 12,
+	DoorWait = 4, -- in co-op: time to follow someone who is standing in a door
+	ClearSpeed = 1.35, -- everyone walks faster while nothing is shooting
 
 	MaxEnemies = 60,
 	SnapshotRate = 20,

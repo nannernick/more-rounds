@@ -3,6 +3,7 @@ local Draw = require(script.Parent.Draw)
 local View = require(script.Parent.View)
 local Settings = require(script.Parent.Settings)
 local Clock = require(script.Parent.Clock)
+local Game = require(script.Parent.Game)
 local hex = Draw.hex
 
 local Fx = {}
@@ -18,6 +19,10 @@ local COLORS: { [string]: string } = {
 function Fx.color(name: string): Color3
 	return hex(COLORS[name] or "#ffffff")
 end
+
+-- Phones get fewer particles. They only thin out when a lot is going on.
+local PHONE = game:GetService("UserInputService").TouchEnabled and not game:GetService("UserInputService").MouseEnabled
+local BITS, MARKS = if PHONE then 80 else 260, if PHONE then 20 else 46
 
 function Fx.run(time: number, draw: (any, number) -> (), id: number?)
 	table.insert(active, { at = Clock.now(), time = time, draw = draw, id = id })
@@ -39,7 +44,7 @@ function Fx.mark(kind: string, x: number, z: number, color: Color3, scale: numbe
 	if Settings.fancy == 0 then
 		return
 	end
-	if #marks >= 46 then
+	if #marks >= MARKS then
 		table.remove(marks, 1)
 	end
 	table.insert(marks, { kind = kind, x = x, z = z, color = color, scale = scale, alpha = alpha, frame = math.random(1, 4), flip = math.random() < 0.5, at = Clock.now() })
@@ -64,7 +69,7 @@ function Fx.collect(x: number, z: number, count: number, target: () -> (number, 
 			local u = 1 - t
 			local px, pz = u * u * x + 2 * u * t * mx + t * t * tx, u * u * z + 2 * u * t * mz + t * t * tz
 			local sx, sy = View.screen(px, pz)
-			l:sprite("scrap", sx, sy - math.sin(t * math.pi) * 14, 1600, { rot = t * 540, scale = 1 - t * 0.4 })
+			l:sprite(`scrap_{i % 5 + 1}`, sx, sy - math.sin(t * math.pi) * 14, 1600, { rot = t * 540, scale = 1 - t * 0.4 })
 		end)
 	end
 end
@@ -234,11 +239,12 @@ end
 function Fx.warn(d: any)
 	local color = hex(if d.danger then "#ff3d55" else "#ffc93c")
 	Fx.run(d.time, function(l, t)
+		local up = if d.danger and Game.phase.mod == "Blackout" then 1565 else 0 -- above the darkness
 		local x, y = View.screen(d.x, d.z)
 		local s = d.r * 8 / 64
-		l:sprite("disc", x, y, 7, { scale = s, tint = color, alpha = 0.18 })
-		l:sprite("disc", x, y, 8, { scale = s * t, tint = color, alpha = 0.3 })
-		l:sprite("ring", x, y, 9, { scale = s, tint = color, alpha = 0.55 + 0.35 * math.sin(t * 30) })
+		l:sprite("disc", x, y, 7 + up, { scale = s, tint = color, alpha = 0.18 })
+		l:sprite("disc", x, y, 8 + up, { scale = s * t, tint = color, alpha = 0.3 })
+		l:sprite("ring", x, y, 9 + up, { scale = s, tint = color, alpha = 0.55 + 0.35 * math.sin(t * 30) })
 	end, d.id)
 end
 
@@ -309,6 +315,19 @@ function Fx.lob(d: any)
 	end)
 end
 
+-- A floor vent goes off: a column in the zone's color.
+function Fx.vent(d: any, color: Color3)
+	Fx.run(0.45, function(l, t)
+		local x, y = View.screen(d.x, d.z)
+		local w = 26 * math.sin(math.min(1, t * 1.6) * math.pi * 0.5) * (1 - t)
+		l:line(x, y - 74 * math.min(1, t * 4), x, y + 4, w * 1.5, color, 1598, 0.35)
+		l:line(x, y - 66 * math.min(1, t * 4), x, y + 3, w, color, 1599, 0.7)
+		l:line(x, y - 52 * math.min(1, t * 4), x, y + 2, w * 0.4, WHITE, 1600, 0.9)
+		Fx.glow(l, x, y - 10, 44, color, 0.8 * (1 - t), 1597)
+	end)
+	Fx.burst(d.x, d.z, color, 10, 18)
+end
+
 -- A lump of sewage in a high arc. The red circle on the floor comes from the server's own warning.
 function Fx.goo(d: any)
 	local popped = false
@@ -317,14 +336,14 @@ function Fx.goo(d: any)
 		local x, y = View.screen(d.x1 + (d.x2 - d.x1) * math.min(1, s), d.z1 + (d.z2 - d.z1) * math.min(1, s))
 		if s < 1 then
 			l:sprite("shadow", x, y, 10, { scale = 0.5, alpha = 0.4 })
-			l:sprite("goo", x, y - 6 - 170 * s * (1 - s), 1597, { rot = s * 500, sx = 1 + 0.15 * math.sin(s * 30), sy = 1 - 0.15 * math.sin(s * 30) })
+			l:sprite(if d.style then "clod" else "goo", x, y - 6 - 170 * s * (1 - s), 1597, { rot = s * 500, sx = 1 + 0.15 * math.sin(s * 30), sy = 1 - 0.15 * math.sin(s * 30) })
 		else
 			if not popped then
 				popped = true
-				Fx.mark("splat", d.x2, d.z2, hex("#5c9422"), d.r / 4, 0.6)
-				Fx.burst(d.x2, d.z2, hex("#b4ff4a"), 8, 16)
+				Fx.mark("splat", d.x2, d.z2, hex(if d.style then "#5a3f24" else "#5c9422"), d.r / 4, 0.6)
+				Fx.burst(d.x2, d.z2, hex(if d.style then "#e8c080" else "#b4ff4a"), 8, 16)
 			end
-			l:sprite("boom_Toxic", x, y, 1601, { frame = math.min(6, (s - 1) * d.time / 0.3 * 6 + 1), scale = d.r * 8 / 62 })
+			l:sprite(if d.style then "boom_enemy" else "boom_Toxic", x, y, 1601, { frame = math.min(6, (s - 1) * d.time / 0.3 * 6 + 1), scale = d.r * 8 / 62 })
 		end
 	end)
 end
@@ -398,7 +417,7 @@ end
 
 -- Small square particle with gravity.
 function Fx.bit(x: number, z: number, color: Color3, power: number, size: number, up: number?)
-	if #bits > 220 then
+	if #bits > BITS then
 		return
 	end
 	local a, v = math.random() * math.pi * 2, power * (0.3 + math.random() * 0.7)

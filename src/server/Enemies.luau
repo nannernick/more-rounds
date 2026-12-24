@@ -51,6 +51,20 @@ return function(Sim: any)
 			state = "move", stateEnd = 0, nextAttack = self.time + 0.6 + self:rand() * 1.2,
 			history = {}, side = self:rand() < 0.5 and 1 or -1,
 		}
+		local mod = self.room.mod and not d.boss and self.defs.Rooms.Mods[self.room.mod]
+		if mod then
+			e.hp *= mod.hp
+			if self.room.mod == "Bounty" and elite and not self.room.target then
+				self.room.target = true
+				e.hp *= mod.bossHp
+				e.scrap, e.bounty = mod.scrap, true
+			end
+			e.maxHp = e.hp
+		end
+		if elite and self.floor > 1 then
+			e.trait = self.defs.Enemies.Traits[self:randInt(1, #self.defs.Enemies.Traits)].id
+			e.shieldNext = self.time + 3
+		end
 		self.enemies[e.id] = e
 		self.enemyCount += 1
 		if d.boss then
@@ -62,7 +76,7 @@ return function(Sim: any)
 	end
 
 	function Sim:enemyInfo(e: any): any
-		return { id = e.id, kind = e.kind, x = e.x, z = e.z, elite = e.elite, small = e.small, mini = e.mini }
+		return { id = e.id, kind = e.kind, x = e.x, z = e.z, elite = e.elite, small = e.small, mini = e.mini, trait = e.trait, bounty = e.bounty }
 	end
 
 	------------------------------------------------------------ attacks
@@ -86,7 +100,7 @@ return function(Sim: any)
 
 	-- Killing or freezing an enemy mid wind-up cancels its attack.
 	function Sim:cancelAttack(e: any)
-		if e.state ~= "windup" then
+		if e.state ~= "windup" or e.pending then -- a frozen boss finishes its attack afterwards
 			return
 		end
 		if e.strike then
@@ -108,15 +122,15 @@ return function(Sim: any)
 	function Sim:shoot(x: number, z: number, a: number, speed: number, dmg: number, r: number, look: string?)
 		local vx, vz = math.cos(a) * speed, math.sin(a) * speed
 		local far = 130
-		local t = self.Geo.cast(x, z, x + math.cos(a) * far, z + math.sin(a) * far, self.boxes, 0, self.T.Half) or 1
+		local t = self.Geo.cast(x, z, x + math.cos(a) * far, z + math.sin(a) * far, self:cover(), 0, self.T.Half) or 1
 		local b = { id = self:id(), x = x, z = z, vx = vx, vz = vz, at = self.time, life = t * far / speed, r = r, dmg = dmg }
 		table.insert(self.bullets, b)
 		table.insert(self.bulletLog, { b.id, x, z, vx, vz, b.life, r, look })
 	end
 
 	function Sim:stepAttacks(dt: number)
-		for i = #self.strikes, 1, -1 do
-			local s = self.strikes[i]
+		-- A copy: being hit can set off things that cancel other attacks.
+		for _, s in table.clone(self.strikes) do
 			local open = false
 			for key, p in self.players do
 				if not s.done[key] then
@@ -131,7 +145,8 @@ return function(Sim: any)
 					end
 				end
 			end
-			if not open then
+			local i = if open then nil else table.find(self.strikes, s)
+			if i then
 				table.remove(self.strikes, i)
 			end
 		end
@@ -226,7 +241,8 @@ return function(Sim: any)
 		if #self.boxes > 0 and self.Geo.cast(e.x, e.z, tx, tz, self.boxes, pad, self.T.Open) then
 			local flow = self:flow(self:tile(tx, tz))
 			local at = self:tile(e.x, e.z)
-			for step = 1, 14 do
+			local found = false
+			for _ = 1, 14 do
 				local n = flow[at]
 				if not n or n == at then
 					break
@@ -234,10 +250,13 @@ return function(Sim: any)
 				at = n
 				local x, z = self:tileCenter(n)
 				x, z = self.Geo.resolve(x, z, e.radius, self.boxes, self.T.Half)
-				if step > 1 and self.Geo.cast(e.x, e.z, x, z, self.boxes, pad, self.T.Open) then
+				if (x - e.x) ^ 2 + (z - e.z) ^ 2 < 0.5 then
+					continue -- pressed against cover right where the next tile is: look further along
+				end
+				if found and self.Geo.cast(e.x, e.z, x, z, self.boxes, pad, self.T.Open) then
 					break
 				end
-				tx, tz = x, z
+				tx, tz, found = x, z, true
 			end
 		end
 		local dx, dz = tx - e.x, tz - e.z
@@ -249,7 +268,7 @@ return function(Sim: any)
 	end
 
 	function Sim:move(e: any, dx: number, dz: number, speed: number, dt: number)
-		speed *= 1 - 0.5 * math.min(1, e.chill / 100)
+		speed *= (1 - 0.5 * math.min(1, e.chill / 100)) * (if self.time < (e.slowUntil or 0) then 0.65 else 1)
 		e.x, e.z = self.Geo.resolve(e.x + dx * speed * dt, e.z + dz * speed * dt, e.radius, self.boxes, self.T.Half)
 	end
 
@@ -326,7 +345,7 @@ return function(Sim: any)
 	end
 
 	function AI.ranged(self: any, e: any, p: any, d: number, dt: number)
-		local clear = not self.Geo.cast(e.x, e.z, p.x, p.z, self.boxes, 0.6, self.T.Open)
+		local clear = not self.Geo.cast(e.x, e.z, p.x, p.z, self:cover(), 0.6, self.T.Open)
 		if e.state == "windup" then
 			if self.time >= e.stateEnd then
 				e.state = "move"
@@ -415,7 +434,7 @@ return function(Sim: any)
 
 	-- Locks a beam onto where you are now. Step out of the line.
 	function AI.laser(self: any, e: any, p: any, d: number, dt: number)
-		local clear = not self.Geo.cast(e.x, e.z, p.x, p.z, self.boxes, 0.6, self.T.Open)
+		local clear = not self.Geo.cast(e.x, e.z, p.x, p.z, self:cover(), 0.6, self.T.Open)
 		if e.state == "windup" then
 			if self.time >= e.stateEnd then
 				e.state, e.strike = "move", nil
@@ -426,7 +445,7 @@ return function(Sim: any)
 		if clear and d < 45 and self.time >= e.nextAttack then
 			e.state, e.stateEnd = "windup", self.time + e.def.windup
 			local a = math.atan2(p.z - e.z, p.x - e.x)
-			local t = self.Geo.cast(e.x, e.z, e.x + math.cos(a) * 110, e.z + math.sin(a) * 110, self.boxes, 0, self.T.Half) or 1
+			local t = self.Geo.cast(e.x, e.z, e.x + math.cos(a) * 110, e.z + math.sin(a) * 110, self:cover(), 0, self.T.Half) or 1
 			e.strike = self:laser(e.x, e.z, a, 110 * t, 2, e.def.windup, e.dmg, e.def.color)
 			return
 		end
@@ -488,6 +507,7 @@ return function(Sim: any)
 		if e.state == "windup" then
 			if self.time >= e.stateEnd then
 				self.emit("ring", { x = e.x, z = e.z, r = e.def.blast, style = "enemy" })
+				e.state = "move" -- the blast is already on its way
 				self:kill(e, nil)
 			end
 		elseif d < e.def.trigger then
@@ -776,7 +796,7 @@ return function(Sim: any)
 					return
 				end
 				local x, z, gap = target.x, target.z, self:rand() * math.pi * 2
-				self.emit("warn", { x = x, z = z, time = 0.7, r = 20 })
+				self.emit("warn", { x = x, z = z, time = 0.7, r = 20, danger = true })
 				self:after(0.7, function()
 					if e.dead then
 						return
@@ -794,10 +814,88 @@ return function(Sim: any)
 		return 1.9 + 1.1 * (e.bossPhase - 1)
 	end
 
+	-- Old Swallower: down into the sand, after you, and up under your feet. Again for every phase it is in.
+	function Boss.burrow(self: any, e: any)
+		e.state, e.stateEnd, e.dives = "under", self.time + 1.3, e.bossPhase
+		self.emit("dig", { x = e.x, z = e.z })
+		return 0.5
+	end
+
+	local function stepBurrow(self: any, e: any, p: any, dt: number)
+		if e.state ~= "up" then
+			e.shieldUntil = self.time + 0.12
+		end
+		if e.state == "under" then
+			local dx, dz = p.x - e.x, p.z - e.z
+			local d = math.sqrt(dx * dx + dz * dz)
+			local step = math.min(d, e.def.digSpeed * dt) / math.max(d, 0.1)
+			e.x, e.z = self.Geo.resolve(e.x + dx * step, e.z + dz * step, e.radius, {}, self.T.Half)
+			if self.time >= e.stateEnd then
+				e.x, e.z = self.Geo.resolve(e.x, e.z, e.radius, self.boxes, self.T.Half)
+				e.state, e.stateEnd = "rise", self.time + 0.75
+				self:strike(e.x, e.z, 9, 0.75, e.dmg * 1.6)
+			end
+		elseif self.time >= e.stateEnd then
+			if e.state == "rise" then
+				self.emit("dig", { x = e.x, z = e.z, up = true })
+				local count, turn = 10 + e.bossPhase * 3, self:rand() * math.pi
+				for i = 1, count do
+					self:shoot(e.x, e.z, turn + i / count * math.pi * 2, 22, e.dmg, 0.9, "clod")
+				end
+				e.dives -= 1
+				e.state, e.stateEnd = "up", self.time + 1.1
+			elseif e.dives > 0 then
+				e.state, e.stateEnd = "under", self.time + 1
+				self.emit("dig", { x = e.x, z = e.z })
+			else
+				e.state, e.nextAttack = "move", self.time + 0.9
+			end
+		end
+	end
+
+	function Boss.spit(self: any, e: any)
+		for i = 1, 3 + 2 * e.bossPhase do
+			self:after(0.3 + i * 0.13, function()
+				local target = self:nearestPlayer(e.x, e.z)
+				if target and not e.dead then
+					local a, off = self:rand() * math.pi * 2, if i % 3 == 1 then 0 else 4 + self:rand() * 8
+					local x, z = self.Geo.resolve(target.x + math.cos(a) * off, target.z + math.sin(a) * off, 0.5, {}, self.T.Half)
+					self.emit("goo", { x1 = e.x, z1 = e.z - 9, x2 = x, z2 = z, time = 0.95, r = 5, style = "sand" })
+					self:strike(x, z, 5, 0.95, e.dmg * 1.3)
+				end
+			end)
+		end
+		return 1.8 + 0.26 * e.bossPhase
+	end
+
+	-- The floor runs towards its mouth. Walk away from it, then get clear of the bite.
+	function Boss.quicksand(self: any, e: any)
+		self.emit("pull", { x = e.x, z = e.z, time = 2.6, power = 8 + e.bossPhase })
+		for i = 1, 5 do
+			self:after(i * 0.4, function()
+				if not e.dead then
+					for k = 1, 5 do
+						self:shoot(e.x, e.z, k / 5 * math.pi * 2 + i * 0.35, 18, e.dmg, 0.9, "clod")
+					end
+				end
+			end)
+		end
+		self:after(1.5, function()
+			if not e.dead then
+				self:strike(e.x, e.z, 13, 1.1, e.dmg * 1.9)
+			end
+		end)
+		return 3.4
+	end
+
 	function Boss.charge(self: any, e: any, p: any)
 		startCharge(self, e, p, if e.def.chargeSpeed > 65 then 0.6 else 0.8, 0.7 * e.def.chargeSpeed)
 		return 1.9
 	end
+
+	-- These start firing at once, so the boss rears back first. The others draw their own warnings.
+	local TELL: { [string]: boolean } = { fan = true, ring = true, spiral = true, saws = true, cards = true, petals = true }
+	local TELL_TIME = 0.4
 
 	function AI.boss(self: any, e: any, p: any, d: number, dt: number)
 		local frac = e.hp / e.maxHp
@@ -809,9 +907,19 @@ return function(Sim: any)
 			self.emit("bossPhase", { phase = phase, x = e.x, z = e.z })
 			return
 		end
+		if e.state == "under" or e.state == "rise" or e.state == "up" then
+			stepBurrow(self, e, p, dt)
+			return
+		end
 		if e.state == "windup" then
 			if self.time >= e.stateEnd then
-				e.state, e.stateEnd = "charge", self.time + 0.7
+				if e.pending then
+					local wait = Boss[e.pending](self, e, p)
+					e.state, e.pending = "move", nil
+					e.nextAttack = self.time + math.max(0.3, wait * e.hurry - TELL_TIME)
+				else
+					e.state, e.stateEnd = "charge", self.time + 0.7
+				end
 			end
 			return
 		elseif e.state == "charge" then
@@ -824,8 +932,16 @@ return function(Sim: any)
 		if self.time >= e.nextAttack then
 			local pattern = e.def.patterns[e.bossPhase]
 			e.step = e.step % #pattern + 1
+			e.hurry = (if e.bossPhase == 3 then 0.85 else 1) * (if self.nightmare then self.defs.Run.Nightmare.bossWait else 1)
+			if TELL[pattern[e.step]] then
+				e.state, e.stateEnd, e.pending, e.cx = "windup", self.time + TELL_TIME, pattern[e.step], nil
+				return
+			end
 			local wait = Boss[pattern[e.step]](self, e, p)
-			e.nextAttack = self.time + wait * (if e.bossPhase == 3 then 0.85 else 1) * (if self.nightmare then self.defs.Run.Nightmare.bossWait else 1)
+			e.nextAttack = self.time + wait * e.hurry
+			if e.state == "move" then
+				e.castUntil = self.time + 0.7 -- rear back while the warnings on the floor fill up, then strike
+			end
 			return
 		end
 		if d > 14 and self.time >= e.shieldUntil then
@@ -845,6 +961,9 @@ return function(Sim: any)
 				-- Freezing interrupts wind-ups, including a lit Volatile.
 				self:cancelAttack(e)
 			else
+				if e.trait == "shield" and self.time >= e.shieldNext then
+					e.shieldUntil, e.shieldNext = self.time + 1, self.time + 5
+				end
 				local p, d = self:nearestPlayer(e.x, e.z)
 				if p then
 					e.face = if e.state == "windup" and e.cx and e.def.ai ~= "melee" then math.atan2(e.cz, e.cx) else math.atan2(p.z - e.z, p.x - e.x)

@@ -67,7 +67,7 @@ function World.drawRoom(l: any)
 		end
 		if open then
 			local bob = math.sin(Clock.now() * 6) * 2
-			local color = hex(if kind == "boss" then "#ff3d55" elseif kind == "item" then "#ffc93c" elseif kind == "shop" then "#4fd06b" else "#ffffff")
+			local color = hex(if info.doorMods and info.doorMods[dir] then Game.Rooms.Mods[info.doorMods[dir]].color elseif kind == "boss" then "#ff3d55" elseif kind == "item" then "#ffc93c" elseif kind == "shop" then "#4fd06b" else "#ffffff")
 			local ax, ay, rot = 0, 0, 0
 			if dir == "N" then ax, ay, rot = 0, -104 - bob, 180 elseif dir == "S" then ax, ay, rot = 0, 104 + bob, 0 elseif dir == "E" then ax, ay, rot = 184 + bob, 0, -90 else ax, ay, rot = -184 - bob, 0, 90 end
 			l:sprite("arrow", cx + ax, cy + ay, 6, { rot = rot, tint = color })
@@ -75,6 +75,37 @@ function World.drawRoom(l: any)
 	end
 	for _, b in Game.boxes do
 		local x0, z0 = b[1] - b[3] / 2, b[2] - b[4] / 2
+		local px, py, pw, ph = cx + x0 * 4, cy + z0 * 4, b[3] * 4, b[4] * 4
+		if b[5] == "pit" then
+			-- A hole in the floor: lit far edge, something glowing at the bottom.
+			local glow = hex(zone.color)
+			l:rect(px, py, pw, ph, hex("#06040c"), 3)
+			l:rect(px, py, pw, 7, glow:Lerp(hex("#0d0a12"), 0.72), 4)
+			l:rect(px, py + 7, pw, 4, glow:Lerp(hex("#0d0a12"), 0.86), 4)
+			l:rect(px, py, pw, 1, glow:Lerp(hex("#0d0a12"), 0.3), 5)
+			l:rect(px, py + ph - 2, pw, 2, hex("#17121f"), 5)
+			l:rect(px, py, 2, ph, hex("#17121f"), 5)
+			l:rect(px + pw - 2, py, 2, ph, hex("#17121f"), 5)
+			if Settings.fancy == 1 then
+				for i = 1, math.floor(pw * ph / 700) + 2 do
+					local k = (Clock.now() * (0.12 + i % 3 * 0.05) + i * 0.37) % 1
+					l:rect(px + 5 + (i * 41) % (pw - 10), py + ph - 5 - k * (ph - 12), 1 + i % 2, 1 + i % 2, glow, 5, 0.7 * math.sin(k * math.pi))
+				end
+			end
+			continue
+		elseif b[5] == "wall" then
+			-- Part of the building.
+			l:rect(px - 2, py + ph, pw + 4, 5, Color3.new(0, 0, 0), 6, 0.35)
+			l:rect(px, py, pw, ph, hex("#0a0712"), 7)
+			for ix = 0, b[3] / 4 - 1 do
+				for iz = 0, b[4] / 4 - 1 do
+					if ix == 0 or iz == 0 or ix == b[3] / 4 - 1 or iz == b[4] / 4 - 1 then
+						l:sprite("edge" .. t, px + ix * 16 + 8, py + iz * 16 + 8, 8)
+					end
+				end
+			end
+			continue
+		end
 		l:rect(cx + x0 * 4 - 2, cy + (z0 + b[4]) * 4, b[3] * 4 + 4, 4, Color3.new(0, 0, 0), 6, 0.3)
 		for ix = 0, b[3] / 4 - 1 do
 			for iz = 0, b[4] / 4 - 1 do
@@ -84,13 +115,57 @@ function World.drawRoom(l: any)
 		end
 	end
 	local clock = Clock.now()
+	for _, v in info.vents or {} do
+		local x, y = View.screen(v.x, v.z)
+		local hot = clock - (v.at or -9)
+		if zone.hazard == "sand" then
+			-- Quicksand: rings sinking towards the middle.
+			local r = Game.Rooms.Vents.radius * 8 / 64
+			l:sprite("disc", x, y, 5, { scale = r * 1.06, tint = hex("#5a3f24"), alpha = 1 })
+			for i = 0, 3 do
+				local k = 1 - (clock * 0.35 + i / 4) % 1
+				l:sprite("disc", x, y + (1 - k) * 2, 9 - math.floor(k * 4), { scale = r * k, tint = hex(if i % 2 == 0 then "#c99a5c" else "#9a7040"), alpha = 1 })
+			end
+			l:sprite("disc", x, y + 2, 10, { scale = r * 0.16, tint = hex("#3a2616"), alpha = 1 })
+			continue
+		elseif zone.hazard == "slime" then
+			local r = Game.Rooms.Vents.radius * 8 / 64
+			l:sprite("disc", x, y + 1, 5, { scale = r * 1.04, tint = hex("#24380f"), alpha = 1 })
+			l:sprite("disc", x, y, 6, { scale = r, tint = hex("#5c9422"), alpha = 1 })
+			l:sprite("disc", x - 4, y - 4, 7, { scale = r * 0.55, tint = hex("#83c234"), alpha = 1 })
+			for i = 1, 3 do
+				local k = (clock * 0.6 + i * 0.33 + v.x) % 1
+				l:sprite("disc", x + math.sin(i * 2.4 + v.x) * 11, y + math.cos(i * 2.4 + v.z) * 11, 8, { scale = 0.07 * math.sin(k * math.pi), tint = hex("#d8f5a0"), alpha = 1 })
+			end
+			continue
+		elseif zone.hazard == "laser" then
+			-- Emitters on both side walls mark the row.
+			for _, side in { -1, 1 } do
+				local ex = cx + side * 192
+				l:rect(ex - 4, y - 5, 8, 11, hex("#0d0a12"), 9)
+				l:rect(ex - 3, y - 4, 6, 9, hex("#8c94a8"), 10)
+				l:rect(ex - 2, y - 2, 4, 5, hex(if math.floor(clock * 3) % 2 == 0 then zone.color else "#3a3448"), 11)
+			end
+			continue
+		end
+		l:sprite("vent", x, y, 5, { frame = if hot < 0.35 then 2 else 1 })
+		if info.phase == "combat" then
+			Fx.glow(l, x, y, 24, hex(zone.color), 0.25 + 0.1 * math.sin(clock * 3 + v.x), 6)
+		end
+	end
+	for _, b in Game.barrels do
+		local x, y = View.screen(b.x, b.z)
+		local lit = b.litAt ~= nil and math.floor(clock * 20) % 2 == 0
+		l:sprite("shadow", x, y + 6, 10, { scale = 0.8, alpha = 0.4 })
+		l:sprite("barrel", x, y - 4, depth(b.z), { frame = if lit then 2 else 1, sx = if lit then 1.1 else 1 })
+	end
 	-- Drifting embers, snow or sparks, and lamps along the back wall.
 	if Settings.fancy == 1 then
 		local mote = hex(if info.nightmare then "#ff3d4d" else zone.mote)
 		for i = 1, 16 do
 			local speed = 5 + i % 4 * 3
 			local mx = (i * 97 + clock * speed * (if i % 2 == 0 then 1 else -0.6)) % 384 - 192
-			local my = if zone.drift == "down" then (i * 53 + clock * (speed + 4)) % 224 - 112 else 112 - (i * 53 + clock * (speed + 4)) % 224
+			local my = if zone.drift == "side" then (i * 53 + math.sin(clock + i) * 6) % 224 - 112 elseif zone.drift == "down" then (i * 53 + clock * (speed + 4)) % 224 - 112 else 112 - (i * 53 + clock * (speed + 4)) % 224
 			l:rect(math.floor(cx + mx + math.sin(clock + i) * 6), math.floor(cy + my), if i % 3 == 0 then 2 else 1, if i % 3 == 0 then 2 else 1, mote, 1570, 0.35 + 0.35 * math.sin(clock * 2 + i))
 		end
 		for i, lx in { -128, 128 } do
@@ -101,6 +176,16 @@ function World.drawRoom(l: any)
 			Fx.glow(l, cx + lx, cy - 122, 74, warm, flicker, 5)
 		end
 	end
+	if info.mod == "Blackout" and info.phase == "combat" then
+		-- Darkness with a hole around you. Warnings on the floor are lifted above it.
+		local x, y = View.screen(Game.pos.X, Game.pos.Z)
+		local r, z = 118, 1571
+		l:sprite("dark", x, y, z, { scale = r * 2 / 120, alpha = 0.86 })
+		l:rect(cx - 230, cy - 170, 460, y - r - cy + 170, hex("#05030c"), z, 0.86)
+		l:rect(cx - 230, y + r, 460, cy + 170 - y - r, hex("#05030c"), z, 0.86)
+		l:rect(cx - 230, y - r, x - r - cx + 230, r * 2, hex("#05030c"), z, 0.86)
+		l:rect(x + r, y - r, cx + 230 - x - r, r * 2, hex("#05030c"), z, 0.86)
+	end
 	if info.nightmare then -- everything sits in red light
 		l:rect(cx - 210, cy - 150, 420, 280, hex("#7a0016"), 1572, 0.2 + 0.05 * math.sin(clock * 1.5))
 	end
@@ -110,11 +195,19 @@ function World.drawRoom(l: any)
 		local x, y = View.screen(pile.x, pile.z)
 		local age = clock - pile.at
 		local hop = if age < 0.4 then math.abs(math.sin(age / 0.4 * math.pi * 1.5)) * 10 * (1 - age / 0.4) else 0
-		l:sprite("shadow", x, y + 4, 10, { scale = 0.45, alpha = 0.4 })
+		local big = pile.amount >= 4 -- a bounty
+		l:sprite("shadow", x, y + 5, 10, { scale = if big then 0.9 else 0.6, alpha = 0.45 })
 		Fx.glow(l, x, y, 15, hex("#ffc93c"), 0.35 + 0.15 * math.sin(clock * 4 + pile.id), 9)
-		local bits = if pile.amount >= 3 then 4 elseif pile.amount >= 2 then 3 else 2
+		-- A little heap of different junk that tumbles apart as it lands and bobs until you take it.
+		local bits = if big then 7 elseif pile.amount >= 3 then 4 elseif pile.amount >= 2 then 3 else 2
+		local out = math.min(1, age / 0.3)
 		for i = 1, bits do
-			l:sprite("scrap", x + ({ -4, 4, 0, 1 })[i], y + ({ 1, 2, -3, 5 })[i] - hop, depth(pile.z) + i, { rot = i * 70 + pile.id * 31, tint = if i % 2 == 0 then hex("#fff0c0") else WHITE })
+			local a = i * 2.4 + pile.id
+			local d = (if i == 1 then 0 else (if big then 9 else 5.5)) * out
+			local lift = hop * (0.6 + i % 3 * 0.3) + (if age > 0.4 and i == 1 then 1 + math.sin(clock * 4 + pile.id) else 0)
+			l:sprite(`scrap_{(pile.id + i * 2) % 5 + 1}`, x + math.cos(a) * d, y + math.sin(a) * d * 0.55 - lift, depth(pile.z) + (if i == 1 then bits else i % bits), {
+				rot = (i * 83 + pile.id * 31) % 60 - 30 + (1 - out) * 300,
+			})
 		end
 		if (clock * 0.8 + pile.id * 0.37) % 1 < 0.12 then
 			l:sprite("spark", x - 2, y - 6 - hop, 1571, { tint = hex("#fff6c8") })
@@ -349,7 +442,7 @@ function World.add(info: any)
 	local def = Game.Enemies[info.kind]
 	local e: any = {
 		id = info.id, kind = info.kind, def = def, elite = info.elite, radius = def.radius * (if info.elite then Game.Enemies.Elite.scale else 1) * (if info.mini then 0.7 else 1),
-		small = info.small, mini = info.mini, x = info.x, z = info.z, face = 0, facing = 1, hp = 1, flags = 0, status = 0, samples = {}, flashUntil = 0, born = Clock.now(), seed = math.random() * 10, moved = 0,
+		small = info.small, mini = info.mini, trait = info.trait, bounty = info.bounty, x = info.x, z = info.z, face = 0, facing = 1, hp = 1, flags = 0, status = 0, samples = {}, flashUntil = 0, born = Clock.now(), seed = math.random() * 10, moved = 0,
 	}
 	World.enemies[info.id] = e
 	if def.boss then
@@ -370,7 +463,7 @@ end
 
 -- How large an enemy is drawn.
 local function bulk(e: any): number
-	return (if e.elite then 1.5 else 1) * (if e.mini then 0.68 else 1)
+	return (if e.bounty then 2 elseif e.elite then 1.5 else 1) * (if e.mini then 0.68 else 1)
 end
 
 -- Knocked off their feet: they tumble away from you, flash white and burst.
@@ -449,6 +542,26 @@ end
 -- Where feet sit below the center on the ground, and how far below the middle of the sprite they are drawn.
 local FEET, BOSS_FEET, DROP, BOSS_DROP = 10, 25, 13, 35
 
+-- Scrap slides towards whoever is closest, exactly like on the server.
+function World.stepScrap(dt: number)
+	local now = Clock.now()
+	for _, pile in Game.scrap do
+		if now - pile.at > 0.5 then
+			local near, best = nil, Game.Tuning.ScrapPull ^ 2
+			for key in Game.cores do
+				local a = World.actor(key)
+				local d = (a.x - pile.x) ^ 2 + (a.z - pile.z) ^ 2
+				if d < best and not Game.downed[key] then
+					near, best = a, d
+				end
+			end
+			if near then
+				pile.x, pile.z = Game.Geo.magnet(pile.x, pile.z, near.x, near.z, Game.Tuning, dt)
+			end
+		end
+	end
+end
+
 function World.stepEnemies()
 	local at = Clock.now() - Game.Tuning.ViewDelay
 	for _, e in World.enemies do
@@ -472,6 +585,35 @@ function World.stepEnemies()
 	end
 end
 
+-- Lady Luck's three reels. When she plays, they spin and stop one after the other on the number of rings that are coming. After the
+-- last ring the outer two spin back to being eyes; the middle one keeps what she rolled.
+local REEL = { [1] = 1, [2] = 2, [3] = 3, [4] = 4, [7] = 5 }
+function World.drawReels(l: any, e: any, cx: number, cy: number, z: number, sx: number, sy: number, frozen: boolean)
+	local now = Clock.now()
+	local t = now - (e.rollAt or -99)
+	local back = 0.5 + (e.roll or 0) * 0.55 + 0.7 -- when the last ring has left
+	for k = 0, 2 do
+		local stop = 0.35 + k * 0.22
+		local sprite, frame, dy = "reel_eye", 1, 0
+		if e.roll and (t < stop or k ~= 1 and t > back and t < back + 0.3 + k * 0.1) then
+			sprite, frame = "reel_spin", math.floor(now * 26 + k) % 3 + 1
+		elseif e.roll and (k == 1 or t <= back) then
+			sprite, frame = "reel_num", REEL[e.roll] or 5
+			dy = if t < stop + 0.12 then -3 * math.sin((t - stop) / 0.12 * math.pi) else 0 -- clunk
+		elseif k == 1 then
+			sprite, frame = "reel_num", REEL[7]
+		else
+			local blink = (now + 0.4) % 3.4
+			frame = if frozen then 3 elseif blink < 0.12 then 3 elseif now % 5 > 3.6 then 2 else 1
+		end
+		local x, y = cx + (-31 + 24.5 * k) * sx, cy + (1 + dy) * sy
+		l:sprite(sprite, x, y, z + 1, { frame = frame, sx = sx * 2, sy = sy * 2 })
+	end
+	if e.roll and t > 0.79 and t < back and math.floor(t * 8) % 2 == 0 then
+		Fx.glow(l, cx - 6 * sx, cy, 34, hex("#ffc93c"), 0.7, 1574)
+	end
+end
+
 function World.drawEnemies(l: any)
 	local now = Clock.now()
 	for _, e in World.enemies do
@@ -483,10 +625,55 @@ function World.drawEnemies(l: any)
 		end
 		local scale = bulk(e)
 		local boss = e.def.boss
-		local name = e.kind .. (if wind or charging then "_wind" else "_move")
+		local under = flags // 128 % 2 == 1
+		wind = wind or flags // 64 % 2 == 1
+		if wind and not e.wasWind then
+			e.windAt = now
+		elseif e.wasWind and not wind and not charging and not under then
+			e.lungeAt = now
+		end
+		-- Which drawing: rearing back, striking (or rushing), or just moving.
+		local strike = (now - (e.lungeAt or -9)) / (if boss then 0.36 else 0.2)
+		local pose, frame = "_move", 1
+		if wind then
+			local t = now - (e.windAt or now)
+			pose, frame = "_wind", if t < 0.09 then 1 elseif t < 0.2 then 2 else math.floor(now * 12) % 2 + 2
+		elseif charging then
+			pose, frame = "_hit", math.floor(now * 14) % (if e.kind == "Roller" then 4 else 2) + 1
+		elseif strike < 1 then
+			pose, frame = "_hit", math.min(if boss then 3 else 2, math.floor(strike * (if boss then 3 else 2)) + 1)
+		elseif not frozen then
+			frame = if boss then math.floor(now * 8) % 6 + 1 else math.floor(e.moved * 1.5 + now * 2.5 + e.seed) % 6 + 1
+		end
+		if under or charging and e.kind == "SandWorm" then
+			-- A hump of sand on the move, or the whole beast arching through the air.
+			local mx, my = View.screen(e.x, e.z)
+			local side = e.facing < 0
+			if under then
+				l:sprite("SandWorm_mound", mx, my + 6, depth(e.z), { frame = math.floor(now * 10) % 4 + 1, flip = side, rot = math.sin(now * 30) * 1.5 })
+				e.hidden = true
+			else
+				l:sprite("shadow", mx, my + 26, 10, { scale = 3, alpha = 0.4 })
+				l:sprite("SandWorm_dive", mx, my + 25 - 35, depth(e.z), { frame = math.floor(now * 12) % 4 + 1, flip = side })
+				if now < e.flashUntil then
+					l:sprite("SandWorm_dive", mx, my + 25 - 35, depth(e.z) + 1, { frame = math.floor(now * 12) % 4 + 1, flip = side, white = true, alpha = 0.5 })
+				end
+				e.hidden = false
+			end
+			if Settings.fancy == 1 and math.random() < 0.5 then
+				Fx.puff(e.x + math.random(-3, 3), e.z + math.random(0, 3), hex("#d8aa68"), 1.2)
+			end
+			if charging and not e.wasCharging then
+				Sfx.play("charge")
+			end
+			e.wasWind, e.wasCharging = wind, charging
+			continue
+		elseif e.hidden then
+			e.hidden, e.roseAt = false, now
+		end
+		local name = e.kind .. pose
 		local feet = if boss then BOSS_FEET else FEET
 		local art = if boss then BOSS_DROP * 2 else DROP * 2
-		local frame = if frozen then 1 elseif wind or charging then math.floor(now * 14) % 2 + 1 elseif boss then math.floor(now * 7) % 4 + 1 else math.floor(e.moved * 1.1 + now * 2 + e.seed) % 4 + 1
 		local hover = e.def.float or e.kind == "Motherboard"
 		local float = if not hover then 0 elseif boss then math.sin(now * 2) * 3 - 5 else math.sin(now * 3 + e.seed) * 2 - 6
 		local cy = y + feet * scale - art * scale / 2 + float
@@ -494,10 +681,15 @@ function World.drawEnemies(l: any)
 		local z = depth(e.z)
 		-- Pop up out of the floor on spawn.
 		local grow = math.min(1, (now - e.born) / 0.14)
-		local flip = e.facing < 0 and e.kind ~= "Motherboard"
+		local flip = e.facing < 0 and e.kind ~= "Motherboard" and e.kind ~= "LadyLuck"
 		-- squash when hit, stretch while winding up
 		local sq = math.max(0, 1 - (now - (e.squashAt or -9)) / 0.12) * (if boss then 0.05 else 0.16) + (if wind and not frozen then math.sin(now * 40) * 0.04 else 0)
 		local wide, tall = scale * (1 + sq), scale * grow * (1 - sq)
+		if e.roseAt and now - e.roseAt < 0.35 then -- bursting out of the sand
+			local t = (now - e.roseAt) / 0.35
+			tall *= math.min(1, t * 1.7) * (1 + 0.25 * math.sin(t * math.pi))
+			cy += art * scale * (1 - math.min(1, t * 1.7)) * 0.42
+		end
 		local lean = 0
 		if frozen then
 			lean = 0
@@ -505,28 +697,25 @@ function World.drawEnemies(l: any)
 			-- Bosses breathe, and lean into what they are doing. They shudder more as they fall apart.
 			local breath = math.sin(now * (if e.hp < 0.34 then 6 elseif e.hp < 0.67 then 4 else 2.4)) * 0.018
 			wide, tall = wide * (1 - breath), tall * (1 + breath)
-			lean = if wind then -6 * e.facing elseif charging then 9 * e.facing else math.sin(now * 1.7) * 1.5
+			lean = if e.kind == "LadyLuck" then 0 elseif wind then -2 * e.facing elseif charging then 6 * e.facing else math.sin(now * 1.7) * 1.2
 			if e.hp < 0.67 and not wind then
 				cx += math.floor(math.sin(now * 43) * (if e.hp < 0.34 then 1.4 else 0.6) + 0.5)
 			end
 		else
 			-- A bouncing waddle on the move, a pull back before an attack, a lunge after it.
-			if e.wasWind and not wind then
-				e.lungeAt = now
-			end
 			local lunge = math.max(0, 1 - (now - (e.lungeAt or -9)) / 0.18)
-			lean = if e.def.ai == "root" then 0 else math.sin(e.moved * 1.1 + e.seed) * 7
+			lean = if e.def.ai == "root" then 0 else math.sin(e.moved * 1.1 + e.seed) * 4
 			cy -= if hover then 0 else math.abs(math.sin(e.moved * 1.1 + e.seed)) * 2
 			if wind then
-				lean = -13 * e.facing
+				lean = -4 * e.facing
 				cx -= 2 * e.facing
 			elseif lunge > 0 then
-				lean = 16 * e.facing * lunge
+				lean = 6 * e.facing * lunge
 				cx += math.cos(e.face) * 7 * math.sin(lunge * math.pi)
 				cy += math.sin(e.face) * 5 * math.sin(lunge * math.pi)
 				wide, tall = wide * (1 + 0.14 * lunge), tall * (1 - 0.1 * lunge)
 			elseif charging then
-				lean = 18 * e.facing
+				lean = if e.kind == "Roller" then 0 else 10 * e.facing
 			end
 		end
 		if wind and not e.wasWind and not frozen then
@@ -548,16 +737,25 @@ function World.drawEnemies(l: any)
 		l:sprite("shadow", x, y + feet * scale, 10, { scale = e.radius / 1.9 * (if boss then 1 else 0.95), alpha = 0.4 })
 		local o = { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean }
 		if e.elite then
-			-- Gold outline: the silhouette drawn one pixel out on each side.
+			local edge = "#ffc93c"
+			for _, trait in Game.Enemies.Traits do
+				if trait.id == e.trait then
+					edge = trait.color
+				end
+			end
+			-- An outline in the color of its trait, gold without one: the silhouette drawn one pixel out on each side.
 			for _, d in { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } } do
-				l:sprite(name, cx + d[1], cy + d[2], z - 1, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, tint = hex("#ffc93c") })
+				l:sprite(name, cx + d[1], cy + d[2], z - 1, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, tint = hex(edge) })
 			end
 		end
 		l:sprite(name, cx, cy, z, o)
+		if e.kind == "LadyLuck" then
+			World.drawReels(l, e, cx, cy, z, wide / 2, tall / 2, frozen)
+		end
 		if now < e.flashUntil then
-			l:sprite(name, cx, cy, z + 1, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, alpha = (if boss then 0.6 else 1) * (if Settings.flash == 1 then 1 else 0.3) })
+			l:sprite(name, cx, cy, z + 2, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, alpha = (if boss then 0.6 else 1) * (if Settings.flash == 1 then 1 else 0.3) })
 		elseif frozen or chilled or shield then
-			l:sprite(name, cx, cy, z + 1, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, tint = hex(if shield then "#ffffff" else "#7fdcff"), alpha = if frozen then 0.65 elseif shield then 0.5 else 0.3 })
+			l:sprite(name, cx, cy, z + 2, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, tint = hex(if shield then "#ffffff" else "#7fdcff"), alpha = if frozen then 0.65 elseif shield then 0.5 else 0.3 })
 		end
 		if boss and Settings.fancy == 1 and not frozen then
 			-- Damage shows: smoke past the first third, fire and sparks near the end, a red glow when it is about to swing.

@@ -22,6 +22,17 @@ return function(Sim: any)
 
 	------------------------------------------------------------ damage
 
+	-- Growth of everything that does not come out of the gun.
+	function Sim:flat(): number
+		local run = self.defs.Run
+		return 1 + run.FlatPerFloor * (self.floor - 1) + run.FlatPerChapter * (self.chapter - 1)
+	end
+
+	-- What stops bullets and sight: the room's boxes without its pits.
+	function Sim:cover(): { any }
+		return self.defs.Rooms.cover(self.boxes)
+	end
+
 	-- kind only changes the damage number color: "hit", "crit", "burn", "ice", "shock", "boom"
 	function Sim:damage(e: any, amount: number, p: any, kind: string)
 		if e.dead or self.time < e.shieldUntil then
@@ -75,11 +86,11 @@ return function(Sim: any)
 			self.timers = {}
 			return
 		end
+		self:cancelAttack(e)
+		self:splitUp(e)
 		if not p then
 			return
 		end
-		self:cancelAttack(e)
-		self:splitUp(e)
 		p.kills += 1
 		if p.core == "Blood" then
 			self:heal(p, self.defs.Cores.Blood.blood.drink)
@@ -114,17 +125,21 @@ return function(Sim: any)
 
 	-- Some enemies fall apart into smaller ones.
 	function Sim:splitUp(e: any)
-		if not e.def.split or e.mini then
+		if e.trait == "bomb" then
+			self:strike(e.x, e.z, 7, 0.8, e.dmg)
+		end
+		local parts = e.def.split or (if e.trait == "split" then 2 else nil)
+		if not parts or e.mini then
 			return
 		end
-		for i = 1, e.def.split do
-			local a = i / e.def.split * math.pi * 2 + e.x
+		for i = 1, parts do
+			local a = i / parts * math.pi * 2 + e.x
 			if self.enemyCount + self.pendingSpawns < self.T.MaxEnemies then
 				local x, z = self.Geo.resolve(e.x + math.cos(a) * 2.5, e.z + math.sin(a) * 2.5, 1.4, self.boxes, self.T.Half)
 				self.pendingSpawns += 1 -- keeps the room from counting as cleared
 				self:after(0.12, function()
 					self.pendingSpawns -= 1
-					self:spawn(e.kind, e.elite, x, z, true)
+					self:spawn(e.kind, false, x, z, true)
 				end)
 			end
 		end
@@ -135,7 +150,7 @@ return function(Sim: any)
 		self.emit("bat", { key = p.key, x = p.x, z = p.z, id = target.id, time = 0.45 })
 		self:after(0.45, function()
 			if not target.dead then
-				self:damage(target, 45, p, "Blood")
+				self:damage(target, 45 * self:flat(), p, "Blood")
 				self:heal(p, 1)
 			end
 		end)
@@ -150,7 +165,7 @@ return function(Sim: any)
 		local target = near[self:randInt(1, #near)]
 		self.emit("ghost", { x = x, z = z, id = target.id, time = 0.6 })
 		self:after(0.6, function()
-			self:damage(target, 70, p, "ice")
+			self:damage(target, 70 * self:flat(), p, "ice")
 			self:chill(target, 40, p)
 		end)
 	end
@@ -159,6 +174,100 @@ return function(Sim: any)
 		self.emit("ring", { x = x, z = z, r = r, style = style })
 		for _, e in self:enemiesNear(x, z, r) do
 			self:damage(e, dmg, p, style)
+		end
+		self:popBarrels(x, z, r, p)
+	end
+
+	------------------------------------------------------------ barrels and vents
+
+	function Sim:popBarrels(x: number, z: number, r: number, p: any)
+		for _, b in table.clone(self.barrels) do
+			if (b.x - x) ^ 2 + (b.z - z) ^ 2 < (r + self.defs.Rooms.Barrels.radius) ^ 2 then
+				self:popBarrel(b, p)
+			end
+		end
+	end
+
+	-- Hurts everyone near it, you included, and sets off its neighbours.
+	function Sim:popBarrel(b: any, p: any)
+		if b.lit then
+			return
+		end
+		b.lit = true
+		self.emit("barrel", { id = b.id })
+		self:after(0.18, function()
+			local rule = self.defs.Rooms.Barrels
+			self.barrels[b.id] = nil
+			self.emit("ring", { x = b.x, z = b.z, r = rule.blast, style = "boom" })
+			for _, e in self:enemiesNear(b.x, b.z, rule.blast) do
+				self:damage(e, if e.boss then rule.damage else math.max(rule.damage, e.maxHp * rule.share), p, "boom")
+			end
+			for _, o in self.players do
+				if self:canHit(o) and (o.x - b.x) ^ 2 + (o.z - b.z) ^ 2 < (rule.blast * 0.75) ^ 2 then
+					self:hurt(o, rule.hurt, b.x, b.z)
+				end
+			end
+			self:popBarrels(b.x, b.z, rule.blast, p)
+		end)
+	end
+
+	-- The zone's hazard. Vents and lasers all go off together, on a beat you can learn, and hurt enemies too.
+	function Sim:stepVents()
+		local rule, kind = self.defs.Rooms.Vents, self:zone().hazard
+		if kind == "slime" or kind == "sand" then
+			for _, v in self.room.vents do
+				for _, p in self.players do
+					if p.core and (p.x - v.x) ^ 2 + (p.z - v.z) ^ 2 < (rule.radius + 0.5) ^ 2 then
+						p.slowUntil = self.time + 0.15
+					end
+				end
+				for _, e in self.enemies do
+					if not e.boss and not e.def.float and (e.x - v.x) ^ 2 + (e.z - v.z) ^ 2 < rule.radius ^ 2 then
+						e.slowUntil = self.time + 0.15
+					end
+				end
+			end
+			return
+		end
+		if self.time < self.ventAt then
+			return
+		end
+		self.ventAt = self.time + rule.every
+		local n = 0
+		for _, v in self.room.vents do
+			n += 1
+			if kind == "laser" then
+				if n > 2 then
+					break
+				end
+				self:laser(-self.T.Half.x, v.z, 0, self.T.Half.x * 2, 2.4, rule.delay, rule.hurt, self:zone().color)
+			else
+				self:strike(v.x, v.z, rule.radius, rule.delay, if kind == "frost" then rule.hurt * 0.5 else rule.hurt)
+			end
+			self:after(rule.delay, function()
+				if kind ~= "laser" then
+					self.emit("vent", { x = v.x, z = v.z })
+				end
+				for _, e in self.enemies do
+					local hit = if kind == "laser" then math.abs(e.z - v.z) < 1.2 + e.radius else (e.x - v.x) ^ 2 + (e.z - v.z) ^ 2 < (rule.radius - 1 + e.radius) ^ 2
+					if hit and not e.boss and not e.dead then
+						if kind == "frost" then
+							self:chill(e, 45, nil)
+						else
+							self:damage(e, math.max(20, e.maxHp * rule.share), nil, "boom")
+						end
+					end
+				end
+				if kind == "frost" then
+					for _, p in self.players do
+						if p.core and (p.x - v.x) ^ 2 + (p.z - v.z) ^ 2 < rule.radius ^ 2 then
+							p.slowUntil = self.time + 1.2
+						end
+					end
+				elseif kind == "vent" then
+					self:popBarrels(v.x, v.z, rule.radius, nil)
+				end
+			end)
 		end
 	end
 
@@ -181,8 +290,8 @@ return function(Sim: any)
 		if e.chill >= 100 then
 			e.chill = 0
 			-- The boss shrugs off a freeze quickly.
-			e.frozenUntil = self.time + (if e.boss then 0.6 else self.T.FreezeTime + (if p.unique == "Winter" then 1 else 0))
-			if p.unique == "Winter" then
+			e.frozenUntil = self.time + (if e.boss then 0.6 else self.T.FreezeTime + (if p and p.unique == "Winter" then 1 else 0))
+			if p and p.unique == "Winter" then
 				self.emit("ring", { x = e.x, z = e.z, r = 11, style = "Frost" })
 				for _, o in self:enemiesNear(e.x, e.z, 11) do
 					if o ~= e then
@@ -226,11 +335,11 @@ return function(Sim: any)
 		elseif p.core == "Frost" then
 			self:chill(e, 30 * power, p)
 		elseif p.core == "Storm" then
-			self:chain(e, 1, 9 * power, p, "shock")
+			self:chain(e, 1, 9 * power * self:flat(), p, "shock")
 		elseif p.core == "Steel" then
-			self:damage(e, 10 * power, p, "hit") -- no element, just more bullets
+			self:damage(e, 10 * power * self:flat(), p, "hit") -- no element, just more bullets
 		elseif p.core == "Blood" then
-			self:damage(e, 8 * power, p, "Blood")
+			self:damage(e, 8 * power * self:flat(), p, "Blood")
 			self:heal(p, 0.4 * power)
 		end
 	end
@@ -314,7 +423,7 @@ return function(Sim: any)
 	-- The client reports this the moment its own gauge fills, so both sides stay in step.
 	function Sim:reportOverheat(key: any)
 		local p = self.players[key]
-		if self:canAct(p) and p.stats.heat and p.heat > 60 and self.time >= p.overheatUntil then
+		if self:canAct(p) and p.stats.heat and p.heat >= 85 and self.time >= p.overheatUntil then
 			self:overheat(p)
 		end
 	end
@@ -322,7 +431,7 @@ return function(Sim: any)
 	function Sim:overheat(p: any)
 		if p.unique == "Meltdown" then
 			p.heat = 40
-			self:explode(p.x, p.z, 18, 160, p, "boom")
+			self:explode(p.x, p.z, 18, 160 * self:flat(), p, "boom")
 		else
 			p.heat = 0
 			p.overheatUntil = self.time + self.T.OverheatTime
@@ -330,7 +439,7 @@ return function(Sim: any)
 	end
 
 	function Sim:claimHit(key: any, shotId: number, pellet: number, enemyId: number)
-		local p, e = self.players[key], self.enemies[enemyId]
+		local p, e = self.players[key], self.enemies[enemyId] or self.barrels[enemyId]
 		local shot = p and p.shots[shotId]
 		if not shot or not e or e.dead or pellet % 1 ~= 0 or pellet < 1 or pellet > shot.stats.pellets then
 			return
@@ -348,25 +457,29 @@ return function(Sim: any)
 		local a = self.Geo.pelletAngle(shot.aim, pellet, s.pellets, s.spread, s.jitter, shotId)
 		local ex, ez = shot.x + math.cos(a) * (s.range + 3), shot.z + math.sin(a) * (s.range + 3)
 		local bestD, bx, bz = math.huge, e.x, e.z
-		for _, h in e.history do
+		for _, h in e.history or { { e.x, e.z } } do
 			local d = self.Geo.distToSeg(h[1], h[2], shot.x, shot.z, ex, ez)
 			if d < bestD then
 				bestD, bx, bz = d, h[1], h[2]
 			end
 		end
-		if bestD > e.radius + 2.5 then
+		if bestD > (e.radius or self.defs.Rooms.Barrels.radius) + 2.5 then
 			return
 		end
 		local travelled = math.sqrt((bx - shot.x) ^ 2 + (bz - shot.z) ^ 2)
-		if self.time - shot.at < (travelled - e.radius) / s.speed - 0.15 then
+		if self.time - shot.at < (travelled - (e.radius or 2)) / s.speed - 0.15 then
 			return
 		end
-		for _, b in self.boxes do
+		for _, b in self:cover() do
 			if self.Geo.segBox(shot.x, shot.z, bx, bz, b, -1.5) then
 				return
 			end
 		end
 		table.insert(hits, enemyId)
+		if self.barrels[enemyId] then
+			self:popBarrel(e, p)
+			return
+		end
 		self:bulletHit(p, e, s.damage * shot.bonus, travelled, s)
 	end
 
@@ -425,13 +538,13 @@ return function(Sim: any)
 		if self:has(p, "Boots") > 0 then
 			for _, e in self:enemiesNear(p.x, p.z, reach + 4) do
 				if self.Geo.distToSeg(e.x, e.z, p.x, p.z, x2, z2) < e.radius + 3 then
-					self:damage(e, 50 * self:has(p, "Boots"), p, "boom")
+					self:damage(e, 50 * self:flat() * self:has(p, "Boots"), p, "boom")
 				end
 			end
 		end
 		if p.unique == "Blink" then
-			self:explode(p.x, p.z, 10, 45, p, "shock")
-			self:explode(x2, z2, 10, 45, p, "shock")
+			self:explode(p.x, p.z, 10, 45 * self:flat(), p, "shock")
+			self:explode(x2, z2, 10, 45 * self:flat(), p, "shock")
 			p.overcharge = math.max(p.overcharge, self.time + 1.2)
 		end
 		return true
@@ -448,7 +561,7 @@ return function(Sim: any)
 		p.dirty = true
 		if p.core == "Fire" then
 			local function ring()
-				self:explode(p.x, p.z, a.radius, a.damage, p, "Fire")
+				self:explode(p.x, p.z, a.radius, a.damage * self:flat(), p, "Fire")
 				for _, e in self:enemiesNear(p.x, p.z, a.radius) do
 					self:burn(e, 3, p)
 				end
@@ -462,7 +575,7 @@ return function(Sim: any)
 						local x, z = if t then t.x else p.x + (i - 3) * 8, if t then t.z else p.z - 12
 						self.emit("meteor", { x = x, z = z, time = 0.45, r = 8 })
 						self:after(0.45, function()
-							self:explode(x, z, 8, 90, p, "Fire")
+							self:explode(x, z, 8, 90 * self:flat(), p, "Fire")
 							for _, e in self:enemiesNear(x, z, 8) do
 								self:burn(e, 2, p)
 							end
@@ -475,7 +588,7 @@ return function(Sim: any)
 			self.emit("ring", { x = p.x, z = p.z, r = r, style = "Frost" })
 			for _, e in self:enemiesNear(p.x, p.z, r) do
 				local frozen = self:isFrozen(e)
-				self:damage(e, if frozen then a.shatter else a.damage, p, "ice")
+				self:damage(e, (if frozen then a.shatter else a.damage) * self:flat(), p, "ice")
 				if not frozen then
 					self:chill(e, 70, p)
 				end
@@ -490,7 +603,7 @@ return function(Sim: any)
 			for _, e in near do
 				drained += if e.boss then 4 else 1
 				self.emit("drain", { key = key, x = e.x, z = e.z })
-				self:damage(e, a.damage, p, "Blood")
+				self:damage(e, a.damage * self:flat(), p, "Blood")
 			end
 			self:heal(p, math.min(a.max, a.heal * drained))
 			if p.unique == "Noon" then
@@ -501,14 +614,14 @@ return function(Sim: any)
 						end
 						local seen = {}
 						for _, e in self:enemiesNear(p.x, p.z, 55) do
-							if not self.Geo.cast(p.x, p.z, e.x, e.z, self.boxes, 0, self.T.Half) then
+							if not self.Geo.cast(p.x, p.z, e.x, e.z, self:cover(), 0, self.T.Half) then
 								table.insert(seen, e)
 							end
 						end
 						if #seen > 0 then
 							local e = seen[(i - 1) % #seen + 1]
 							self.emit("noon", { key = key, x = e.x, z = e.z })
-							self:damage(e, 42, p, "Blood")
+							self:damage(e, 42 * self:flat(), p, "Blood")
 						end
 					end)
 				end
@@ -544,7 +657,7 @@ return function(Sim: any)
 			local x, z = p.x + dx / len * d, p.z + dz / len * d
 			self.emit("lob", { x1 = p.x, z1 = p.z, x2 = x, z2 = z, time = w.delay, r = w.radius, core = p.core })
 			self:after(w.delay, function()
-				self:explode(x, z, w.radius, w.damage, p, "boom")
+				self:explode(x, z, w.radius, w.damage * self:flat(), p, "boom")
 				for _, e in self:enemiesNear(x, z, w.radius) do
 					self:applyElement(e, p, 2)
 				end
@@ -559,7 +672,7 @@ return function(Sim: any)
 					if not e.boss then
 						e.x, e.z = self.Geo.resolve(e.x + ex / el * w.knock, e.z + ez / el * w.knock, e.radius, self.boxes, self.T.Half)
 					end
-					self:damage(e, w.damage, p, "boom")
+					self:damage(e, w.damage * self:flat(), p, "boom")
 					if not e.dead then
 						self:applyElement(e, p, 2)
 					end
@@ -601,14 +714,14 @@ return function(Sim: any)
 					local best, bestD = nil, 38
 					for _, e in self.enemies do
 						local d = dist(p, e)
-						if d < bestD and not self.Geo.cast(p.x, p.z, e.x, e.z, self.boxes, 0, self.T.Half) then
+						if d < bestD and not self.Geo.cast(p.x, p.z, e.x, e.z, self:cover(), 0, self.T.Half) then
 							best, bestD = e, d
 						end
 					end
 					if best then
 						p.droneAt = self.time + 0.75 / drone
 						self.emit("drone", { key = p.key, x = best.x, z = best.z })
-						self:damage(best, 16, p, "hit")
+						self:damage(best, 16 * self:flat(), p, "hit")
 					end
 				end
 				if p.unique == "Tesla" and self.time >= p.teslaAt then
@@ -619,7 +732,7 @@ return function(Sim: any)
 					end)
 					for i = 1, math.min(3, #near) do
 						self.emit("arc", { points = { p.x, p.z, near[i].x, near[i].z }, style = "shock" })
-						self:damage(near[i], 22, p, "shock")
+						self:damage(near[i], 22 * self:flat(), p, "shock")
 					end
 				end
 			end
@@ -633,7 +746,7 @@ return function(Sim: any)
 				local best, bestD = nil, tw.range
 				for _, e in self.enemies do
 					local d = dist(t, e)
-					if d < bestD and not self.Geo.cast(t.x, t.z, e.x, e.z, self.boxes, 0, self.T.Half) then
+					if d < bestD and not self.Geo.cast(t.x, t.z, e.x, e.z, self:cover(), 0, self.T.Half) then
 						best, bestD = e, d
 					end
 				end
@@ -641,7 +754,7 @@ return function(Sim: any)
 					t.nextShot = self.time + tw.interval
 					t.shots += 1
 					self.emit("turretShot", { id = t.id, x = best.x, z = best.z })
-					self:damage(best, tw.damage, t.owner, "hit")
+					self:damage(best, tw.damage * self:flat(), t.owner, "hit")
 					if not best.dead and t.shots % 3 == 0 then
 						self:applyElement(best, t.owner, 1)
 					end
@@ -657,7 +770,7 @@ return function(Sim: any)
 				w.nextTick = self.time + 0.5
 				for _, e in self.enemies do
 					if self.Geo.distToSeg(e.x, e.z, w.x1, w.z1, w.x2, w.z2) < e.radius + 1.5 then
-						self:damage(e, ww.damage, w.owner, "hit")
+						self:damage(e, ww.damage * self:flat(), w.owner, "hit")
 						if not e.dead then
 							self:applyElement(e, w.owner, 1)
 						end

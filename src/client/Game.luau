@@ -22,6 +22,7 @@ local Game = {
 	phaseAt = 0,
 	boxes = {} :: { { number } },
 	pickups = {} :: { [number]: any },
+	barrels = {} :: { [number]: any }, -- { id, x, z, litAt }
 	cores = {} :: { [any]: string }, -- every player's character
 	downed = {} :: { [any]: boolean },
 	scrap = {} :: { [number]: any },
@@ -38,6 +39,7 @@ local Game = {
 	menuOpen = false, -- a screen has taken over the mouse
 	shopOpen = false,
 	exitUntil = nil :: number?,
+	leaving = nil :: any, -- { name, at }: a teammate is waiting in a door
 	-- Set by Main each frame:
 	pos = Vector3.zero,
 	aim = 0,
@@ -83,7 +85,11 @@ end
 function Game.setPhase(info: any)
 	Game.phase, Game.phaseAt = info, Clock.now()
 	Game.exitUntil = nil
-	Game.boxes = if info.kind == "combat" then Game.Rooms.Layouts[info.layout] or {} elseif info.kind == "boss" then Game.Rooms.Boss else {}
+	Game.boxes = Game.Rooms.boxes(info.kind, info.layout or 0)
+	table.clear(Game.barrels)
+	for _, b in info.barrels or {} do
+		Game.barrels[b.id] = b
+	end
 end
 
 function Game.playing(): boolean

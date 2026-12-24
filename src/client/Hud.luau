@@ -9,16 +9,87 @@ local World = require(script.Parent.World)
 local Settings = require(script.Parent.Settings)
 local Clock = require(script.Parent.Clock)
 local GunArt = require(script.Parent.GunArt)
+local Tip = require(script.Parent.Tip)
 local hex = Draw.hex
 
 local Hud = { dashes = 1, hurtAt = -9 }
 local INK, TEXT, DIM = hex("#0d0a12"), hex("#f4ecd6"), hex("#a79fc0")
 local GOOD, BAD, GOLD = hex("#4fd06b"), hex("#ff3d55"), hex("#ffc93c")
-local message, messageAt, messageUntil, messageColor = "", 0, 0, TEXT
+local message, messageAt, messageUntil, messageColor, messageSub = "", 0, 0, TEXT, nil :: string?
 local shownHp = 1
 
-function Hud.say(text: string, seconds: number, color: Color3?)
-	message, messageAt, messageUntil, messageColor = text, Clock.now(), Clock.now() + seconds, color or TEXT
+function Hud.say(text: string, seconds: number, color: Color3?, sub: string?)
+	message, messageAt, messageUntil, messageColor, messageSub = text, Clock.now(), Clock.now() + seconds, color or TEXT, sub
+end
+
+-- Something new you should read: slides in at the left and stays a while. The clock stops while a menu covers it.
+local cards: { any } = {}
+function Hud.card(card: any)
+	table.insert(cards, 1, { card = card, age = 0 })
+	cards[4] = nil
+end
+
+function Hud.clearCards()
+	table.clear(cards)
+end
+
+local cardsAt = 0
+local function drawCards(l: any)
+	local now = Clock.now()
+	local dt = math.clamp(now - cardsAt, 0, 0.1)
+	cardsAt = now
+	if Game.menuOpen then
+		return
+	end
+	local y, limit = 34, Draw.height - 78
+	for i = #cards, 1, -1 do
+		local c = cards[i]
+		c.age += dt
+		if c.age > 8 then
+			table.remove(cards, i)
+		end
+	end
+	for _, c in cards do
+		local h = Tip.height(c.card)
+		if y + h > limit and y > 34 then
+			break
+		end
+		local slide = 1 - (1 - math.min(1, c.age / 0.25)) ^ 3
+		-- See-through while you are standing behind it.
+		local px, py = View.screen(Game.pos.X, Game.pos.Z)
+		local under = px < Tip.Width + 20 and py > y - 14 and py < y + h + 14
+		Tip.draw(l, c.card, 6 - (1 - slide) * (Tip.Width + 12), y, 62, nil, math.min(1, (8 - c.age) * 3) * (if under then 0.35 else 1))
+		y += h + 4
+	end
+end
+
+-- Slots that explain themselves when you point at them, or hold a finger on them.
+local spots: { any } = {}
+local pointedAt, pointedKey = 0, ""
+local function spot(l: any, key: string, x: number, y: number, w: number, h: number, card: () -> any)
+	table.insert(spots, { key = key, x = x, y = y + (l.y or 0), w = w, h = h, card = card })
+end
+
+local function drawPointed(l: any)
+	local at = if Input.mode == "touch" then Input.peek elseif Input.mode == "keyboard" and not Input.firing then Input.pointer else nil
+	local found
+	for _, s in spots do
+		if at and at.X >= s.x and at.X <= s.x + s.w and at.Y >= s.y and at.Y <= s.y + s.h then
+			found = s
+		end
+	end
+	local key = if found then found.key else ""
+	if key ~= pointedKey then
+		pointedKey, pointedAt = key, Clock.now()
+	end
+	-- A short wait, so sweeping your aim across the corner does not flash cards.
+	if found and Clock.now() - pointedAt > 0.18 then
+		local card = found.card()
+		local h = Tip.height(card)
+		local x = math.clamp(found.x + found.w / 2 - Tip.Width / 2, 4, Draw.width - Tip.Width - 4)
+		local y = if found.y > Draw.height / 2 then found.y - h - 4 else found.y + found.h + 4
+		Tip.draw(l, card, x, math.clamp(y, 4, Draw.height - h - 4), 80)
+	end
 end
 
 -- Boss entrance: bars slide in and the boss fills the screen for a moment.
@@ -106,8 +177,16 @@ local function drawPlayer(l: any, alpha: number)
 	for i = 1, Game.Items.Slots do
 		local it = s.items[i]
 		Hud.slot(l, x + (i - 1) * 25, y - 27, it and "icon_" .. it.id, it and it.level or 0, if it then Game.itemColor(it.id) else hex("#3a3448"), 10, nil, alpha)
+		if it then
+			spot(l, "item" .. i, x + (i - 1) * 25, y - 27, 24, 24, function()
+				return Tip.item(it.id, it.level)
+			end)
+		end
 	end
 	if s.unique then
+		spot(l, "core", x + 5 * 25 + 4, y - 27, 24, 24, function()
+			return Tip.part(s.unique, math.max(3, Game.rarity(s.unique)))
+		end)
 		Hud.slot(l, x + 5 * 25 + 4, y - 27, "icon_" .. s.unique, 0, Game.itemColor(s.unique), 10, nil, alpha)
 	end
 end
@@ -203,6 +282,26 @@ local function drawGun(l: any, alpha: number)
 	end
 	-- ability and secondary, above the gun
 	local sy = y - 27
+	spot(l, "ability", x + w - 24, sy, 24, 24, function()
+		return Tip.ability(s.core)
+	end)
+	if s.secondary then
+		spot(l, "secondary", x + w - 50, sy, 24, 24, function()
+			return Tip.secondary(s.secondary)
+		end)
+	end
+	if Input.mode == "keyboard" then
+		spot(l, "gun", x, y, w, h, function()
+			-- Only what is slotted. The setup page has the details.
+			local lines = {}
+			for _, slot in Game.Parts.Slots do
+				local id = Game.loadout(s.core)[slot.id]
+				table.insert(lines, `{slot.name}: {if id then Game.Parts.get(id).name else "EMPTY"}`)
+			end
+			return { icon = "icon_ab_" .. s.core, name = core.gun, tone = color, sub = "YOUR GUN", desc = core.gunDesc, stats = lines, note = `[{Input.label("build")}] SEE THE FULL SETUP` }
+		end)
+		l:text(`[{Input.label("build")}]`, x + w - 5, y + 4, 24, DIM, { align = "r", alpha = alpha * 0.8 })
+	end
 	Hud.slot(l, x + w - 24, sy, "icon_ab_" .. s.core, 0, color, 10, math.clamp(Game.left(s.ability) / s.abilityMax, 0, 1), alpha)
 	Hud.slot(l, x + w - 50, sy, s.secondary and "icon_" .. s.secondary, 0, if s.secondary then color else hex("#3a3448"), 10, if s.secondary then math.clamp(Game.left(s.secondaryLeft) / s.secondaryMax, 0, 1) else nil, alpha)
 	l:text(Input.label("ability"), x + w - 3, sy - 4, 20, TEXT, { align = "r", alpha = alpha })
@@ -211,30 +310,89 @@ end
 
 ---------------------------------------------------------------- top right: map
 
-local function drawMap(l: any)
+-- The floor so far. Rooms you know about but have not entered show a question mark; a dot means you left something behind.
+-- cw, ch: size of one room. Returns nothing; the room you are in blinks.
+function Hud.map(l: any, cxm: number, cym: number, cw: number, ch: number, cols: number, rows: number, z: number, follow: boolean, pick: ((any, number, number) -> boolean)?)
 	local info = Game.phase
-	local cw, ch = 11, 8
-	local x0, y0 = Draw.width - 7 * cw - 8, 8
-	l:rect(x0 - 3, y0 - 3, 7 * cw + 6, 5 * ch + 6, INK, 10, 0.35)
-	local colors: any = { boss = BAD, item = GOLD, shop = GOOD }
+	local colors: any = { boss = BAD, item = GOLD, shop = GOOD, start = hex("#7fdcff") }
+	local midX, midY = info.x, info.y
+	if not follow then
+		local x1, x2, y1, y2 = 99, -99, 99, -99
+		for _, r in info.map do
+			x1, x2, y1, y2 = math.min(x1, r.x), math.max(x2, r.x), math.min(y1, r.y), math.max(y2, r.y)
+		end
+		midX, midY = (x1 + x2) / 2, (y1 + y2) / 2
+	end
+	local known = {}
 	for _, r in info.map do
-		local gx, gy = r.x - info.x + 3, r.y - info.y + 2
-		if gx >= 0 and gx < 7 and gy >= 0 and gy < 5 then
-			local x, y = x0 + gx * cw, y0 + gy * ch
+		known[r.x * 100 + r.y] = r
+	end
+	for _, r in info.map do
+		local gx, gy = r.x - midX, r.y - midY
+		if math.abs(gx) <= (cols - 1) / 2 and math.abs(gy) <= (rows - 1) / 2 then
+			local x, y = math.floor(cxm + gx * cw - cw / 2), math.floor(cym + gy * ch - ch / 2)
 			local here = r.x == info.x and r.y == info.y
-			l:rect(x + 1, y + 1, cw - 2, ch - 2, if here then TEXT elseif r.seen then hex("#8a80a8") else hex("#3f3754"), 15)
-			if colors[r.kind] and not here then
-				l:rect(x + 1, y + 1, cw - 2, ch - 2, colors[r.kind], 16, if r.seen then 1 else 0.55)
-				l:sprite("map_" .. r.kind, x + cw / 2, y + ch / 2, 17)
+			local tone = colors[r.kind]
+			-- corridors to the right and below; rooms next to each other always share a door, so neighbors are always connected
+			for _, d in { { 1, 0 }, { 0, 1 } } do
+				local n = known[(r.x + d[1]) * 100 + r.y + d[2]]
+				if n and (r.seen or n.seen) and math.abs(gx + d[1]) <= (cols - 1) / 2 and math.abs(gy + d[2]) <= (rows - 1) / 2 then
+					if d[1] == 1 then
+						l:rect(x + cw - 2, y + math.floor(ch / 2) - 1, 4, 3, hex("#8a80a8"), z)
+					else
+						l:rect(x + math.floor(cw / 2) - 1, y + ch - 2, 3, 4, hex("#8a80a8"), z)
+					end
+				end
+			end
+			local fill = if r.seen then hex("#8a80a8") else hex("#332b46")
+			if tone then
+				fill = tone:Lerp(INK, if r.seen then 0.35 else 0.62)
+			end
+			if here then
+				l:rect(x, y, cw, ch, if Clock.now() % 0.8 < 0.55 then Color3.new(1, 1, 1) else GOLD, z + 1)
+			end
+			if pick and not here and r.seen and pick(r, x, y) then
+				l:rect(x - 1, y - 1, cw + 2, ch + 2, GOOD, z + 1)
+				fill = fill:Lerp(Color3.new(1, 1, 1), 0.4)
+			end
+			l:rect(x + 1, y + 1, cw - 2, ch - 2, INK, z + 2)
+			l:rect(x + 2, y + 2, cw - 4, ch - 4, fill, z + 3)
+			if tone then
+				l:sprite("map_" .. r.kind, x + cw / 2, y + ch / 2, z + 4)
+			elseif r.mod then
+				l:rect(x + 2, y + 2, cw - 4, ch - 4, hex(Game.Rooms.Mods[r.mod].color):Lerp(INK, 0.4), z + 4)
+				l:sprite("map_mod", x + cw / 2, y + ch / 2, z + 5)
+			elseif not r.seen then
+				l:sprite("map_unknown", x + cw / 2, y + ch / 2, z + 4)
+			end
+			if r.left or r.kind == "item" and r.seen and not here and not Game.state.looted then
+				l:rect(x + cw - 5, y + 2, 3, 3, GOLD, z + 5)
 			end
 		end
 	end
-	if Input.mode ~= "touch" then
-		l:text(`[{Input.label("pause")}] PAUSE`, Draw.width - 8, y0 + 5 * ch + 18, 11, DIM, { align = "r", alpha = 0.7 })
-	end
-	l:text(`{Game.zone().short} {info.floor}/{info.floors}`, Draw.width - 8, y0 + 5 * ch + 7, 11, hex(Game.zone().color), { align = "r" })
+end
+
+local function drawMap(l: any)
+	local info = Game.phase
+	local touch = Input.mode == "touch"
+	local cw, ch = if touch then 13 else 17, if touch then 9 else 12
+	local w, h = 5 * cw + 8, 5 * ch + 8
+	local x0, y0 = Draw.width - w - 6, 6
+	-- See-through while you stand under it.
+	local px, py = View.screen(Game.pos.X, Game.pos.Z)
+	local alpha = if px > x0 - 10 and py < y0 + h + 10 then 0.25 else 0.6
+	l:rect(x0, y0, w, h, INK, 10, alpha)
+	Hud.map(l, x0 + w / 2, y0 + h / 2, cw, ch, 5, 5, 11, true)
+	local y = y0 + h + 4
+	l:text(`{Game.zone().short} {info.floor}/{info.floors}`, Draw.width - 8, y, 11, hex(Game.zone().color), { align = "r" })
+	y += 10
+	l:text(`ROOMS {info.seen or 0}/{info.rooms or 0}`, Draw.width - 8, y, 11, DIM, { align = "r" })
 	if info.nightmare then
-		l:text("NIGHTMARE", Draw.width - 8, y0 + 5 * ch + (if Input.mode ~= "touch" then 29 else 18), 11, BAD, { align = "r", alpha = 0.7 + 0.3 * math.sin(Clock.now() * 4) })
+		y += 10
+		l:text("NIGHTMARE", Draw.width - 8, y, 11, BAD, { align = "r", alpha = 0.7 + 0.3 * math.sin(Clock.now() * 4) })
+	end
+	if not touch then
+		l:text(`[{Input.label("pause")}] PAUSE`, Draw.width - 8, y + 10, 11, DIM, { align = "r", alpha = 0.7 })
 	end
 end
 
@@ -265,10 +423,56 @@ local function drawTouch(l: any)
 	end
 end
 
+-- The very first run: one thing to do at a time, ticked off by doing it.
+local lesson, lessonAt, walked, lastPos = 1, 0, 0, nil :: Vector3?
+local function drawLessons(l: any)
+	local s, data = Game.state, Game.progress
+	if lesson > 4 or not data or Game.menuOpen or Game.phase.floor ~= 1 or Game.phase.chapter ~= 1 then
+		return
+	end
+	local xp = data.best
+	for _, core in Game.Cores.Order do
+		xp += data.xp[core]
+	end
+	if xp > 0 then
+		lesson = 5
+		return
+	end
+	local now = Clock.now()
+	walked += if lastPos then math.min(2, (Game.pos - lastPos).Magnitude) else 0
+	lastPos = Game.pos
+	local touch, pad = Input.mode == "touch", Input.mode == "gamepad"
+	local reload = Input.label("reload")
+	local steps = {
+		{ if touch then "MOVE WITH YOUR LEFT THUMB" elseif pad then "MOVE WITH THE LEFT STICK" else "MOVE WITH WASD", walked > 12 },
+		{ if touch then "TAP DASH. NOTHING CAN HIT YOU DURING IT" else `[{Input.label("dash")}] TO DASH. NOTHING CAN HIT YOU DURING IT`, now - World.actor(Players.LocalPlayer).dashAt < 1 },
+		{ if touch then "HOLD THE RIGHT SIDE TO AIM AND SHOOT" elseif pad then "AIM AND SHOOT WITH THE RIGHT STICK" else "HOLD LEFT CLICK TO SHOOT", now - Gun.lastShot < 1 },
+		if s.stats.heat then { "LET GO BEFORE THE GAUGE FILLS, OR YOUR GUN OVERHEATS", Gun.heat > 55 }
+			else { if touch then "TAP R TO RELOAD, THEN AGAIN IN THE GOLD FOR A BOOST" else `[{reload}] TO RELOAD, THEN AGAIN IN THE GOLD FOR A BOOST`, now - Gun.perfectAt < 1 },
+	}
+	local step = steps[lesson]
+	if lessonAt == 0 then
+		lessonAt = now
+	end
+	if step[2] and now - lessonAt > 0.8 or now - lessonAt > 25 then
+		lesson, lessonAt = lesson + 1, now
+		return
+	end
+	local w = Draw.textWidth(step[1]) + 20
+	local x = math.floor(Draw.width / 2 - w / 2)
+	l:rect(x, 34, w, 17, INK, 64, 0.75)
+	l:rect(x, 34, w, 1, GOLD, 65)
+	l:text(step[1], Draw.width / 2, 39, 66, TEXT, { align = "c" })
+	for i = 1, 4 do
+		l:rect(math.floor(Draw.width / 2) - 14 + (i - 1) * 7, 53, 5, 2, if i <= lesson then GOLD else hex("#3a3448"), 65)
+	end
+end
+
 function Hud.draw(l: any)
 	local s, info, now = Game.state, Game.phase, Clock.now()
 	local px, py = View.screen(Game.pos.X, Game.pos.Z)
 	-- Fade corners you are standing under.
+	table.clear(spots)
 	local leftAlpha = if px < 168 and py > Draw.height - 84 then 0.35 else 1
 	local rightAlpha = if px > Draw.width - 128 and py > Draw.height - 114 then 0.35 else 1
 	drawPlayer(l, leftAlpha)
@@ -283,6 +487,12 @@ function Hud.draw(l: any)
 	end
 	drawMap(l)
 	drawTouch(l)
+	Input.spots = if Game.menuOpen then {} else table.clone(spots)
+	drawCards(l)
+	drawLessons(l)
+	if not Game.menuOpen then
+		drawPointed(l)
+	end
 
 	local boss = World.boss
 	if boss then
@@ -317,10 +527,14 @@ function Hud.draw(l: any)
 			l:rect(0, 72 - 12 * (1 - t / 0.25), Draw.width, 24 * (1 - t / 0.25), messageColor, 69, 0.35)
 		end
 		l:text(message, Draw.width / 2, 62, 70, messageColor, { align = "c", size = size, alpha = math.min(1, (messageUntil - now) * 4) })
+		if messageSub then
+			l:text(messageSub, Draw.width / 2, 90, 70, TEXT, { align = "c", alpha = math.min(1, (messageUntil - now) * 4) })
+		end
 	end
 
 	-- One prompt at a time, most important first.
 	local text, color = "", TEXT
+	local offer = nil
 	if s.down then
 		text = if s.revive > 0 then `REVIVING {math.floor(s.revive * 100)}%` else "YOU'RE DOWN. A TEAMMATE CAN STAND NEXT TO YOU"
 		color = BAD
@@ -332,22 +546,39 @@ function Hud.draw(l: any)
 				near, nearD = pk, d
 			end
 		end
-		local middle = math.sqrt(Game.pos.X ^ 2 + Game.pos.Z ^ 2) < Game.Tuning.InteractRange
+		local center = math.sqrt(Game.pos.X ^ 2 + Game.pos.Z ^ 2)
+		local middle = center < Game.Tuning.InteractRange
+		if middle and center < nearD and (info.kind == "shop" or info.kind == "item" and not s.looted) then
+			near = nil -- the chest or counter is closer
+		end
 		local key = Input.label("interact")
 		if near then
-			local weapon = Game.Secondaries[near.kind]
-			text = `[{key}] {if s.secondary then "SWAP TO" else "TAKE"} {weapon.name}: {weapon.desc}`
+			offer = near
+			text = `[{key}] {if s.secondary then "SWAP" else "TAKE IT"}`
+			color = GOLD
 		elseif info.phase == "clear" and info.kind == "item" and middle and not s.looted then
 			text = `[{key}] OPEN THE CHEST`
 			color = GOLD
 		elseif info.phase == "clear" and info.kind == "shop" and middle then
 			text = `[{key}] SHOP`
 			color = GOOD
+		elseif Game.leaving then
+			text = `{string.upper(Game.leaving.name)} {if Game.leaving.warp then "IS TELEPORTING" else "IS LEAVING"}: {math.max(0, math.ceil(Game.leaving.at - now))}`
+			color = GOLD
 		elseif Game.exitUntil then
 			text = `NEXT FLOOR IN {math.max(0, math.ceil(Game.exitUntil - now))}`
 		elseif info.exit then
 			text = "TAKE THE LADDER TO THE NEXT FLOOR"
 		end
+	end
+	if offer then
+		-- The full card floats over the gun on the floor.
+		local card = Tip.secondary(offer.kind)
+		card.note = if s.secondary == offer.kind then "YOU ALREADY HAVE THIS ONE" elseif s.secondary then `REPLACES {Game.Secondaries[s.secondary].name}, WHICH DROPS HERE` else `USE IT WITH {if Input.mode == "touch" then "THE E BUTTON" else `[{Input.label("secondary")}]`}`
+		local h = Tip.height(card)
+		local x, y = View.screen(offer.x, offer.z)
+		local top = if y - h - 26 > 4 then y - h - 26 else y + 20
+		Tip.draw(l, card, math.clamp(x - Tip.Width / 2, 4, Draw.width - Tip.Width - 100), math.clamp(top, 4, Draw.height - h - 60), 70)
 	end
 	if text ~= "" then
 		local lines = Draw.wrap(text, 180)

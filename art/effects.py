@@ -109,6 +109,10 @@ def chip(f): s = Spr(13); s.oval(6, 6, 5, 5, "#fffaf0"); [s.rect(6 + math.cos(a 
 add("chip", chip(0), chip(1))
 def petal(f): s = Spr(12, 9); s.oval(5.5, 4, 4.6, 3 - f * .6, "#ff8ac0"); s.oval(4.5, 3.4, 2, 1.2, "#ffe0f0"); s.rect(8, 4, 3, 1, "#ff3d85"); return s.outline("#7a1a50")
 add("petal", petal(0), petal(1))
+def needle(f): s = Spr(15, 7); s.rect(2, 2, 9, 3, "#ffe9b0" if f else "#fff6d8"); s.rect(2, 4, 9, 1, "#c98a4a"); s.rect(11, 3, 3, 1, "#ffffff"); s.rect(1, 2, 1, 3, "#4fa84a"); return s.outline("#5a2a10")
+add("needle", needle(0), needle(1))
+def clod(f): s = Spr(14); s.ball(6.5, 6.5, 5, 5, "#d8a45a"); [s.px(6 + math.cos(a * 1.3 + f) * 3.4, 6 + math.sin(a * 1.3 + f) * 3.4, "#8a5a2a") for a in range(5)]; s.rect(4, 3, 2, 2, "#ffe9b8"); return s.outline("#5a2a10")
+add("clod", clod(0), clod(1))
 
 
 def drone(f):
@@ -126,6 +130,15 @@ m = Spr(40); m.line(38, 2, 20, 20, "#ff6a2b", 11); m.line(38, 2, 20, 20, "#ffc14
 s = Spr(13); [s.rect(x, y, w, h, "#ffffff") for x, y, w, h in ((6, 1, 1, 3), (6, 9, 1, 3), (1, 6, 3, 1), (9, 6, 3, 1))]; add("cross", s.outline("#000000", True))
 s = Spr(9, 7); s.grid(1, 1, ["YYYYYYY", ".YYYYY.", "..YYY..", "...Y..."], {"Y": "#ffffff"}); add("arrow", s.outline())
 s = Spr(9, 5); s.oval(4, 2, 4, 2, "#ffc93c"); add("casing", s)
+
+# Blackout rooms: darkness with a dithered hole around you
+D = Spr(120, 120); BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+for y in range(120):
+    for x in range(120):
+        d = math.hypot(x - 59.5, y - 59.5) / 59
+        if (d - .45) / .5 > (BAYER[y % 4][x % 4] + .5) / 16: D.px(x, y, "#05030c")
+add("dark", D)
+
 
 if __name__ == "__main__":
     preview([n for n in SHEET], "/tmp/fx.png", 3, 12)

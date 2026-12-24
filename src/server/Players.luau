@@ -1,7 +1,8 @@
 -- Player stats, health, ammo, heat, items, shop and pickups.
 return function(Sim: any)
-	function Sim:addPlayer(key: any, name: string)
-		local p: any = { key = key, name = name, x = 0, z = 6, lag = 0, progress = self.defs.Progress.clean(nil, self.defs.Cores.Order) }
+	-- id: something that stays the same when they reconnect
+	function Sim:addPlayer(key: any, name: string, id: any?)
+		local p: any = { key = key, id = id or key, name = name, x = 0, z = 6, lag = 0, progress = self.defs.Progress.clean(nil, self.defs.Cores.Order) }
 		self.players[key] = p
 		self:resetPlayer(p)
 		self:setPaused(false)
@@ -9,8 +10,13 @@ return function(Sim: any)
 	end
 
 	function Sim:removePlayer(key: any)
+		local p = self.players[key]
+		if p and p.core and self.phase == "combat" then
+			self.quitters[p.id] = self.room
+		end
 		self.players[key] = nil
-		if next(self.players) == nil and self.phase ~= "lobby" then
+		-- Nobody left in the run, even if someone is still at the arcade: start over.
+		if self:playerCount() == 0 and self.phase ~= "lobby" then
 			self:toLobby()
 		end
 	end
@@ -20,6 +26,7 @@ return function(Sim: any)
 		p.unique = p.core and p.progress.loadout[p.core].core or nil -- the core part, which changes how you play
 		p.choices, p.looted, p.shop, p.phoenixUsed = {}, false, {}, false
 		p.secondary, p.secondaryAt = nil, 0
+		p.over, p.slowUntil = { Power = 0, Vigor = 0 }, 0
 		p.abilityAt, p.rateUntil, p.rateMul, p.overcharge, p.lockUntil = 0, 0, 1, 0, 0
 		p.scrap, p.kills, p.damageDone, p.hitCount = 0, 0, 0, 0
 		p.shots, p.fireTokens = {}, 1
@@ -51,7 +58,7 @@ return function(Sim: any)
 		p.maxHp = 100
 		if p.core then
 			local c = self.defs.Cores[p.core]
-			p.maxHp = math.floor(c.hp * self:bonus(p, "health") + 0.5) + 30 * self:has(p, "Plate")
+			p.maxHp = math.floor(c.hp * self:bonus(p, "health") + 0.5) + 30 * self:has(p, "Plate") + 10 * p.over.Vigor
 			s.damage, s.interval, s.pellets, s.spread, s.jitter = c.damage, c.interval, c.pellets, c.spread, c.jitter
 			s.range, s.speed, s.pierce, s.burn, s.chainEvery = c.range, c.speed, c.pierce, c.burn, c.chainEvery
 			s.reload, s.heat = c.reload, c.heat
@@ -81,8 +88,9 @@ return function(Sim: any)
 				s.reload /= self:bonus(p, "reload")
 			end
 			local barrel, slugs, drum = self:has(p, "Barrel"), self:has(p, "Slugs"), 1 + 0.4 * self:has(p, "Mag") + self:part(p, "ammo")
-			s.damage *= (1 + 0.3 * slugs) * 0.85 ^ barrel
-			s.interval *= 1.08 ^ slugs / (1 + 0.18 * self:has(p, "Trigger"))
+			-- Sawn Barrel is worth the same to a shotgun and a rifle: the total goes up 20% per level, split over more bullets.
+			s.damage *= (1 + 0.3 * slugs) * (1 + 0.05 * p.over.Power) * s.pellets * (1 + 0.2 * barrel) / (s.pellets + barrel)
+			s.interval *= 1.08 ^ slugs / (1 + 0.25 * self:has(p, "Trigger"))
 			s.pellets += barrel
 			if s.spread < 6 * barrel then
 				s.spread = 6 * barrel
@@ -101,6 +109,11 @@ return function(Sim: any)
 	function Sim:selectCore(key: any, id: any, chapter: any, nightmare: any)
 		local p = self.players[key]
 		if not p or p.core or self.phase == "results" or type(id) ~= "string" or not table.find(self.defs.Cores.Order, id) then
+			return
+		end
+		if self.phase == "combat" and self.quitters[p.id] == self.room then
+			-- Leaving a fight and coming straight back would be a free revive.
+			self.emit("refused", { text = "WAIT UNTIL YOUR TEAM CLEARS THIS ROOM" }, key)
 			return
 		end
 		if self.phase == "lobby" and self:playerCount() == 0 then
@@ -268,12 +281,12 @@ return function(Sim: any)
 	-- Only on the main screen, between runs.
 	local function shopper(self: any, key: any): any
 		local p = self.players[key]
-		return if p and not p.core then p else nil
+		return if p and not p.core and not p.locked then p else nil
 	end
 
 	function Sim:buySkin(key: any, id: any)
 		local p, skin = shopper(self, key), self.defs.Skins.get(id)
-		if not p or not skin or p.progress.skins[id] then
+		if not p or not skin or p.progress.skins[id] or self.defs.Skins.robux[id] then
 			return
 		end
 		local price = self.defs.Skins.Rarities[skin.rarity].tickets
@@ -332,8 +345,36 @@ return function(Sim: any)
 		p.progress.xp[p.core] += amount
 		local after = P.level(p.progress.xp[p.core])
 		p.xpGained += amount
+		local tickets = 0
+		for level = math.max(before + 1, P.LevelRewardsFrom), after do
+			tickets += P.LevelTickets
+			if level % P.LevelPartEvery == 0 then
+				self:levelPart(p)
+			end
+		end
+		if tickets > 0 then
+			p.progress.ticketsEarned += tickets
+			p.ticketsGained += tickets
+			self.emit("tickets", { amount = tickets, total = p.ticketsGained }, p.key)
+		end
 		self.emit("progress", p.progress, p.key)
 		self.emit("xp", { amount = amount, total = p.xpGained, level = after, up = after > before }, p.key)
+	end
+
+	-- A rare or better part for reaching a level.
+	function Sim:levelPart(p: any)
+		local Parts = self.defs.Parts
+		for _ = 1, 40 do
+			local id, rarity = Parts.roll(p.progress, p.core, 6, self.defs.Progress.MaxLevel, function()
+				return self:rand()
+			end)
+			if id and rarity >= 2 then
+				local old = p.progress.parts[id]
+				self:givePart(p.key, id, rarity)
+				self.emit("part", { id = id, rarity = rarity, old = old, x = p.x, z = p.z, n = 3, on = p.progress.loadout[p.core][Parts.get(id).slot] == id }, p.key)
+				return
+			end
+		end
 	end
 
 	-- Everyone still in the run gets XP for the character they are playing.
@@ -363,14 +404,27 @@ return function(Sim: any)
 			end
 		end
 		if kind == "item" then
-			local pool = {}
+			local pool, held = {}, {}
 			for _, id in items.Order do
 				if self:has(p, id) < items.MaxLevel then
 					table.insert(pool, id)
+					if self:has(p, id) > 0 then
+						table.insert(held, id)
+					end
 				end
 			end
-			for _ = 1, math.min(3, #pool) do
-				table.insert(options, table.remove(pool, self:randInt(1, #pool)))
+			if #p.items >= items.Slots and #held == 0 then
+				kind, options = "overclock", table.clone(items.Overclock)
+			else
+				if #p.items >= items.Slots then
+					-- With a full bag, one card always helps something you already carry.
+					local id = held[self:randInt(1, #held)]
+					table.insert(options, id)
+					table.remove(pool, table.find(pool, id))
+				end
+				for _ = #options + 1, math.min(3, #pool + #options) do
+					table.insert(options, table.remove(pool, self:randInt(1, #pool)))
+				end
 			end
 		end
 		if #options > 0 then
@@ -403,12 +457,15 @@ return function(Sim: any)
 				held = it
 			end
 		end
-		if held then
+		if choice.kind == "overclock" then
+			p.over[id] += 1
+		elseif held then
 			held.level = math.min(items.MaxLevel, held.level + 1)
 		elseif #p.items < items.Slots then
 			table.insert(p.items, { id = id, level = 1 })
 		elseif type(slot) == "number" and p.items[slot] then
-			p.items[slot] = { id = id, level = 1 }
+			-- The new one starts one level below what you gave up, so swapping late is a real choice.
+			p.items[slot] = { id = id, level = math.max(1, p.items[slot].level - 1) }
 		else
 			return
 		end
@@ -458,7 +515,9 @@ return function(Sim: any)
 		elseif item.id == "Item" then
 			self:addChoice(p, "item")
 		elseif item.id == "Secondary" then
-			p.secondary, p.secondaryAt = self:randomSecondary(p.secondary), 0
+			-- The old one lands on the floor behind you, clear of the counter.
+			local away = math.max(0.1, math.sqrt(p.x ^ 2 + p.z ^ 2))
+			self:takeSecondary(p, self:randomSecondary(p.secondary), p.x / away * 11, p.z / away * 11)
 		end
 	end
 
@@ -480,10 +539,34 @@ return function(Sim: any)
 		self.emit("pickup", pk)
 	end
 
+	-- Swaps to a new secondary and leaves the old one on the floor at x, z for anyone who wants it.
+	function Sim:takeSecondary(p: any, kind: string, x: number, z: number)
+		local old = p.secondary
+		p.secondary, p.secondaryAt = kind, 0
+		p.dirty = true
+		if old then
+			x, z = self.Geo.resolve(x, z, 2, self.boxes, self.T.Half)
+			self:addPickup(old, x, z)
+		end
+		self.emit("weapon", { id = kind, old = old }, p.key)
+	end
+
 	-- Scrap is shared: whoever walks over a pile, the whole team gets it.
-	function Sim:stepScrap()
+	function Sim:stepScrap(dt: number)
 		local range = self.T.ScrapRange
 		for id, pile in self.room.scrap do
+			-- Piles near someone slide towards them.
+			pile.free = pile.free or self.time + 0.5
+			local near, best = nil, self.T.ScrapPull ^ 2
+			for _, p in self.players do
+				local d = (p.x - pile.x) ^ 2 + (p.z - pile.z) ^ 2
+				if p.core and not p.down and d < best then
+					near, best = p, d
+				end
+			end
+			if near and self.time > pile.free then
+				pile.x, pile.z = self.Geo.magnet(pile.x, pile.z, near.x, near.z, self.T, dt)
+			end
 			for key, p in self.players do
 				if p.core and not p.down and (p.x - pile.x) ^ 2 + (p.z - pile.z) ^ 2 < range * range then
 					self.room.scrap[id] = nil
@@ -515,12 +598,7 @@ return function(Sim: any)
 		if best then
 			self.pickups[best.id] = nil
 			self.emit("unpickup", { id = best.id })
-			local old = p.secondary
-			p.secondary, p.secondaryAt = best.kind, 0
-			p.dirty = true
-			if old then
-				self:addPickup(old, best.x, best.z)
-			end
+			self:takeSecondary(p, best.kind, best.x, best.z)
 		elseif self.phase == "clear" and self.room.kind == "item" and not p.looted and p.x ^ 2 + p.z ^ 2 < self.T.InteractRange ^ 2 then
 			p.looted = true
 			self:addChoice(p, "item", true)
@@ -599,7 +677,7 @@ return function(Sim: any)
 				p.hp = p.maxHp * 0.5
 				p.safeUntil = self.time + 2
 				self.emit("say", { text = "PHOENIX HEART" }, p.key)
-				self:explode(p.x, p.z, 18, 150, p, "Fire")
+				self:explode(p.x, p.z, 18, 150 * self:flat(), p, "Fire")
 				return
 			end
 			p.hp, p.down, p.reviveTime = 0, true, 0
@@ -622,7 +700,7 @@ return function(Sim: any)
 		if self.paused or p.down or not p.core or self.phase == "lobby" or self.time < p.lockUntil then
 			return 0
 		end
-		return self.defs.Cores[p.core].walk * self:bonus(p, "speed")
+		return self.defs.Cores[p.core].walk * self:bonus(p, "speed") * (if self.phase == "clear" then self.T.ClearSpeed else 1) * (if self.time < p.slowUntil then 0.65 else 1)
 	end
 
 	function Sim:nearestPlayer(x: number, z: number): (any, number)

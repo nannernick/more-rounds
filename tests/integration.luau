@@ -125,6 +125,11 @@ local me: any -- always hand out this exact value: Lune userdata only match as t
 method("Players", "GetPlayers", function()
 	return { me }
 end)
+local guids = 0
+method("HttpService", "GenerateGUID", function()
+	guids += 1
+	return "guid" .. guids
+end)
 method("Player", "GetNetworkPing", function()
 	return 0.06
 end)
@@ -324,7 +329,8 @@ load = function(path: string)
 		source = source:gsub(`([^%w%.]){name}%.Position`, `%1{name:gsub("%%", "")}.CFrame.Position`)
 	end
 	-- Lune has no Content type: note which sheet a label uses instead.
-	source = source:gsub("label%.ImageContent = if opt%.white then [^\n]+", 'label:SetAttribute("White", opt.white == true) label:SetAttribute("Sheet", art[1]) if opt.skin then Sheet.dye(art[1], opt.skin) label:SetAttribute("Skin", opt.skin) end')
+	source = source:gsub("label%.ImageContent = if opt%.white then [^\n]+", 'label:SetAttribute("White", opt.white == true) label:SetAttribute("Sheet", art[1]) if opt.skin then label:SetAttribute("Skin", opt.skin) end')
+	source = source:gsub("label%.ImageContent = content", "")
 	env.SHARED = shared
 	local result = luau.load(source, { debugName = file, environment = env })()
 	cache[path] = if result == nil then true else result
@@ -425,8 +431,8 @@ local function once(name: string, when: boolean)
 end
 local labels = 0
 -- Runs 1-4 exercise the menus, then one run per later chapter. The last one is allowed to die.
-local CORES = { "Fire", "Storm", "Frost", "Steel", "Blood", "Blood", "Fire", "Storm", "Blood", "Steel", "Fire" }
-local CHAPTER = { 1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 7 }
+local CORES = { "Fire", "Storm", "Frost", "Steel", "Blood", "Blood", "Fire", "Frost", "Storm", "Blood", "Steel", "Fire" }
+local CHAPTER = { 1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 8 }
 local RUNS = #CORES
 local SPOT = { Fire = { -178, 88 }, Storm = { 178, 88 }, Frost = { -178, 192 }, Steel = { 178, 192 }, Blood = { 0, 192 } }
 local arcadeAt = clock
@@ -435,6 +441,7 @@ local dark, stepped, rack = false, false, 0
 local resting, tauntAt, tauntedOn = -9, -9, {} :: { [string]: boolean }
 local gots, gotAt, partCount, partAt = 0, -9, 0, -99
 local pauseFrames, frozenAt, bench = 0, 0, 0
+local warping, warped, warpFrames, step2 = nil :: any, false, 0, 0
 while runs < RUNS and frames < 60 * 60 * 200 do
 	frames += 1
 	clock += DT
@@ -446,6 +453,13 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 	local screen, s, info = Menu.current(), Game.state, Game.phase
 	seen[screen .. "/" .. info.phase .. "/" .. info.kind] = (seen[screen .. "/" .. info.phase .. "/" .. info.kind] or 0) + 1
 	local core = CORES[runs + 1]
+	if not warped and not warping and runs == 1 and screen == "" and info.phase == "clear" and info.kind == "combat" and clock - Game.phaseAt > 1 then
+		for _, r in info.map do
+			if r.seen and (r.x ~= info.x or r.y ~= info.y) then
+				warping = r
+			end
+		end
+	end
 	if (sent.part or 0) ~= partCount then
 		partCount, partAt = sent.part, clock
 	end
@@ -581,7 +595,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 					clickMouse(true)
 				end
 			end
-		elseif screen == "parts" then
+		elseif screen == "parts" and not Game.playing() then
 			-- Slot a full set into Mortician's gun through the real buttons.
 			if since > 0.5 then
 				lastClick = clock
@@ -627,7 +641,32 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 					error("the back button did not close the parts page")
 				end
 			end
-		elseif screen == "pause" or screen == "settings" or screen == "controls" or screen == "quit" then
+		elseif warping then
+			-- Click another room on the pause screen's map.
+			if screen ~= "pause" then
+				Menu.open("pause")
+				warpFrames = 0
+			end
+			warpFrames += 1
+			local x1, x2, y1, y2 = 99, -99, 99, -99
+			for _, r in info.map do
+				x1, x2, y1, y2 = math.min(x1, r.x), math.max(x2, r.x), math.min(y1, r.y), math.max(y2, r.y)
+			end
+			local cw, ch = math.clamp(148 // (x2 - x1 + 1), 12, 26), math.clamp(96 // (y2 - y1 + 1), 10, 20)
+			point(Draw.width / 2 - 156 + (warping.x - (x1 + x2) / 2) * cw, 166 + (warping.y - (y1 + y2) / 2) * ch)
+			if warpFrames == 40 then
+				once("pause_map", true)
+				clickMouse(true)
+				clickMouse(false)
+				step2 = clock
+			elseif warpFrames > 44 then
+				error("teleporting from the pause map did not work")
+			end
+			if info.x == warping.x and info.y == warping.y then
+				warping, warped = nil, true
+				Menu.open("")
+			end
+		elseif screen == "pause" or screen == "parts" and Game.playing() or screen == "settings" or screen == "controls" or screen == "quit" then
 			pauseFrames += 1
 			if pauseFrames == 1 then
 				frozenAt = Server.time
@@ -638,10 +677,18 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 				for _ in Game.loadout(s.core) do
 					count += 1
 				end
+				count += if s.secondary then 2 else 1
 				point(Draw.width / 2 + count * 15 - 15, 66) -- the last one: a gun part
 			elseif pauseFrames == 60 then
 				once("pause_item", true)
 				assert(Server.paused and Server.time - frozenAt < 0.2, "solo pause must freeze the game")
+				Menu.toggleBuild()
+				point(Draw.width / 2 + 60, 100)
+			elseif pauseFrames == 85 then
+				once("build", true)
+				assert(screen == "parts", "the gun setup did not open")
+				clickMouse(true) -- must not change anything
+			elseif pauseFrames == 92 then
 				Menu.open("settings")
 			elseif pauseFrames == 100 then
 				point(Draw.width / 2 + 60, 32 + 23 + 4) -- drag the sound slider
@@ -735,6 +782,8 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			end
 			once(`fight_{core}`, count >= 7 and clock - Game.phaseAt > 2.4 and s.core == core)
 			once("turret", core == "Steel" and Game.left(s.lock) > 2 and Game.left(s.lock) < 3.4)
+			once(`mod_{info.mod}`, info.mod ~= nil and count >= 5 and clock - Game.phaseAt > 2.8)
+			once(`layout_{info.layout % 100}`, info.layout % 100 >= 24 and count >= 4 and clock - Game.phaseAt > 2.8)
 			once(`zone_{Game.zone().id}`, count >= 7 and clock - Game.phaseAt > 2.6)
 			assert(Game.zone(CHAPTER[runs + 1]).id == Game.zone().id, "playing the wrong chapter")
 			for _, foe in World.enemies do
@@ -752,6 +801,19 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			local mine = World.actor(me)
 			for _, foe in World.enemies do
 				once("lunge", foe.lungeAt ~= nil and load("src/client/Clock").now() - foe.lungeAt < 0.1)
+			end
+			local b = World.boss
+			if b then
+				local now = load("src/client/Clock").now()
+				once("wind_" .. info.boss, b.windAt ~= nil and now - b.windAt > 0.25 and now - b.windAt < 0.35 and b.wasWind)
+				once("hit_" .. info.boss, b.lungeAt ~= nil and now - b.lungeAt < 0.1)
+				once("reel_spin", b.rollAt ~= nil and now - b.rollAt > 0.15 and now - b.rollAt < 0.3)
+				once("reel_two", b.rollAt ~= nil and now - b.rollAt > 0.65 and now - b.rollAt < 0.78)
+				once("reel_land", b.rollAt ~= nil and now - b.rollAt > 0.95 and now - b.rollAt < 1.2)
+				once("reel_after", b.roll ~= nil and now - b.rollAt > 0.5 + b.roll * 0.55 + 1.4)
+				once("worm_under", b.hidden)
+				once("worm_rise", b.roseAt ~= nil and now - b.roseAt > 0.1 and now - b.roseAt < 0.2)
+				once("worm_dive", b.kind == "SandWorm" and b.wasCharging)
 			end
 			once("boss_hurt_" .. (info.boss or ""), World.boss ~= nil and World.boss.hp < 0.3 and World.boss.flags // 8 % 2 == 1)
 			once("dash_" .. core, load("src/client/Clock").now() - mine.dashAt < 0.12)
@@ -774,6 +836,16 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			clickMouse(false)
 		end
 		local goal: any = nil
+		once("lesson_1", runs == 0 and screen == "" and info.phase ~= "lobby" and clock - Game.phaseAt > 0.6)
+		once("card_part", (sent.part or 0) > 0 and clock - partAt > 3.6 and clock - partAt < 4.6 and screen == "")
+		once("card", sent.weapon ~= nil and clock - lastClick > 1 and screen == "")
+		-- Point at the HUD for a moment in every cleared room.
+		local quiet = clock - Game.phaseAt
+		if quiet < 1.6 and #s.items > 0 then
+			point(if quiet < 0.8 then 20 else Draw.width - 60, if quiet < 0.8 then Draw.height - 60 else Draw.height - 40)
+			once("tip_item", quiet > 0.6 and quiet < 0.8)
+			once("tip_gun", quiet > 1.4)
+		end
 		if info.kind == "item" and not s.looted then
 			goal = { x = 0, z = 3 }
 			once("item_room", clock - Game.phaseAt > 1)
@@ -785,6 +857,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			if not s.secondary then
 				goal = pk
 			end
+			once(if s.secondary then "offer_swap" else "offer", (pk.x - pos.X) ^ 2 + (pk.z - pos.Z) ^ 2 < 25)
 		end
 		for _, pile in Game.scrap do
 			goal = goal or pile

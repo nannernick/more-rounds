@@ -40,6 +40,9 @@ end
 -- speed: 1 is normal; nightmare drags it down a little.
 -- Call every frame. name: song to play ("" for silence), heat: 0 calm to 1 combat, muffled: 0-1.
 function Music.step(dt: number, name: string, heat: number, muffled: number, speed: number)
+	if name ~= "" and (Ids[name] or 0) == 0 then
+		name = "foundry" -- not uploaded yet
+	end
 	if Songs[name] and Ids[name] and Ids[name] ~= 0 and not tracks[name] then
 		local song = Songs[name]
 		tracks[name] = { calm = layer(name, song.calm, song.length), combat = layer(name, song.combat, song.length), song = song, level = 0, heat = heat }

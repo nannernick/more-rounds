@@ -8,7 +8,7 @@ Pixel-art top-down roguelite shooter for Roblox, 1-4 players. Insert a character
 **Developer way:** install [Rojo](https://rojo.space) and its Studio plugin, run `rojo serve`, then connect from the plugin. Rebuild the place file with `rojo build -o MoreRounds.rbxl`.
 
 **Before publishing**
-- Turn on **Allow Mesh / Image APIs** (Studio: Experience Settings > Security). The art is built from code, and without this setting published games show an error screen instead. To avoid the setting, upload the twelve `art/sheet*.png` images and list their ids in `src/client/Sheet.luau`.
+- Turn on **Allow Mesh / Image APIs** (Studio: Experience Settings > Security). The art is built from code, and without this setting published games show an error screen instead. To avoid the setting, upload the 26 `art/sheet*.png` images and list their ids in `src/client/Sheet.luau`.
 - Set max players per server to **4**.
 - Saves use DataStores, which only work once the game is published. To test them in Studio, also turn on **Enable Studio Access to API Services**. Without it everything works but resets each time.
 
@@ -17,7 +17,7 @@ To test co-op, use Studio's Test tab with 2-4 players and a local server.
 ## Sound and music
 Roblox only plays audio you have uploaded, so this is a one-time job:
 1. Go to create.roblox.com > Creations > Development Items > Audio > Upload Asset.
-2. Upload the 11 `.ogg` files from `audio/`.
+2. Upload the 12 `.ogg` files from `audio/`.
 3. Copy each asset id into `src/shared/AudioIds.luau`.
 
 Upload from the same account or group that owns the game, or the sounds will not be allowed to play in it. Until then effects use Roblox's built-in sounds and there is no music.
@@ -35,7 +35,10 @@ Upload from the same account or group that owns the game, or the sounds will not
 | Reload | R | B | R |
 | Interact | F | X | GRAB |
 | Taunt | T | D-pad up | |
+| Gun setup (read only during a run) | G, or click the gun | D-pad down | tap the gun |
 | Pause | P or Tab | Y | II |
+
+Point at anything you carry (hold on touch) to read what it does.
 
 Playing alone, pausing freezes the game. In co-op the menu opens but the fight goes on.
 
@@ -57,19 +60,26 @@ Playing alone, pausing freezes the game. In co-op the menu opens but the fight g
 |---|---|---|---|
 | 1 | The Foundry | The Grinder | Scuttler, Gunner, Volatile, Rammer |
 | 2 | Toxic Sewer | The Rat King | Sludge (splits in two), Sewer Rat (lobs over cover) |
-| 3 | Cold Storage | Motherboard | |
-| 4 | Haunted Casino | Lady Luck | Dealer (three cards), Bad Roll (charges three times) |
-| 5 | The Strip | The Warden | |
-| 6 | Overgrown Greenhouse | Mother Thorn | Flytrap (rooted, thorns through the floor), Hornet |
-| 7 | Space Station | The Stowaway | Drifter (blinks next to you), Watcher (beam) |
+| 3 | Buried Temple (desert) | Old Swallower, a sand worm | Scarab (rushes), Prickler (five needles), Stinger (lobs venom) |
+| 4 | Cold Storage | Motherboard | |
+| 5 | Haunted Casino | Lady Luck | Dealer (three cards), Bad Roll (charges three times) |
+| 6 | The Strip | The Warden | |
+| 7 | Overgrown Greenhouse | Mother Thorn | Flytrap (rooted, thorns through the floor), Hornet |
+| 8 | Space Station | The Stowaway | Drifter (blinks next to you), Watcher (beam) |
+
+Each zone has its own floor hazard: steam vents, slime or quicksand that slows, frost vents that chill, or lasers. They hurt or slow enemies too.
 
 ## A run
-- Enemies drop scrap piles. Walk over them; the whole team gets the scrap. Spend it in the shop (prices 6-15).
+- Picking up a secondary drops your old one on the floor.
+- Enemies drop scrap piles that slide towards you when you are close; the whole team gets the scrap. Spend it in the shop (prices 6-15).
 - A run is one chapter: 5 floors in one zone. Floors 1-4 end with a random smaller boss, floor 5 with the zone's own.
 - Beating a chapter ends the run and unlocks starting from the next one. Past the last zone they repeat, harder.
 - Starting later gives an item choice for every floor you skipped, up to 8.
-- Each floor is a random map with combat rooms (one wave each), one item room, one shop and one boss.
-- Hold 5 items. Finding an item you already hold levels it up, to level 3.
+- Each floor is a random map with combat rooms (two waves each), one item room, one shop and one boss.
+- One room per floor has a twist, marked on its door and the map: Swarm, Bounty, Volatile or Blackout. Clearing it pays 6 extra scrap.
+- Red barrels blow up when shot. Pits stop feet, not bullets.
+- Pause and click a cleared room on the map to teleport there. In co-op the team gets 4 seconds first, same as at a door.
+- Hold 5 items. Finding an item you already hold levels it up, to level 3. Swapping one out gives the new one a level less than what you dropped. With everything maxed you are offered stacking overclocks.
 - The item room's chest and the first boss each offer a pick of 3 items. Later bosses upgrade an item.
 - Every boss also drops a gun part, which is yours forever. The last boss of a chapter drops 2.
 
@@ -93,7 +103,7 @@ On the main screen, click the gun to edit it. Each character's gun has four slot
 - **Rarities:** common 50%, rare 30%, epic 15%, legendary 5%. Later floors and higher levels improve the odds. Core parts are always epic or better.
 - You keep the best copy of each part. Drops are always new or better; once nothing would be, you get XP instead.
 - A character's first drop is always a core part. If the slot is free, the part snaps on mid-run.
-- Beating floors gives XP. Levels unlock slots and add luck.
+- Beating floors gives XP. Levels unlock slots and add luck. From level 5 each level pays 15 tickets, and every fifth one a rare or better part.
 - **OP** is a fifth rarity that exists in the data but never drops. `Sim:givePart(player, id, 5)` hands one out, which is where a game pass would plug in.
 
 To try every part in Studio, set `TestParts = true` in `Tuning.luau`. It only works in Studio and nothing is saved while it is on.
@@ -115,10 +125,11 @@ src/server/
   Arena         Invisible walls
 src/client/
   Main.client   Frame loop, aiming, server events
-  Draw, Sheet   Sprite renderer and art loading      Art, ArtSheet1-6   Generated, do not edit
+  Draw, Sheet   Sprite renderer and art loading      Art, ArtSheet1-13   Generated, do not edit
   World, Bullets, Fx, View                           Everything in the room
   Gun, GunArt   Ammo, reload and heat prediction; drawing guns with their parts
   Music, Sfx    Song choice and mixing, sound effects
+  Tip           Description cards
   Hud, Menu     HUD, arcade menu, item cards, shop, results, pause, settings, gun parts, skins
   Input, Game, Settings, Clock (game time, stops while paused)
 ```
@@ -127,16 +138,18 @@ The client shows shots instantly and reports hits. The server checks ammo, heat,
 
 ## Common changes
 - **Difficulty:** `Run.luau`. `CountBase` and `HpPerFloor` within a chapter, `HpPerChapter` between them, and `Nightmare`
-- **New chapter:** add a zone to `Zones.luau`, its look to `THEMES` in `art/world.py` and its boss to `Bosses` in `Run.luau`
+- **New chapter:** add a zone to `Zones.luau`, its look to `THEMES` in `art/world.py`, its song to `audio/music.py` and its boss to `Bosses` in `Run.luau`
 - **Gun feel:** `Cores.luau`. Reload window: `PerfectFrom` and `PerfectTo` in `Tuning.luau`
 - **Part strength and drop odds:** `Parts.luau`
-- **New room:** add boxes to `Rooms.luau` (edges on multiples of 4)
+- **New enemy:** a function in `art/creatures.py` and a line in `Enemies.luau`. `python3 art/creatures.py 3 Name` previews every pose
+- **New room:** add boxes to `Rooms.luau` (edges on multiples of 4). Add "wall" for part of the building or "pit" for a hole
 
 ## Tests
 Needs [Lune](https://github.com/lune-org/lune).
 ```
 lune run tests/rules.luau          # cheating is rejected; reload, heat, items, parts and drop odds work
+lune run tests/save.luau           # nothing is lost or counted twice when saving fails
 lune run tests/run.luau 30         # bots play full runs and print win rates
-lune run tests/integration.luau    # real client + server scripts through 11 shortened runs covering every chapter (about 4 minutes), saves frames
+lune run tests/integration.luau    # real client + server scripts through 12 shortened runs covering every chapter (about 6 minutes), saves frames
 python3 tests/shots.py shots       # turns those frames into PNG screenshots
 ```

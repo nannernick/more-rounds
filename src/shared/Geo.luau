@@ -54,11 +54,18 @@ function Geo.resolve(x: number, z: number, r: number, boxes: { { number } }, hal
 		local hx, hz = b[3] / 2 + r, b[4] / 2 + r
 		local dx, dz = x - b[1], z - b[2]
 		if math.abs(dx) < hx and math.abs(dz) < hz then
-			if hx - math.abs(dx) < hz - math.abs(dz) then
-				x = b[1] + (dx >= 0 and hx or -hx)
-			else
-				z = b[2] + (dz >= 0 and hz or -hz)
+			-- Out through the nearest side that is still inside the room.
+			local best, bx, bz = math.huge, x, z
+			for _, side in { -1, 1 } do
+				local px, pz = b[1] + hx * side, b[2] + hz * side
+				if math.abs(px) <= half.x - r and math.abs(px - x) < best then
+					best, bx, bz = math.abs(px - x), px, z
+				end
+				if math.abs(pz) <= half.z - r and math.abs(pz - z) < best then
+					best, bx, bz = math.abs(pz - z), x, pz
+				end
 			end
+			x, z = bx, bz
 		end
 	end
 	return math.clamp(x, r - half.x, half.x - r), math.clamp(z, r - half.z, half.z - r)
@@ -82,6 +89,16 @@ function Geo.pelletAngle(aim: number, i: number, count: number, spread: number, 
 		a += math.rad(jitter) * ((shotId * 7919 % 101) / 50 - 1)
 	end
 	return a
+end
+
+-- One step of a scrap pile at (x, z) sliding towards a player. The server and every client run this, so nothing has to be sent.
+function Geo.magnet(x: number, z: number, px: number, pz: number, T: any, dt: number): (number, number)
+	local d = math.sqrt((px - x) ^ 2 + (pz - z) ^ 2)
+	if d > T.ScrapPull or d < 0.1 then
+		return x, z
+	end
+	local step = math.min(d, T.ScrapPullSpeed * (1.15 - d / T.ScrapPull) * dt) / d
+	return x + (px - x) * step, z + (pz - z) * step
 end
 
 return Geo

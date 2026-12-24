@@ -11,7 +11,11 @@ local process = require("@lune/process")
 local RUNS = tonumber(process.args[1]) or 30
 local DT = 1 / 30
 
-for i, layout in defs.Rooms.Layouts do
+local everyLayout = table.clone(defs.Rooms.Layouts)
+for _, layout in defs.Rooms.Boss do
+	table.insert(everyLayout, layout)
+end
+for i, layout in everyLayout do
 	for _, b in layout do
 		for _, spot in { { x = 0, z = 24 }, { x = 0, z = -24 }, { x = 44, z = 0 }, { x = -44, z = 0 } } do
 			assert(math.abs(spot.x - b[1]) > b[3] / 2 + 3 or math.abs(spot.z - b[2]) > b[4] / 2 + 3, `layout {i} blocks a door`)
@@ -147,10 +151,11 @@ local function play(cores: { string }, seed: number, skill: number, o: any)
 				end
 				if best then
 					local want = if bot.core == "Fire" then 13 else 26
-					if bestD > want or best.def.speed == 0 and Geo.cast(p.x, p.z, best.x, best.z, sim.boxes, 0.6, T.Half) then
+					if bestD > want or sim.phaseTime > 40 and Geo.cast(p.x, p.z, best.x, best.z, sim.boxes, 0.6, T.Half) then -- people do not wait behind cover forever
 						local dx, dz = sim:steer({ x = p.x, z = p.z, radius = 1.4 }, best.x, best.z)
-						gx += dx * 6
-						gz += dz * 6
+						local keen = if sim.phaseTime > 40 then 30 else 6
+						gx += dx * keen
+						gz += dz * keen
 					end
 					gx -= p.x * 0.12
 					gz -= p.z * 0.12
@@ -298,7 +303,7 @@ if only ~= "zones" then
 end
 if only ~= "cores" then
 	-- every zone, geared the way a player who got there would be
-	for chapter, core in { "Storm", "Fire", "Storm", "Blood", "Frost", "Steel", "Blood" } do
+	for chapter, core in { "Storm", "Fire", "Frost", "Storm", "Blood", "Frost", "Steel", "Blood" } do
 		report(`{core}, chapter {chapter} {defs.Zones[chapter].short}, bot skill 0.9`, { core }, 0.9, { chapter = chapter, parts = math.clamp(chapter, 1, 4) })
 	end
 	report("Steel, chapter 9, legendary parts, bot skill 0.9", { "Steel" }, 0.9, { chapter = 9, parts = 4 })

@@ -9,26 +9,17 @@ local Progress = {
 	FloorXpStep = 15,
 	ChapterXp = 25,
 	WinXp = 120,
+	-- Once every slot is open (level 5 on), each level pays tickets and every fifth one a rare or better part.
+	LevelRewardsFrom = 5,
+	LevelTickets = 15,
+	LevelPartEvery = 5,
 	-- These only ever go up, so two servers saving at once can never erase anything. Tickets left = earned - spent.
 	Counters = { "best", "nightmare", "ticketsEarned", "ticketsSpent", "cratesEarned", "cratesOpened" },
 }
 
 function Progress.use(parts: any, skins: any): any
 	Parts, Skins = parts, skins
-	function Progress.tickets(data: any): number
-	return data.ticketsEarned - data.ticketsSpent
-end
-
-function Progress.crates(data: any): number
-	return data.cratesEarned - data.cratesOpened
-end
-
--- Chapters you may start: everything you have beaten, plus the next. Nightmare only for ones you have beaten.
-function Progress.canStart(data: any, chapter: any, nightmare: boolean): boolean
-	return type(chapter) == "number" and chapter % 1 == 0 and chapter >= 1 and chapter <= data.best + (if nightmare then 0 else 1)
-end
-
-return Progress
+	return Progress
 end
 
 -- XP needed to go from `level` to the next one.

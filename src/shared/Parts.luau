@@ -33,7 +33,7 @@ local Parts = {
 
 	Order = { "Heavy", "Vented", "Needle", "Bayonet", "Extended", "Quick", "Hollow", "Leech", "Stock", "Tape", "Coil", "Holster" },
 	Heavy = { slot = "barrel", name = "HEAVY BARREL", desc = "Thick steel. Hits like it looks", stats = { damage = { 0.05, 0.08, 0.12, 0.17, 0.35 } } },
-	Vented = { slot = "barrel", name = "VENTED BARREL", desc = "Holes make it faster. Science", stats = { rate = { 0.05, 0.08, 0.12, 0.17, 0.35 } } },
+	Vented = { slot = "barrel", name = "VENTED BARREL", desc = "Holes make it faster. Science", stats = { rate = { 0.08, 0.13, 0.19, 0.27, 0.5 } } },
 	Needle = { slot = "barrel", name = "NEEDLE BARREL", desc = "Thin enough to go through one more", stats = { pierce = { 1, 1, 1, 1, 3 }, damage = { -0.08, -0.05, 0, 0.05, 0.15 } } },
 	Bayonet = { slot = "barrel", name = "BAYONET", desc = "For conversations up close", stats = { close = { 0.1, 0.16, 0.24, 0.34, 0.7 } } },
 	Extended = { slot = "mag", name = "LONG MAG", desc = "It just keeps going", stats = { ammo = { 0.12, 0.2, 0.3, 0.45, 0.9 } } },

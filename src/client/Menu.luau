@@ -7,6 +7,8 @@ local Settings = require(script.Parent.Settings)
 local Clock = require(script.Parent.Clock)
 local GunArt = require(script.Parent.GunArt)
 local World = require(script.Parent.World)
+local Tip = require(script.Parent.Tip)
+local Hud = require(script.Parent.Hud)
 local Options = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Options"))
 local hex = Draw.hex
 
@@ -96,6 +98,12 @@ end
 
 function Menu.resetArcade()
 	inserted, coinSent = nil, false
+end
+
+-- A line of text over the main screen for a few seconds.
+local noticeText, noticeAt = "", -9
+function Menu.notice(text: string)
+	noticeText, noticeAt = text, os.clock()
 end
 
 -- True from clicking a coin until the run is on screen.
@@ -559,17 +567,7 @@ local replacing: number? = nil -- option index waiting for "which item do you th
 
 local lastTick, burstPlayed = 0, false
 local seenChest: number? = nil
--- One line per stat change: green helps, red hurts. Returns the next free y.
-local function statLines(l: any, stats: { string }, x: number, y: number, width: number, z: number, align: string): number
-	for _, stat in stats do
-		local bad = stat:sub(1, 1) == "!"
-		for _, line in Draw.wrap(if bad then stat:sub(2) else stat, width) do
-			l:text(line, x, y, z, if bad then hex("#ff6a78") else hex("#6fe08a"), { align = align })
-			y += 9
-		end
-	end
-	return y
-end
+local statLines, partIcon = Tip.stats, Tip.icon
 
 local function choice(l: any)
 	local s = Game.state
@@ -616,6 +614,7 @@ local function choice(l: any)
 				l:text(line, x + 39, y + 48 + k * 10, 120, TEXT, { align = "c" })
 			end
 			l:text(`LV {it.level}`, x + 39, y + 82, 120, GOLD, { align = "c" })
+			l:text(`NEW ONE: LV {math.max(1, it.level - 1)}`, x + 39, y + 102, 120, GOOD, { align = "c" })
 			if click then
 				Menu.send("pick", replacing, i)
 				sentId = c.id
@@ -633,6 +632,8 @@ local function choice(l: any)
 	end
 	if c.kind == "upgrade" then
 		title(l, "UPGRADE AN ITEM", "", GOOD)
+	elseif c.kind == "overclock" then
+		title(l, "OVERCLOCK", "EVERYTHING YOU CARRY IS MAXED", GOLD)
 	else
 		title(l, "CHOOSE AN ITEM", `HOLDING {#s.items} OF {items.Slots}`, TEXT)
 	end
@@ -673,7 +674,7 @@ local function choice(l: any)
 			l:text(line, x + w / 2, ny, 120, tone:Lerp(WHITE, 0.45), { align = "c" })
 			ny += 10
 		end
-		l:text(if level > 0 then `LEVEL {level} > {level + 1}` else "NEW", x + w / 2, ny + 1, 120, if level > 0 then GOOD else GOLD, { align = "c" })
+		l:text(if c.kind == "overclock" then "STACKS" elseif level > 0 then `LEVEL {level} > {level + 1}` else "NEW", x + w / 2, ny + 1, 120, if level > 0 then GOOD else GOLD, { align = "c" })
 		ny += 12
 		for _, line in Draw.wrap(it.desc, w - 10) do
 			l:text(line, x + w / 2, ny + 1, 120, DIM, { align = "c" })
@@ -701,12 +702,6 @@ local function choice(l: any)
 	end
 end
 
--- Icon of an item or gun part, for a 26 pixel frame.
-local function partIcon(id: string): string
-	local part = Game.Parts.get(id)
-	return if part and not part.core then "part_" .. id else "icon_" .. id
-end
-
 local function shop(l: any)
 	local s = Game.state
 	title(l, "VEND-O-MATIC", `YOU HAVE {math.floor(s.scrap)} SCRAP`, GOOD)
@@ -724,6 +719,13 @@ local function shop(l: any)
 		local x = cx - 206 + (i - 1) * 104
 		local _, click, y = card(l, "shop" .. i, x, 70, 100, 126, if can then GOLD else hex("#4a3f6b"), i * 0.04)
 		l:sprite("icon_" .. item.id, x + 50, y + 28, 120, { scale = 2, alpha = if can then 1 else 0.4 })
+		if item.id == "Secondary" and sold and s.secondary then
+			-- What came out of the crate.
+			local card2 = Tip.secondary(s.secondary)
+			card2.note = "YOUR OLD ONE IS ON THE FLOOR"
+			Tip.draw(l, card2, x + 50 - 60, 74, 130, 120)
+			continue
+		end
 		l:text(item.name, x + 50, y + 54, 120, if can then TEXT else DIM, { align = "c" })
 		for k, line in Draw.wrap(item.desc, 88) do
 			l:text(line, x + 50, y + 58 + k * 10, 120, DIM, { align = "c" })
@@ -765,7 +767,8 @@ local function results(l: any)
 		l:text(`{p.kills} KILLS`, cx + 40, y + 8, 120, TEXT, { align = "r" })
 		l:text(`{p.damage} DMG`, cx + 122, y + 8, 120, TEXT, { align = "r" })
 	end
-	-- gun parts found this run, newest first
+	-- gun parts found this run, newest first. Point at one to read it.
+	local hoverPart: any = nil
 	local count = math.min(3, #Game.found)
 	for i = 1, count do
 		local d = Game.found[#Game.found + 1 - i]
@@ -778,6 +781,12 @@ local function results(l: any)
 			l:text(line, x + 33, y - 4 + k * 10, 120, TEXT)
 		end
 		l:text(Game.Parts.Rarities[d.rarity].name, x + 33, y + 28, 120, tone)
+		if button("found" .. i, x, y, 96, 40) then
+			hoverPart = d
+		end
+	end
+	if hoverPart then
+		Tip.draw(l, Tip.part(hoverPart.id, hoverPart.rarity), cx - 24, 92, 200)
 	end
 	if count > 0 then
 		l:text(if #Game.found == 1 then "PART FOUND" else `{#Game.found} PARTS FOUND`, cx + 186, 81, 120, GOLD, { align = "c" })
@@ -880,37 +889,65 @@ local function pausePage(l: any)
 		end
 	end
 	local cx = Draw.width / 2
-	local info = if #list == 0 then "NO ITEMS YET" else "YOUR ITEMS AND GUN PARTS"
-	local detail, stats = "", nil :: { string }?
+	l:text(if #list == 0 then "NO ITEMS YET" else "YOUR ITEMS AND GUN PARTS. POINT AT ONE TO READ IT", cx, 86, 168, DIM, { align = "c" })
+	if s.secondary then
+		table.insert(list, 1, { id = s.secondary, level = 0, card = Tip.secondary(s.secondary) })
+	end
+	table.insert(list, 1, { id = "ab_" .. s.core, level = 0, card = Tip.ability(s.core) })
+	local shown: any = nil
 	for i, it in list do
 		local x = cx - #list * 15 + (i - 1) * 30 + 2
 		local over = button("item" .. i, x, 54, 26, 26)
-		local part = Game.Parts.get(it.id)
-		local item = part or Game.Items[it.id]
-		l:panel(x, 54, 26, 26, 160, if over then WHITE else Game.itemColor(it.id))
-		l:sprite(partIcon(it.id), x + 13, 67, 166)
+		local card = it.card or (if Game.Parts.get(it.id) then Tip.part(it.id, Game.rarity(it.id)) else Tip.item(it.id, it.level))
+		l:panel(x, 54, 26, 26, 160, if over then WHITE else card.tone)
+		l:sprite(card.icon, x + 13, 67, 166)
 		for k = 1, it.level do
 			l:rect(x + 4 + (k - 1) * 5, 75, 4, 2, GOLD, 167)
 		end
 		if over then
-			info = item.name .. (if part then ` ({Game.Parts.Rarities[Game.rarity(it.id)].name})` else ` LV {it.level}`)
-			detail = item.desc
-			stats = if part then Game.Parts.lines(it.id, Game.rarity(it.id)) else item.stats[it.level]
+			shown = card
 		end
 	end
-	l:text(info, cx, 86, 168, TEXT, { align = "c" })
-	l:text(detail, cx, 97, 168, DIM, { align = "c" })
-	if stats then -- shown beside the buttons so nothing moves around
-		l:panel(cx + 74, 112, 146, 14 + #stats * 18, 160, GOLD)
-		statLines(l, stats, cx + 80, 119, 134, 168, "l")
+	-- the floor so far, left of the buttons
+	local mx = cx - 152
+	l:panel(mx - 82, 100, 156, 116, 160, hex(Game.zone().color), hex("#151021"))
+	l:text(`{Game.zone().short}, FLOOR {Game.phase.floor}`, mx - 4, 104, 168, hex(Game.zone().color), { align = "c" })
+	-- Cells as large as the floor allows: they are buttons while nothing is fighting you.
+	local x1, x2, y1, y2 = 99, -99, 99, -99
+	for _, r in Game.phase.map do
+		x1, x2, y1, y2 = math.min(x1, r.x), math.max(x2, r.x), math.min(y1, r.y), math.max(y2, r.y)
 	end
-	if textButton(l, "resume", "RESUME", 116, GOOD) then
+	local cw = math.clamp(148 // (x2 - x1 + 1), 12, 26)
+	local ch = math.clamp(96 // (y2 - y1 + 1), 10, 20)
+	local calm, target = Game.phase.phase == "clear" and not s.down, nil :: any
+	Hud.map(l, mx - 4, 166, cw, ch, 11, 11, 163, false, if calm
+		then function(r, x, y)
+			local over, click = button(`room{r.x}_{r.y}`, x, y, cw, ch)
+			if click then
+				target = r
+			end
+			return over
+		end
+		else nil)
+	l:text(if not calm then "CLEAR THE ROOM TO TELEPORT" elseif Input.mode == "touch" then "TAP A ROOM TO TELEPORT" else "CLICK A ROOM TO TELEPORT", mx - 4, 221, 168, if calm then GOOD else DIM, { align = "c" })
+	l:text("GOLD DOT: LOOT LEFT BEHIND", mx - 4, 232, 168, DIM, { align = "c" })
+	if target then
 		Menu.open("")
-	elseif textButton(l, "settings", "SETTINGS", 142, hex("#6d6486")) then
+		Menu.send("warp", target.x, target.y)
+		return
+	end
+	if shown then -- shown beside the buttons so nothing moves around
+		Tip.draw(l, shown, cx + 76, 100, 170)
+	end
+	if textButton(l, "resume", "RESUME", 100, GOOD) then
+		Menu.open("")
+	elseif textButton(l, "build", "GUN SETUP", 126, Game.color(s.core)) then
+		Menu.toggleBuild()
+	elseif textButton(l, "settings", "SETTINGS", 152, hex("#6d6486")) then
 		Menu.open("settings")
-	elseif textButton(l, "controls", "CONTROLS", 168, hex("#6d6486")) then
+	elseif textButton(l, "controls", "CONTROLS", 178, hex("#6d6486")) then
 		Menu.open("controls")
-	elseif textButton(l, "quit", "MAIN MENU", 194, hex("#ff5a6e")) then
+	elseif textButton(l, "quit", "MAIN MENU", 204, hex("#ff5a6e")) then
 		Menu.open("quit")
 	end
 end
@@ -990,21 +1027,45 @@ function Menu.openParts(core: string)
 	Menu.open("parts")
 end
 
+-- In a run the same page opens for your own gun, to look at but not change.
+function Menu.toggleBuild()
+	if not inRun() then
+		return
+	elseif overlay == "parts" then
+		Menu.open("")
+	elseif overlay ~= "" or Menu.current() == "" then
+		partsCore, partsSlot = Game.state.core, "core"
+		Menu.open("parts")
+	end
+	Sfx.play("ui")
+end
+
 -- The workbench: your gun with four slots around it, and every part that fits the chosen slot.
 local function partsPage(l: any)
-	backdrop(l, "GUN PARTS")
+	local looking = inRun()
+	backdrop(l, if looking then "GUN SETUP" else "GUN PARTS")
 	local Parts, P, data = Game.Parts, Game.Progress, Game.progress
 	local cx, now = Draw.width / 2, os.clock()
 	if textButton(l, "back", "BACK", 242, GOOD) then
-		table.clear(Game.fresh)
-		Menu.open("")
+		if not looking then
+			table.clear(Game.fresh)
+		end
+		Menu.open(if looking then "pause" else "")
 		return
 	end
 	if not data then
 		l:text("LOADING...", cx, 120, 168, DIM, { align = "c" })
 		return
 	end
-	for i, id in Game.Cores.Order do
+	if looking then
+		partsCore = Game.state.core
+		local color = Game.color(partsCore)
+		l:panel(cx - 228, 38, 456, 32, 160, color, color:Lerp(INK, 0.8))
+		l:sprite("face_" .. partsCore, cx - 211, 54, 166, { scale = 0.8, skin = Game.skin(partsCore) })
+		l:text(`{Game.Cores[partsCore].name}, LEVEL {P.level(data.xp[partsCore])}`, cx - 194, 45, 168, color)
+		l:text("PARTS CAN ONLY BE CHANGED BETWEEN RUNS, ON THE MAIN SCREEN", cx - 194, 57, 168, TEXT)
+	end
+	for i, id in if looking then {} else Game.Cores.Order do
 		local tw = 460 / #Game.Cores.Order
 		local x = cx - 228 + (i - 1) * tw
 		local over, click = button("tab" .. id, x, 38, tw - 4, 32)
@@ -1083,12 +1144,12 @@ local function partsPage(l: any)
 		l:sprite(partIcon(id), rx + 19, ry + 17, 167, if rarity > 0 then { scale = if over then 1.15 else 1 } else { tint = Color3.new(0, 0, 0), alpha = 0.7 })
 		l:text(part.name, rx + 38, ry + 8, 168, if rarity > 0 then tone:Lerp(WHITE, 0.5) else hex("#6d6486"))
 		l:text(if rarity > 0 then Parts.Rarities[rarity].name else "NOT FOUND YET", rx + 38, ry + 20, 168, if rarity > 0 then tone else hex("#5a5270"))
-		local note = if equipped then "EQUIPPED" elseif rarity == 0 then "" elseif locked then `LEVEL {slot.level}` elseif Game.fresh[id] then "NEW" elseif over then "EQUIP" else ""
+		local note = if equipped then "EQUIPPED" elseif rarity == 0 then "" elseif locked then `LEVEL {slot.level}` elseif Game.fresh[id] then "NEW" elseif over and not looking then "EQUIP" else ""
 		l:text(note, rx + rw - 7, ry + 8, 168, if locked then BAD else GOLD, { align = "r" })
 		for k = 1, 4 do -- how far this part has come
 			l:rect(rx + rw - 34 + (k - 1) * 7, ry + 22, 5, 4, if k <= rarity then Game.rarityColor(math.max(k, rarity)) else hex("#3a3448"), 168)
 		end
-		if click and rarity > 0 and not locked then
+		if click and rarity > 0 and not locked and not looking then
 			Menu.send("equip", core, partsSlot, if equipped then nil else id)
 			Sfx.play(if equipped then "ui" else "snap")
 		end
@@ -1115,6 +1176,14 @@ local function partsPage(l: any)
 		l:text("LEVELS UNLOCK SLOTS AND IMPROVE LUCK.", x + 111, 210, 168, DIM, { align = "c" })
 	end
 	l:text(if level >= P.MaxLevel then "MAX LEVEL" else `{into}/{need} XP`, x, 243, 168, DIM)
+	if level < P.MaxLevel then
+		local n = level + 1
+		local reward = if n < P.LevelRewardsFrom
+			then "NEW SLOT"
+			elseif n % P.LevelPartEvery == 0 then `{P.LevelTickets} TICKETS + RARE PART`
+			else `{P.LevelTickets} TICKETS`
+		l:text("NEXT: " .. reward, x + 140, 243, 168, GOLD, { align = "r" })
+	end
 	l:rect(x - 1, 253, 142, 7, Color3.new(0, 0, 0), 160)
 	l:rect(x, 254, 140, 5, hex("#3a3448"), 161)
 	l:rect(x, 254, 140 * (if level >= P.MaxLevel then 1 else into / need), 5, hex("#7fdcff"), 162)
@@ -1285,7 +1354,7 @@ local function controlsPage(l: any)
 	local cx = Draw.width / 2
 	local column = if Input.mode == "touch" then 4 elseif Input.mode == "gamepad" then 3 else 2
 	for i, row in Input.guide do
-		local y = 36 + i * 16
+		local y = 34 + i * 15
 		l:rect(cx - 120, y - 4, 240, 15, if i % 2 == 0 then hex("#1d182a") else hex("#262036"), 160)
 		l:text(row[1], cx - 112, y, 168, TEXT)
 		l:text(row[column], cx + 112, y, 168, GOLD, { align = "r" })
@@ -1361,6 +1430,11 @@ function Menu.draw(l: any)
 		controlsPage(l)
 	elseif now == "quit" then
 		quitPage(l)
+	end
+	if now == "arcade" and os.clock() - noticeAt < 3 then
+		local wide = Draw.textWidth(noticeText) + 20
+		l:panel(math.floor(Draw.width / 2 - wide / 2), 120, wide, 20, 270, BAD)
+		l:text(noticeText, Draw.width / 2, 126, 276, WHITE, { align = "c" })
 	end
 	if now == "" then
 		Menu.resetArcade()

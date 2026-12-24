@@ -131,12 +131,20 @@ function Draw:sprite(name: string, x: number, y: number, z: number, o: any?)
 	local flip = opt.flip or false
 	if item.frame ~= frame or item.flip ~= flip then
 		if item.frame == nil then
-			label.ImageContent = if opt.white then Sheet.white[art[1]] elseif opt.skin then Sheet.dye(art[1], opt.skin) else Sheet.color[art[1]]
+			label.ImageContent = if opt.white then Sheet.white[art[1]] else Sheet.color[art[1]]
+			item.undyed = opt.skin ~= nil
 		end
 		item.frame, item.flip = frame, flip
 		local fx, fy = art[4 + frame * 2], art[5 + frame * 2]
 		label.ImageRectOffset = Vector2.new(if flip then fx + w else fx, fy)
 		label.ImageRectSize = Vector2.new(if flip then -w else w, h)
+	end
+	if item.undyed then
+		local content, ready = Sheet.dye(art[1], opt.skin)
+		if ready then
+			label.ImageContent = content
+			item.undyed = false
+		end
 	end
 	-- Sheets 3 and up hold players and enemies at double resolution.
 	local scale = (opt.scale or 1) * (if art[1] >= 3 then 0.5 else 1)

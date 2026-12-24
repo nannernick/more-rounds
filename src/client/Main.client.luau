@@ -17,6 +17,7 @@ local Bullets = require(script.Parent.Bullets)
 local Input = require(script.Parent.Input)
 local Gun = require(script.Parent.Gun)
 local Hud = require(script.Parent.Hud)
+local Tip = require(script.Parent.Tip)
 local Menu = require(script.Parent.Menu)
 local Clock = require(script.Parent.Clock)
 local Settings = require(script.Parent.Settings)
@@ -96,6 +97,9 @@ Input.action = function(name: string)
 	end
 	if name == "pause" then
 		Menu.togglePause()
+		return
+	elseif name == "build" then
+		Menu.toggleBuild()
 		return
 	end
 	if not Game.canAct() or Game.menuOpen or not root or not humanoid then
@@ -189,7 +193,7 @@ local function updateGun(dt: number)
 	local px, pz, a = Game.pos.X, Game.pos.Z, Game.aim
 	-- Start at the muzzle, but never inside a wall.
 	local x, z = px + math.cos(a) * 2.5, pz + math.sin(a) * 2.5
-	if Game.Geo.cast(px, pz, x, z, Game.boxes, 0, T.Half) then
+	if Game.Geo.cast(px, pz, x, z, Game.Rooms.cover(Game.boxes), 0, T.Half) then
 		x, z = px, pz
 	end
 	send("fire", Gun.shotId, a, x, z)
@@ -245,6 +249,12 @@ function on.phase(info: any)
 			Sfx.play("door")
 		end
 	end
+	local mod = info.phase == "combat" and info.mod and Game.Rooms.Mods[info.mod]
+	if mod then
+		Hud.say(mod.name, 2, hex(mod.color), mod.desc)
+		Sfx.play("boss_phase", 0.5)
+	end
+	Game.leaving = nil
 	if info.phase == "combat" and info.kind == "boss" then
 		Hud.boss(info.boss)
 		Sfx.play("boss_in")
@@ -257,6 +267,7 @@ function on.phase(info: any)
 		table.clear(Game.skins)
 		Game.xp, Game.beaten, Game.tickets = nil, nil, 0
 		Menu.resetArcade()
+		Hud.clearCards()
 	end
 end
 
@@ -508,18 +519,37 @@ end
 
 -- Lady Luck's reels stop: the number of rings that are coming.
 function on.jackpot(d: any)
-	local at = Clock.now()
-	Sfx.play("rattle")
-	Fx.run(1.1, function(l, t)
-		local e = World.enemies[d.id]
-		if e then
-			local x, y = View.screen(e.x, e.z)
-			local spinning = Clock.now() - at < 0.45
-			for i = 1, 3 do
-				local n = if spinning then math.random(1, 7) else d.n
-				l:panel(math.floor(x) - 32 + (i - 1) * 22, math.floor(y) - 72, 20, 20, 1710, hex("#ffc93c"), hex("#fffaf0"))
-				l:text(tostring(n), math.floor(x) - 22 + (i - 1) * 22, math.floor(y) - 69, 1716, hex("#e0244a"), { align = "c", size = 2, alpha = math.min(1, (1 - t) * 4) })
-			end
+	local e = World.enemies[d.id]
+	if e then
+		e.roll, e.rollAt = d.n, Clock.now()
+		Sfx.play("rattle")
+	end
+end
+
+-- The worm goes under or comes up.
+function on.dig(d: any)
+	Fx.burst(d.x, d.z, hex("#e8c080"), if d.up then 26 else 12, if d.up then 34 else 18)
+	for i = 1, if d.up then 8 else 4 do
+		local a = i * 2.4
+		Fx.puff(d.x + math.cos(a) * 5, d.z + math.sin(a) * 4, hex("#d8aa68"), 1.8)
+	end
+	if d.up then
+		Fx.mark("splat", d.x, d.z, hex("#5a3f24"), 2.4, 0.5)
+		View.addShake(4)
+	end
+	Sfx.play(if d.up then "boom" else "door")
+end
+
+-- Quicksand: everything slides towards (x, z) for a while.
+local pull: any = nil
+function on.pull(d: any)
+	pull = { x = d.x, z = d.z, power = d.power, till = Clock.now() + d.time }
+	Sfx.play("charge")
+	Fx.run(d.time, function(l, t)
+		local x, y = View.screen(d.x, d.z)
+		for i = 0, 5 do
+			local k = 1 - (t * d.time * 0.7 + i / 6) % 1
+			l:sprite("ring", x, y, 7, { scale = k * 4, tint = hex("#ffe0a0"), alpha = 0.5 * math.min(1, (1 - k) * 3) * math.min(1, (1 - t) * 5) })
 		end
 	end)
 end
@@ -556,6 +586,28 @@ function on.clear(d: any)
 	Bullets.clear(true)
 	Hud.say(if d.boss then "BOSS DOWN!" else "CLEAR", if d.boss then 2 else 0.9, hex("#4fd06b"))
 	Sfx.play("clear")
+end
+
+function on.leaving(d: any)
+	Game.leaving = if d.wait then { name = d.name, at = Clock.now() + d.wait, warp = d.warp } else nil
+end
+
+function on.teleport()
+	View.slideX, View.slideY = 0, 0
+	fadeAt = Clock.now()
+	Sfx.play("start")
+	for i = 1, 3 do
+		Fx.ring({ x = Game.pos.X, z = Game.pos.Z, r = 3 + i * 3, style = "Frost" })
+	end
+end
+
+function on.bounty(d: any)
+	Fx.float(`+{d.amount} SCRAP`, Game.pos.X, Game.pos.Z, hex("#ffc93c"))
+	Sfx.play("buy")
+end
+
+function on.wave()
+	Sfx.play("spawn")
 end
 
 function on.exit(d: any)
@@ -646,8 +698,20 @@ function on.part(d: any)
 			caught = true
 			Sfx.play(if d.on and not d.old then "snap" else "item")
 			showOff(sprite, color, part.name, if d.on and not d.old then "SNAPPED ONTO YOUR GUN" elseif d.old then `NOW {rarity.name}` else `NEW {rarity.name} PART`, HOLD)
+			local card = Tip.part(d.id, d.rarity)
+			if not d.on then
+				card.note = if d.old then "UPGRADED. SLOT IT BETWEEN RUNS" else "SLOT IT BETWEEN RUNS"
+			end
+			Hud.card(card)
 		end
 	end)
+end
+
+-- The server would not let us join right now.
+function on.refused(d: any)
+	Menu.resetArcade()
+	Menu.notice(d.text)
+	Sfx.play("deny")
 end
 
 function on.say(d: any)
@@ -670,6 +734,38 @@ end
 
 function on.pickup(pk: any)
 	Game.pickups[pk.id] = pk
+end
+
+-- You just got a secondary, from the shop or the floor.
+function on.weapon(d: any)
+	local w = Game.Secondaries[d.id]
+	Sfx.play("item")
+	showOff("icon_" .. d.id, hex("#ffc93c"), w.name, if d.old then `DROPPED {Game.Secondaries[d.old].name}` else nil, 1.6)
+	local card = Tip.secondary(d.id)
+	card.note = if Input.mode == "touch" then "USE IT WITH THE E BUTTON" else `USE IT WITH [{Input.label("secondary")}]`
+	Hud.card(card)
+end
+
+function on.barrel(d: any)
+	local b = Game.barrels[d.id]
+	if b then
+		b.litAt = b.litAt or Clock.now()
+		Fx.run(0.18, function(_, t)
+			if t > 0.8 then
+				Game.barrels[d.id] = nil
+			end
+		end)
+	end
+end
+
+function on.vent(d: any)
+	Fx.vent(d, hex(Game.zone().color))
+	for _, v in Game.phase.vents or {} do
+		if v.x == d.x and v.z == d.z then
+			v.at = Clock.now()
+		end
+	end
+	Sfx.play("burn")
 end
 
 function on.unpickup(d: any)
@@ -781,12 +877,19 @@ RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, 
 	Draw.resize(camera.ViewportSize)
 
 	if root then
+		if pull and Clock.now() < pull.till and Game.canAct() then
+			local to = Vector3.new(pull.x - root.Position.X, 0, pull.z - root.Position.Z)
+			if to.Magnitude > 3 then
+				root.CFrame += to.Unit * pull.power * dt
+			end
+		end
 		Game.pos = root.Position
 	end
 	View.step(dt, Game.pos.X, Game.pos.Z)
 	stepMusic(realDt)
 	Input.step()
 	World.stepEnemies()
+	World.stepScrap(dt)
 	if root and Game.canAct() then
 		if not Game.menuOpen then
 			updateAim()

@@ -12,5 +12,6 @@ return {
 	sewer = 130800947669510, -- audio/sewer.ogg
 	casino = 123299658587820, -- audio/casino.ogg
 	greenhouse = 76868070977865, -- audio/greenhouse.ogg
+	desert = 0, -- audio/desert.ogg (until then the foundry song plays there)
 	station = 90131595779725, -- audio/station.ogg
 } :: { [string]: number }

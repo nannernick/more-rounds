@@ -23,6 +23,8 @@ SONGS = dict(
                 lead=[(0, 9, 2), (3, 10, 1), (4, 11, 3), (8, 9, 2), (11, 7, 4), (18, 8, 2), (21, 9, 1), (22, 7, 6), (32, 11, 2), (35, 12, 1), (36, 13, 3), (40, 11, 2), (43, 9, 4), (50, 10, 2), (53, 8, 1), (54, 7, 8)], flavor="swing"),
     greenhouse=dict(bpm=170, key=50, scale=[0, 2, 3, 5, 7, 9, 10], chords=[(0, 3, 7, 10, 14), (3, 7, 10, 14, 17), (5, 9, 12, 15, 19), (10, 14, 17, 19, 22)], arp=[0, 4, 7, 9, 11, 9, 7, 4],
                     lead=[(0, 7, 4), (6, 9, 2), (8, 10, 6), (16, 11, 4), (22, 9, 2), (24, 8, 6), (32, 7, 4), (38, 11, 2), (40, 13, 6), (48, 12, 4), (54, 9, 8)], flavor="bloom"),
+    desert=dict(bpm=168, key=50, scale=[0, 1, 4, 5, 7, 8, 10], chords=[(0, 4, 7, 10), (0, 4, 7, 10), (1, 5, 8, 12), (-2, 1, 5, 8)], arp=[0, 4, 7, 5, 4, 1, 2, 4],
+                lead=[(0, 7, 3), (3, 8, 1), (4, 9, 2), (6, 8, 1), (7, 7, 5), (14, 6, 2), (16, 7, 4), (22, 5, 2), (24, 4, 6), (32, 9, 3), (35, 10, 1), (36, 11, 4), (42, 10, 1), (43, 9, 1), (44, 8, 4), (48, 9, 2), (50, 8, 2), (52, 7, 3), (56, 4, 8)], flavor="dune"),
     station=dict(bpm=174, key=49, scale=MIN, chords=[(0, 7, 10, 14, 19), (0, 7, 10, 15, 19), (8, 12, 15, 19, 22), (5, 8, 12, 15, 19)], arp=[0, 7, 11, 14, 11, 7, 9, 4],
                  lead=[(0, 11, 10), (12, 12, 4), (16, 9, 12), (32, 11, 6), (38, 13, 4), (42, 14, 6), (48, 16, 8), (58, 14, 6)], flavor="space"),
     shop=dict(bpm=122, key=51, scale=MIN, house=True, chords=[(0, 3, 7, 10, 14), (5, 8, 12, 15, 19), (10, 14, 17, 20, 24), (3, 7, 10, 14, 17)], arp=[0, 4, 2, 7, 4, 9, 7, 4],
@@ -73,6 +75,10 @@ def build(name, combat):
             if bar % 4 == 2: s.add("drums", clang(50 + bar % 5), at + 6, .2, -.5)
         if flavor == "swing" and bar % 4 == 3:  # a payout
             for i, d in enumerate((7, 9, 11, 14, 11, 14, 16, 18)): m = s.dur(1.5); s.add("fx", fm(hz(key + 24 + deg(c["scale"], d - 7)), m, 3.5, 1.2, 14) * decay(m, 10), at + 8 + i, .3, .5 * (-1) ** i)
+        if flavor == "dune":  # hand drum and finger cymbals
+            for k, deep in (((0, 1), (3, 0), (6, 0), (8, 1), (11, 0), (14, 0)), ((0, 1), (2, 0), (3, 0), (7, 1), (10, 0), (12, 0), (13, 0)))[bar % 2]:
+                m = s.dur(2 if deep else .9); f0 = 88 if deep else 240; s.add("drums", (sine(f0 * (1 + .5 * np.exp(-np.arange(m) / SR * 60)), m) * decay(m, 14 if deep else 34) + filt(rng.standard_normal(m), 900, 4000) * decay(m, 70) * .25), at + k, .42 if full else .5, .25 if deep else -.3)
+            for k in (4, 12): m = s.dur(2); s.add("fx", fm(3100, m, 1.41, 1.2, 9) * decay(m, 16), at + k, .1, .5)
         if flavor == "space" and bar % 4 == 0:  # a ping from far away
             m = s.dur(14); s.add("fx", sine(hz(key + 48), m) * decay(m, 2.2) * (.6 + .4 * np.sin(2 * np.pi * 6 * np.arange(m) / SR)), at + 6, .2, .6 if bar % 8 else -.6)
         # ---- bass
@@ -100,6 +106,7 @@ def build(name, combat):
                 while v > key + 43: v -= 12
                 if flavor == "glass": x = fm(hz(v + 12), s.dur(3), 3.01, 1.6, 10) * decay(s.dur(3), 7) * .9
                 elif flavor == "bloom": m = s.dur(2.4); x = (sine(hz(v), m) * .8 + fm(hz(v), m, 5.4, .9, 30) * .4) * decay(m, 9)  # kalimba
+                elif flavor == "dune": m = s.dur(1.8); x = (saw(hz(v), m) * .35 + fm(hz(v), m, 2, 2.2, 26) * .6 + pulse(hz(v), m, .12) * .2) * decay(m, 10)  # plucked strings
                 elif flavor == "space": m = s.dur(3); x = (pulse(hz(v), m, .5) * .3 + tri(hz(v) * 1.004, m) * .7) * decay(m, 5) * .7
                 elif flavor == "acid":
                     m = s.dur(1); x = acid(saw(hz(v - 24), m) * .5, sweep(500 + 2600 * (.5 + .5 * np.sin((bar + k / 16) / 8 * 2 * np.pi)), 260, m, 16)) * adsr(m, .002, .05, .8, .01) * 1.1
