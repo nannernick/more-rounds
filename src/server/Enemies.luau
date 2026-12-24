@@ -415,7 +415,7 @@ return function(Sim: any)
 		if self.time < e.nextAttack or self.time < (self.volleyAt or 0) then
 			return false
 		end
-		self.volleyAt = self.time + 0.24 * math.min(1, 8 / math.max(1, self.enemyCount))
+		self.volleyAt = self.time + 0.2 * math.min(1, 8 / math.max(1, self.enemyCount))
 		return true
 	end
 

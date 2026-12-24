@@ -403,7 +403,7 @@ function Sim:spawnRoom()
 		end
 		mix = self:draw(self.mixBag, mixes)
 	end
-	local waves = if plan then plan.waves elseif total >= 17 then { 0.5, 0.25, 0.25 } else { run.FirstWave, 1 - run.FirstWave }
+	local waves = if plan then plan.waves elseif total >= 17 then { 0.5, 0.28, 0.22 } else { run.FirstWave, 1 - run.FirstWave }
 	local arrive = if plan then plan.arrive else { if self:rand() < 0.6 then "line" else "sides", "doors", "ring" }
 	if not plan and self:rand() < 0.5 then
 		arrive[2], arrive[3] = arrive[3], arrive[2]

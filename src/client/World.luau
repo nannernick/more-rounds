@@ -787,7 +787,7 @@ function World.drawEnemies(l: any)
 		end
 		if info.mod == "Blackout" and not frozen and (e.x - Game.pos.X) ^ 2 + (e.z - Game.pos.Z) ^ 2 > 24 ^ 2 and (now + e.seed) % 3 > 0.12 then
 			-- Eyes in the dark.
-			local ex, ey = math.floor(cx + e.facing * 2 * scale), math.floor(cy - 3 * scale)
+			local ex, ey = math.floor(cx + e.facing * 2 * scale), math.floor(cy - 6 * scale)
 			local c = hex(if wind then "#ff3d55" else e.def.color):Lerp(WHITE, 0.35)
 			l:rect(ex - 3, ey, 2, 2, c, 1573)
 			l:rect(ex + 2, ey, 2, 2, c, 1573)

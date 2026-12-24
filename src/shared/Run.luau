@@ -12,7 +12,7 @@ return {
 	SkipItemsMax = 8,
 
 	FirstWave = 0.6, -- share of a room's enemies that is there at the start
-	NextWave = 0.35, -- the next wave comes when this share of the last one is left
+	NextWave = 0.5, -- the next wave comes when this share of the last one is left
 	-- What a wave is made of. from: rooms cleared so far (counted like in Zones.luau) before it can come up. The rest is front line.
 	Mixes = {
 		{ from = 0, ranged = 0.35, trouble = 0 },
