@@ -233,13 +233,19 @@ return function(Sim: any)
 			return
 		end
 		self.ventAt = self.time + rule.every
-		local n = 0
+		local vents = {}
 		for _, v in self.room.vents do
-			n += 1
+			table.insert(vents, v)
+		end
+		if kind == "laser" and #vents > 2 then -- two rows at a time, taking turns
+			table.sort(vents, function(a, b)
+				return a.id < b.id
+			end)
+			self.ventTurn = (self.ventTurn or 0) + 2
+			vents = { vents[self.ventTurn % #vents + 1], vents[(self.ventTurn + 1) % #vents + 1] }
+		end
+		for _, v in vents do
 			if kind == "laser" then
-				if n > 2 then
-					break
-				end
 				self:laser(-self.T.Half.x, v.z, 0, self.T.Half.x * 2, 2.4, rule.delay, rule.hurt, self:zone().color)
 			else
 				self:strike(v.x, v.z, rule.radius, rule.delay, if kind == "frost" then rule.hurt * 0.5 else rule.hurt)

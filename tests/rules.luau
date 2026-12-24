@@ -28,7 +28,7 @@ local function setup(core: string, items: { [string]: number }?, unique: string?
 end
 local function dummy(sim: any, x: number, z: number): any
 	local e = sim:spawn("Charger", false, x, z)
-	e.hp, e.maxHp, e.nextAttack = 5000, 5000, math.huge
+	e.hp, e.maxHp, e.nextAttack, e.flank = 5000, 5000, math.huge, 0
 	e.def = setmetatable({ speed = 0, ai = "charge" }, { __index = e.def })
 	table.insert(e.history, { x, z })
 	return e
@@ -480,6 +480,131 @@ foe, _, ev = fight("Buzzer", 5, 30)
 check("hornets dart in", ev.line >= 2)
 foe, _, ev, strikes, bullets = fight("Drifter", 5, 30)
 check("drifters blink next to you and let go of a ring", ev.warp >= 1 and bullets >= 5)
+foe, _, ev, strikes = fight("Stinger", 5, 18)
+check("scorpions throw three in a row", strikes >= 2 and ev.goo >= 2)
+foe, _, ev, strikes = fight("Thorn", 5, 46)
+check("far away flytraps still reach you", strikes >= 3)
+foe, _, ev, strikes = fight("Icebox", 5, 12)
+check("freezers breathe a cone", strikes == 3 and ev.ring >= 1)
+do
+	local s, q = setup("Storm")
+	local cold = s:spawn("Icebox", false, 9, 0)
+	cold.nextAttack = 0
+	s:step(1 / 30)
+	check("freezers warn first", cold.state == "windup" and q.hp == q.maxHp)
+	local pace = s:walkSpeed(q)
+	wait(s, 0.8)
+	check("and slow whoever they catch", q.hp < q.maxHp and s:walkSpeed(q) < pace)
+	cold.nextAttack = 0
+	wait(s, 0.1)
+	s:chill(cold, 200, q)
+	s:step(1 / 30)
+	check("freezing one cancels the whole cone", #s.strikes == 0)
+
+	s, q = setup("Storm")
+	q.safeUntil = math.huge
+	local box, crab, far = s:spawn("Boombox", false, 26, 0), s:spawn("Chaser", false, 20, 0), s:spawn("Chaser", false, -40, 20)
+	box.nextAttack = 0
+	wait(s, 1)
+	check("a boombox speeds up those near it, not the rest", crab.hypeUntil and crab.hypeUntil > s.time and not far.hypeUntil and not box.hypeUntil)
+
+	-- A volatile hurts its friends too.
+	s, q = setup("Storm")
+	q.safeUntil = math.huge
+	local boom, tough = s:spawn("Exploder", false, 5, 0), s:spawn("Charger", false, 9, 0)
+	tough.nextAttack, boom.hp = math.huge, 9999
+	wait(s, 1.2)
+	check("a volatile hurts whoever stands next to it", boom.dead and tough.hp < tough.maxHp)
+
+	-- A rammer that hits a crate is dizzy for longer, and its line stops there.
+	local line
+	s, q = setup("Storm")
+	s.emit = function(name, data)
+		line = if name == "line" then data else line
+	end
+	q.x, q.safeUntil = 20, math.huge
+	s.boxes = { { 30, 0, 8, 8 } }
+	local ram = s:spawn("Charger", false, 5, 0)
+	ram.nextAttack = 0
+	wait(s, 1.45)
+	check("a rammer's line ends at cover", line and line.len < 25)
+	check("and hitting it leaves them dizzy", ram.state == "rest" and ram.stateEnd - s.time > defs.Enemies.Charger.rest)
+
+	-- Shooters take turns.
+	s, q = setup("Storm")
+	q.safeUntil = math.huge
+	for i = 1, 6 do
+		s:spawn("Shooter", false, 24, i * 4 - 14).nextAttack = 0
+	end
+	local before, most = 0, 0
+	for _ = 1, 60 do
+		s:step(1 / 30)
+		local winding = 0
+		for _, o in s.enemies do
+			winding += if o.state == "windup" then 1 else 0
+		end
+		most, before = math.max(most, winding - before), winding
+	end
+	check("shooters do not all fire at once", most == 1)
+
+	-- The last one comes looking for you.
+	s, q = setup("Storm")
+	s.pendingSpawns, s.reserve = 0, {}
+	q.safeUntil = math.huge
+	s:spawn("Shooter", false, 40, 20).nextAttack = math.huge
+	wait(s, 2.5)
+	check("the last one hunts you", s.hunting)
+end
+
+-- Rooms: every wave has a shape, nothing arrives on top of you, everything planned does arrive.
+for chapter = 1, 8 do
+	for seed = 1, 12 do
+		local s, q = setup("Storm")
+		s.chapter, s.floor, s.rngState = chapter, seed % 5 + 1, seed * 7919 + chapter
+		s:buildFloor()
+		for _, r in s.rooms do
+			if r.kind == "combat" and r.dist > 0 then
+				local planned, came, bounty, room = 0, 0, 0, s.room
+				s.emit = function(name, d)
+					if name == "warn" and not d.danger then
+						assert((d.x - q.x) ^ 2 + (d.z - q.z) ^ 2 > 10 ^ 2, "an enemy arrives on top of you")
+					elseif name == "spawn" then
+						came += 1
+						bounty += if d.bounty then 1 else 0
+					end
+				end
+				s:enterRoom(r, "W")
+				s:spawnRoom()
+				planned = s.pendingSpawns
+				for _, wave in s.reserve do
+					planned += #wave.squad
+					local kinds, n = {}, 0
+					for _, foe2 in wave.squad do
+						n += if kinds[foe2[1]] then 0 else 1
+						kinds[foe2[1]] = true
+					end
+					assert(n >= 1 and n <= 6, "a wave is a jumble")
+				end
+				assert(planned >= 4 and planned <= 60, `{planned} enemies in a room`)
+				for _ = 1, 30 * 40 do
+					q.hp, q.safeUntil = q.maxHp, math.huge
+					s:step(1 / 30)
+					for _, foe2 in table.clone(s.enemies) do
+						s:kill(foe2, nil)
+						foe2.def = nil
+					end
+					if s.phase == "clear" then
+						break
+					end
+				end
+				assert(s.phase == "clear", "the room never ends")
+				assert(came >= planned, `{came} of {planned} arrived`)
+				assert(bounty == (if r.mod == "Bounty" then 1 else 0), "a bounty room has one target")
+			end
+		end
+	end
+end
+check("rooms are built, arrive and end", true)
 foe, sim, ev, strikes = fight("Orbiter", 5, 25)
 check("watchers fire a beam", ev.line >= 1 and strikes == 1)
 sim.boxes = {}

@@ -25,7 +25,7 @@ function Sim.new(defs: any, seed: number, emit: (string, any, any) -> ()): any
 		 rooms = {}, room = nil, boxes = {}, cleared = 0, roomCount = 0,
 		players = {}, enemies = {}, enemyCount = 0,
 		bullets = {}, strikes = {}, pickups = {}, barrels = {}, turrets = {}, walls = {}, timers = {}, pendingSpawns = 0,
-		damageLog = {}, bulletLog = {}, layoutBag = {}, bossBag = {}, modBag = {}, reserve = {},
+		damageLog = {}, bulletLog = {}, layoutBag = {}, bossBag = {}, modBag = {}, mixBag = {}, reserve = {}, spots = {},
 		runTime = 0,
 		quitters = {}, -- who left during which room's fight
 	}, Sim) :: any
@@ -274,6 +274,7 @@ function Sim:clearRoom()
 	self.damageLog, self.bulletLog = {}, {}
 	self.pendingSpawns = 0
 	self.boss, self.spawned, self.reserve, self.leaving = nil, false, {}, nil
+	self.target, self.huntAt, self.hunting, self.volleyAt = nil, nil, false, 0
 end
 
 -- 0 for the first chapter's worth of difficulty, growing with each chapter.
@@ -289,7 +290,7 @@ end
 
 function Sim:startRun()
 	self.floor, self.runTime, self.quitters = 0, 0, {}
-	self.bossBag, self.layoutBag = {}, {}
+	self.bossBag, self.layoutBag, self.mixBag = {}, {}, {}
 	for _, p in self.players do
 		self:resetPlayer(p)
 		if p.core then
@@ -388,46 +389,143 @@ function Sim:spawnRoom()
 	local dark = if self.nightmare then run.Nightmare else nil
 	local base = (run.CountBase + run.CountPerFloor * (self.floor - 1) + run.CountPerRoom * self.cleared + math.min(6, run.CountPerChapter * (self.chapter - 1))) * (dark and dark.count or 1)
 	local mod = self.room.mod and self.defs.Rooms.Mods[self.room.mod]
-	local total = math.floor(math.min(run.CountMax * (dark and dark.count or 1), base) * (1 + run.CountPerPlayer * (players - 1)) * (mod and mod.count or 1))
-	local first = math.ceil(total * run.FirstWave)
-	self.wave = first
+	local total = math.min(run.CountMax * (dark and dark.count or 1), base) * (1 + run.CountPerPlayer * (players - 1)) * (mod and mod.count or 1)
 	-- Difficulty counts every room so far, so new enemies keep appearing.
 	local progress = (self.chapter - 1) * 3 + (self.floor - 1) * 5 + self.cleared
-	local pool, sum = {}, 0
-	for _, s in self:zone().spawns do
-		if progress >= s[2] then
-			table.insert(pool, s)
-			sum += s[3]
-		end
-	end
-	for i = 1, total do
-		local roll = self:rand() * sum
-		for _, s in pool do
-			roll -= s[3]
-			if roll <= 0 then
-				local elite = (i == 1 and self.room.mod == "Bounty") or progress >= 3 and self:rand() < run.EliteChance + run.EliteChancePerFloor * (self.floor - 1) + (dark and dark.elite or 0)
-				if i <= first then
-					local x, z = self:spawnPoint()
-					self:queueSpawn(s[1], elite, x, z, 0.7 + (i % 6) * 0.1)
-				else
-					table.insert(self.reserve, { s[1], elite })
-				end
-				break
+	local plan = run.ModMixes[self.room.mod]
+	local mix = plan
+	if not mix then
+		local mixes = {}
+		for _, m in run.Mixes do
+			if progress >= m.from then
+				table.insert(mixes, m)
 			end
 		end
+		mix = self:draw(self.mixBag, mixes)
 	end
+	local waves = if plan then plan.waves elseif total >= 17 then { 0.5, 0.25, 0.25 } else { run.FirstWave, 1 - run.FirstWave }
+	local arrive = if plan then plan.arrive else { if self:rand() < 0.6 then "line" else "sides", "doors", "ring" }
+	if not plan and self:rand() < 0.5 then
+		arrive[2], arrive[3] = arrive[3], arrive[2]
+	end
+	self.waveAt = if plan and plan.next then plan.next else run.NextWave
+	local eliteChance = if progress >= 3 then run.EliteChance + run.EliteChancePerFloor * (self.floor - 1) + (dark and dark.elite or 0) else 0
+	local owed, last = self:rand(), {} -- elites are spread over the waves instead of rolled one by one
+	for i, share in waves do
+		local squad = self:compose(total * share, mix, progress, last)
+		owed += #squad * eliteChance
+		while owed >= 1 do
+			owed -= 1
+			squad[self:randInt(1, #squad)][2] = true
+		end
+		if i == 1 and self.room.mod == "Bounty" then
+			table.insert(squad, 1, { self:bountyKind(progress), true, "front", true })
+		end
+		table.insert(self.reserve, { squad = squad, style = arrive[i] })
+	end
+	self:sendWave()
 end
 
--- The rest of the room arrives once you have thinned out the start.
+-- Enemies this zone has for a role by now. Zones without one get any.
+function Sim:pickKind(role: string, progress: number, last: any): string
+	local pool, sum = {}, 0
+	for _, strict in { true, false } do
+		for _, s in self:zone().spawns do
+			if progress >= s[2] and (not strict or s[4] == role) then
+				local weight = s[3] * (if last[s[1]] then 0.3 else 1)
+				table.insert(pool, { s[1], weight })
+				sum += weight
+			end
+		end
+		if #pool > 0 then
+			break
+		end
+	end
+	local roll = self:rand() * sum
+	for _, s in pool do
+		roll -= s[2]
+		if roll <= 0 then
+			return s[1]
+		end
+	end
+	return pool[#pool][1]
+end
+
+-- Spends a budget on one kind per role (two once there are many), so a wave has a shape you can read.
+function Sim:compose(budget: number, mix: any, progress: number, last: any): { any }
+	local squad, count = {}, {}
+	local team = 1 + 0.5 * (math.max(1, self:playerCount()) - 1)
+	local left = 0
+	local before = table.clone(last)
+	table.clear(last)
+	for _, part in { { "trouble", mix.trouble }, { "ranged", mix.ranged }, { "front", 1 - mix.trouble - mix.ranged } } do
+		local role = part[1]
+		local money = left + budget * part[2]
+		if part[2] <= 0 then
+			continue
+		end
+		local kinds = { if role == "trouble" and mix.kind then mix.kind else self:pickKind(role, progress, before) }
+		last[kinds[1]] = true
+		if money > 6 or role == "trouble" and money > 3 then
+			kinds[2] = self:pickKind(role, progress, last)
+		end
+		local i = 0
+		while money > 0 do
+			i += 1
+			local kind = kinds[i % #kinds + 1]
+			local d = self.defs.Enemies[kind]
+			local full = d.most ~= nil and not mix.kind and role ~= "front" and (count[kind] or 0) >= math.ceil(d.most * team)
+			if full then
+				kind = kinds[(i + 1) % #kinds + 1]
+				d = self.defs.Enemies[kind]
+				if d.most and (count[kind] or 0) >= math.ceil(d.most * team) then
+					break -- the rest goes to the next role
+				end
+			end
+			if money < d.cost * 0.5 then
+				break
+			end
+			money -= d.cost
+			count[kind] = (count[kind] or 0) + 1
+			table.insert(squad, { kind, false, role })
+		end
+		left = money
+	end
+	if #squad == 0 then
+		table.insert(squad, { self:pickKind("front", progress, last), false, "front" })
+	end
+	return squad
+end
+
+-- The target of a bounty room is something that can take a beating.
+function Sim:bountyKind(progress: number): string
+	local best, most = "Chaser", 0
+	for _, s in self:zone().spawns do
+		local d = self.defs.Enemies[s[1]]
+		local score = d.hp * (0.6 + self:rand() * 0.8)
+		if progress >= s[2] and d.speed > 0 and d.ai ~= "bomb" and d.ai ~= "hype" and score > most then
+			best, most = s[1], score
+		end
+	end
+	return best
+end
+
+function Sim:sendWave()
+	local wave = table.remove(self.reserve, 1)
+	self.wave = #wave.squad
+	self:sendSquad(wave.squad, wave.style)
+end
+
+-- The next wave arrives once you have thinned out the last one, or when a bounty target is half dead.
 function Sim:nextWave()
-	if #self.reserve == 0 or self.enemyCount + self.pendingSpawns > self.wave * self.defs.Run.NextWave then
+	if #self.reserve == 0 then
 		return
 	end
-	for i, s in self.reserve do
-		local x, z = self:spawnPoint()
-		self:queueSpawn(s[1], s[2], x, z, 0.8 + (i % 5) * 0.12)
+	local call = self.target and self.target.hp < self.target.maxHp / 2
+	if self.enemyCount + self.pendingSpawns > self.wave * self.waveAt and not call then
+		return
 	end
-	self.reserve = {}
+	self:sendWave()
 	self.emit("wave", {})
 end
 

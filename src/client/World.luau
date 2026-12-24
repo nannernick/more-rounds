@@ -615,7 +615,7 @@ function World.drawReels(l: any, e: any, cx: number, cy: number, z: number, sx: 
 end
 
 function World.drawEnemies(l: any)
-	local now = Clock.now()
+	local now, info = Clock.now(), Game.phase
 	for _, e in World.enemies do
 		local x, y = View.screen(e.x, e.z)
 		local flags = e.flags
@@ -774,6 +774,23 @@ function World.drawEnemies(l: any)
 		end
 		if wind and not boss and not frozen then
 			Fx.glow(l, cx, cy, e.radius * 9, hex("#ff5a4a"), 0.4 + 0.2 * math.sin(now * 40), 1574)
+		end
+		if now < (e.hypeUntil or 0) then -- a boombox is playing for them
+			Fx.glow(l, x, y + feet * scale - 4, e.radius * 9, hex("#ff5ab0"), 0.45 + 0.25 * math.sin(now * 16), 9)
+			for i = 0, 1 do
+				local k = (now * 1.6 + i * 0.5 + e.seed) % 1
+				local nx, ny = math.floor(cx + (i * 2 - 1) * e.radius * 4 + math.sin(k * 6) * 2), math.floor(cy - art * scale * 0.3 - k * 12)
+				local pink = hex(if i == 0 then "#ff5ab0" else "#4fe0ff")
+				l:rect(nx, ny, 3, 2, pink, 1561, 1 - k)
+				l:rect(nx + 2, ny - 5, 1, 5, pink, 1561, 1 - k)
+			end
+		end
+		if info.mod == "Blackout" and not frozen and (e.x - Game.pos.X) ^ 2 + (e.z - Game.pos.Z) ^ 2 > 24 ^ 2 and (now + e.seed) % 3 > 0.12 then
+			-- Eyes in the dark.
+			local ex, ey = math.floor(cx + e.facing * 2 * scale), math.floor(cy - 3 * scale)
+			local c = hex(if wind then "#ff3d55" else e.def.color):Lerp(WHITE, 0.35)
+			l:rect(ex - 3, ey, 2, 2, c, 1573)
+			l:rect(ex + 2, ey, 2, 2, c, 1573)
 		end
 		if burning then
 			local n = if boss then 3 else 1
