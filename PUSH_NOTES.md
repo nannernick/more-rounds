@@ -1,6 +1,9 @@
 # Push notes
 
-**Latest: Nocturne and four new zones (update 3 of 3)**
+**Latest: audio connected**
+- All 11 uploaded sound files are linked, so effects and music now play
+
+**Nocturne and four new zones (update 3 of 3)**
 - New character: Nocturne, a vampire gunslinger whose shots cost health and hit harder for it. Own run, winged dash, fidget, taunt, 3 core parts and 4 skins
 - New zones: Toxic Sewer, Haunted Casino, Overgrown Greenhouse, Space Station. The game now has 7 chapters before they repeat
 - 4 new bosses: The Rat King, Lady Luck, Mother Thorn, The Stowaway. All 7 bosses can also show up as the smaller bosses on floors 1-4
