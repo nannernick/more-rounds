@@ -104,6 +104,8 @@ for x, y, c in ((4, 5, "#ff4d5e"), (20, 3, "#4a9bff"), (12, 16, "#ffc93c"), (26,
 s.line(16, 26, 21, 30, "#ff7a2b"); s.line(8, 10, 12, 8, "#67d8ff"); add("carpet", s)
 s = Spr(32, 48); s.rect(0, 0, 32, 48, "#120d20"); s.rect(0, 47, 32, 1, "#ff4d8a"); s.rect(0, 45, 32, 1, "#4a1a3a"); [s.rect(x, 0, 1, 45, "#181229") for x in (0, 16)]; add("arcwall", s)
 
+s = Spr(11, 12); s.rect(3, 1, 5, 1, "#c8cfdd"); s.rect(2, 2, 2, 4, "#c8cfdd"); s.rect(7, 2, 2, 4, "#8a92a5"); s.box(1, 5, 9, 6, "#ffc93c", "#fff0b0", "#a8700f"); s.rect(5, 7, 1, 3, INK); add("lock", s.outline())
+
 if __name__ == "__main__":
     im = Image.new("RGBA", (230, 380), rgb("#3a3f55")); im.alpha_composite(SHEET["cabinet"][0], (9, 0)); im.alpha_composite(SHEET["logo"][0], (8, 280)); im.resize((690, 1140), 0).convert("RGB").save("/tmp/cab.png")
     preview(["font"], "/tmp/font.png", 5, 20)

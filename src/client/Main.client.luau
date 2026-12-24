@@ -102,6 +102,9 @@ Input.action = function(name: string)
 		Menu.toggleBuild()
 		return
 	end
+	if Game.menuOpen and Input.mode == "gamepad" and Menu.pad(name) then
+		return
+	end
 	if not Game.canAct() or Game.menuOpen or not root or not humanoid then
 		return
 	end

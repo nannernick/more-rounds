@@ -732,7 +732,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			if screen == "results" then
 				once("results_" .. runs, true)
 				runs = sent.results
-				point(Draw.width / 2, 238)
+				point(Draw.width / 2 - 170, 244) -- main menu
 				if runs < RUNS then
 					clickMouse(true)
 				end
