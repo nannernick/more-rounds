@@ -788,6 +788,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			for _ in World.enemies do
 				count += 1
 			end
+			once("wave_two", sent.wave ~= nil and count >= 5)
 			once(`fight_{core}`, count >= 7 and clock - Game.phaseAt > 2.4 and s.core == core)
 			once("turret", core == "Steel" and Game.left(s.lock) > 2 and Game.left(s.lock) < 3.4)
 			once(`mod_{info.mod}`, info.mod ~= nil and count >= 5 and clock - Game.phaseAt > 2.8)
@@ -808,6 +809,9 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			end
 			local mine = World.actor(me)
 			for _, foe in World.enemies do
+				once("wind_" .. foe.kind, not foe.def.boss and foe.wasWind and foe.windAt ~= nil and load("src/client/Clock").now() - foe.windAt > 0.35)
+				once("strike_" .. foe.kind, (foe.kind == "Icebox" or foe.kind == "Boombox") and foe.lungeAt ~= nil and load("src/client/Clock").now() - foe.lungeAt < 0.12)
+				once("hyped", foe.hypeUntil ~= nil and foe.hypeUntil > load("src/client/Clock").now() + 2.9)
 				once("lunge", foe.lungeAt ~= nil and load("src/client/Clock").now() - foe.lungeAt < 0.1)
 			end
 			local b = World.boss

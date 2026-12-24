@@ -517,6 +517,24 @@ function on.goo(d: any)
 	Sfx.play("enemy_shot")
 end
 
+-- A boombox dropped the bass: a wave rolls out and everyone it reached dances faster.
+function on.hype(d: any)
+	for _, id in d.ids do
+		local e = World.enemies[id]
+		if e then
+			e.hypeUntil = Clock.now() + d.time
+		end
+	end
+	for i = 0, 1 do
+		Fx.run(0.45 + i * 0.12, function(l, t)
+			local x, y = View.screen(d.x, d.z)
+			l:sprite("ring", x, y, 9, { scale = d.r * 8 / 64 * (1 - (1 - t) ^ 2), tint = hex(if i == 0 then "#ff5ab0" else "#4fe0ff"), alpha = 0.9 * (1 - t) })
+		end)
+	end
+	View.addShake(0.3)
+	Sfx.play("overcharge", 0.7)
+end
+
 -- Lady Luck's reels stop: the number of rings that are coming.
 function on.jackpot(d: any)
 	local e = World.enemies[d.id]

@@ -12,7 +12,22 @@ return {
 	SkipItemsMax = 8,
 
 	FirstWave = 0.6, -- share of a room's enemies that is there at the start
-	NextWave = 0.3, -- the rest comes when this share of the first wave is left
+	NextWave = 0.5, -- the next wave comes when this share of the last one is left
+	-- What a wave is made of. from: rooms cleared so far (counted like in Zones.luau) before it can come up. The rest is front line.
+	Mixes = {
+		{ from = 0, ranged = 0.35, trouble = 0 },
+		{ from = 2, ranged = 0.1, trouble = 0.4 },
+		{ from = 4, ranged = 0.55, trouble = 0.15 },
+		{ from = 5, ranged = 0.3, trouble = 0.3 },
+		{ from = 8, ranged = 0.25, trouble = 0.55 },
+	},
+	-- The rooms with a twist. waves: how the budget is split, arrive: how each of them comes (see sendSquad).
+	ModMixes = {
+		Swarm = { ranged = 0.1, trouble = 0.15, waves = { 0.4, 0.2, 0.2, 0.2 }, arrive = { "sides", "doors", "doors", "ring" }, next = 0.6 },
+		Bounty = { ranged = 0.35, trouble = 0.15, waves = { 0.5, 0.5 }, arrive = { "line", "doors" } },
+		Volatile = { ranged = 0.2, trouble = 0.4, kind = "Exploder", waves = { 0.6, 0.4 }, arrive = { "line", "sides" } },
+		Blackout = { ranged = 0.15, trouble = 0.25, waves = { 0.55, 0.45 }, arrive = { "sides", "ring" } },
+	},
 	FlatPerFloor = 0.15, -- abilities, secondaries and other fixed damage grow this much, so they keep up with enemy health
 	FlatPerChapter = 0.08,
 
@@ -20,7 +35,7 @@ return {
 	FloorHeal = 0.35,
 
 	CountBase = 9,
-	CountPerFloor = 2,
+	CountPerFloor = 2.2,
 	CountPerRoom = 0.6,
 	CountPerPlayer = 0.6,
 	CountMax = 28,

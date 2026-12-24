@@ -62,10 +62,10 @@ Playing alone, pausing freezes the game. In co-op the menu opens but the fight g
 |---|---|---|---|
 | 1 | The Foundry | The Grinder | Scuttler, Gunner, Volatile, Rammer |
 | 2 | Toxic Sewer | The Rat King | Sludge (splits in two), Sewer Rat (lobs over cover) |
-| 3 | Buried Temple (desert) | Old Swallower, a sand worm | Scarab (rushes), Prickler (five needles), Stinger (lobs venom) |
-| 4 | Cold Storage | Motherboard | |
-| 5 | Haunted Casino | Lady Luck | Dealer (three cards), Bad Roll (charges three times) |
-| 6 | The Strip | The Warden | |
+| 3 | Buried Temple (desert) | Old Swallower, a sand worm | Scarab (rushes), Prickler (five needles), Stinger (three globs in a row) |
+| 4 | Cold Storage | Motherboard | Freezer (breathes a cone that slows you) |
+| 5 | Haunted Casino | Lady Luck | Dealer (deals three cards), Bad Roll (charges three times) |
+| 6 | The Strip | The Warden | Boombox (speeds up everyone near it) |
 | 7 | Overgrown Greenhouse | Mother Thorn | Flytrap (rooted, thorns through the floor), Hornet |
 | 8 | Space Station | The Stowaway | Drifter (blinks next to you), Watcher (beam) |
 
@@ -77,7 +77,7 @@ Each zone has its own floor hazard: steam vents, slime or quicksand that slows, 
 - A run is one chapter: 5 floors in one zone. Floors 1-4 end with a random smaller boss, floor 5 with the zone's own.
 - Beating a chapter ends the run and unlocks starting from the next one. Past the last zone they repeat, harder.
 - Starting later gives an item choice for every floor you skipped, up to 8.
-- Each floor is a random map with combat rooms (two waves each), one item room, one shop and one boss.
+- Each floor is a random map with combat rooms (two or three waves each, up to four in a Swarm), one item room, one shop and one boss.
 - One room per floor has a twist, marked on its door and the map: Swarm, Bounty, Volatile or Blackout. Clearing it pays 6 extra scrap.
 - Red barrels blow up when shot. Pits stop feet, not bullets.
 - Pause and click a cleared room on the map to teleport there. In co-op the team gets 4 seconds first, same as at a door.
@@ -143,7 +143,8 @@ The client shows shots instantly and reports hits. The server checks ammo, heat,
 - **New chapter:** add a zone to `Zones.luau`, its look to `THEMES` in `art/world.py`, its song to `audio/music.py` and its boss to `Bosses` in `Run.luau`
 - **Gun feel:** `Cores.luau`. Reload window: `PerfectFrom` and `PerfectTo` in `Tuning.luau`
 - **Part strength and drop odds:** `Parts.luau`
-- **New enemy:** a function in `art/creatures.py` and a line in `Enemies.luau`. `python3 art/creatures.py 3 Name` previews every pose
+- **New enemy:** a function in `art/creatures.py` and a line in `Enemies.luau`. `python3 art/creatures.py 3 Name` previews every pose. Add it to a zone in `Zones.luau` with a role
+- **What rooms are made of:** `Mixes` and `ModMixes` in `Run.luau`; `cost` and `most` of each enemy in `Enemies.luau`
 - **New room:** add boxes to `Rooms.luau` (edges on multiples of 4). Add "wall" for part of the building or "pit" for a hole
 
 ## Tests

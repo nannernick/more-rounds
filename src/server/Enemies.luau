@@ -4,34 +4,103 @@
 return function(Sim: any)
 	------------------------------------------------------------ spawning
 
-	function Sim:spawnPoint(): (number, number)
-		local half = self.T.Half
-		local x, z = 0, 0
+	-- A free spot, at least `near` studs from every player. Give x, z and spread to look around one place only.
+	function Sim:spawnPoint(near: number?, ax: number?, az: number?, spread: number?): (number, number)
+		local half, least = self.T.Half, near or 22
+		local bestX, bestZ, bestScore = 0, 0, -math.huge
 		for _ = 1, 24 do
-			x, z = (self:rand() * 2 - 1) * (half.x - 4), (self:rand() * 2 - 1) * (half.z - 4)
+			local x, z = (self:rand() * 2 - 1), (self:rand() * 2 - 1)
+			if ax and az and spread then
+				x, z = ax + x * spread, az + z * spread
+			else
+				x, z = x * (half.x - 4), z * (half.z - 4)
+			end
 			x, z = self.Geo.resolve(x, z, 3, self.boxes, half)
 			local _, d = self:nearestPlayer(x, z)
-			if d > 22 then
+			local score = math.min(0, d - least)
+			for _, o in self.spots do -- not on top of others from the same group
+				score = math.min(score, math.sqrt((o[1] - x) ^ 2 + (o[2] - z) ^ 2) - 5)
+			end
+			if score > bestScore then
+				bestX, bestZ, bestScore = x, z, score
+			end
+			if score == 0 then
 				break
 			end
 		end
-		return x, z
+		if ax and bestScore < -2 then -- no room over there
+			return self:spawnPoint(near)
+		end
+		return bestX, bestZ
 	end
 
-	function Sim:queueSpawn(kind: string, elite: boolean?, x: number, z: number, delay: number)
+	function Sim:queueSpawn(kind: string, elite: boolean?, x: number, z: number, delay: number, bounty: boolean?)
 		if self.enemyCount + self.pendingSpawns >= self.T.MaxEnemies then
 			return
 		end
 		self.pendingSpawns += 1
-		self.emit("warn", { x = x, z = z, time = delay, r = self.defs.Enemies[kind].radius + 1.5 })
+		self.emit("warn", { x = x, z = z, time = delay, r = (self.defs.Enemies[kind].radius + 1.5) * (if bounty then 2 elseif elite then 1.5 else 1) })
 		self:after(delay, function()
 			self.pendingSpawns -= 1
-			self:spawn(kind, elite, x, z)
+			self:spawn(kind, elite, x, z, nil, bounty)
 		end)
 	end
 
+	-- A group arrives together. squad: { { kind, elite, role, bounty? } }
+	-- line: from one side, shooters behind. sides: from both. doors: one after another. ring: all around you, with more time to see it.
+	function Sim:sendSquad(squad: { any }, style: string)
+		local half = self.T.Half
+		self.spots = {}
+		local alive = {}
+		for _, p in self.players do
+			if p.core and not p.down then
+				table.insert(alive, p)
+			end
+		end
+		local target = alive[self:randInt(1, math.max(1, #alive))] or { x = 0, z = 0 }
+		local doors = {}
+		for dir, at in { N = { 0, -half.z + 5 }, S = { 0, half.z - 5 }, E = { half.x - 5, 0 }, W = { -half.x + 5, 0 } } do
+			local _, d = self:nearestPlayer(at[1], at[2])
+			if self:neighbor(self.room, dir) and d > 20 then
+				table.insert(doors, at)
+			end
+		end
+		if style == "doors" and #doors == 0 then
+			style = "sides"
+		end
+		-- The way they come from, as seen by the player: across the room, or from left and right of that.
+		local fx, fz = self:spawnPoint(34)
+		local d = math.max(1, math.sqrt((fx - target.x) ^ 2 + (fz - target.z) ^ 2))
+		local ux, uz = (fx - target.x) / d, (fz - target.z) / d
+		for i, s in squad do
+			local x, z
+			local delay = 0.8 + (i % 5) * 0.12 + (if s[2] then 0.3 else 0)
+			local shy = s[3] == "ranged"
+			if s[4] then
+				x, z = fx, fz
+			elseif style == "doors" then
+				local at = doors[i % #doors + 1]
+				delay = 0.8 + (i - 1) // #doors * 0.4
+				x, z = self:spawnPoint(16, at[1], at[2], 4)
+			elseif style == "ring" and not shy then
+				local a = i / #squad * math.pi * 2
+				delay = 1.3
+				x, z = self:spawnPoint(16, target.x + math.cos(a) * 21, target.z + math.sin(a) * 21, 3)
+			elseif style == "sides" or style == "ring" then
+				local side = if i % 2 == 0 then 1 else -1
+				x, z = self:spawnPoint(22, target.x - uz * side * 32, target.z + ux * side * 32, if shy then 14 else 9)
+			else
+				local back = if shy then 9 elseif s[3] == "front" then -5 else 0
+				x, z = self:spawnPoint(22, fx + ux * back, fz + uz * back, if s[3] == "trouble" then 15 else 9)
+			end
+			table.insert(self.spots, { x, z })
+			self:queueSpawn(s[1], s[2], x, z, delay, s[4])
+		end
+		self.spots = {}
+	end
+
 	-- mini: the smaller half of something that split
-	function Sim:spawn(kind: string, elite: boolean?, x: number, z: number, mini: boolean?): any
+	function Sim:spawn(kind: string, elite: boolean?, x: number, z: number, mini: boolean?, bounty: boolean?): any
 		local d, run = self.defs.Enemies[kind], self.defs.Run
 		local el = if elite then self.defs.Enemies.Elite else nil
 		local coop = 1 + run.HpPerPlayer * (math.max(1, self:playerCount()) - 1)
@@ -49,20 +118,25 @@ return function(Sim: any)
 			drop = if d.boss then 1 elseif self.room.kind == "boss" or mini then 0 elseif elite then 1 else d.drop,
 			burn = 0, burnUntil = 0, burnTick = 0, chill = 0, frozenUntil = 0, shieldUntil = 0,
 			state = "move", stateEnd = 0, nextAttack = self.time + 0.6 + self:rand() * 1.2,
-			history = {}, side = self:rand() < 0.5 and 1 or -1,
+			history = {}, side = self:rand() < 0.5 and 1 or -1, flank = self:rand(), hx = 0, hz = 0,
 		}
 		local mod = self.room.mod and not d.boss and self.defs.Rooms.Mods[self.room.mod]
 		if mod then
 			e.hp *= mod.hp
-			if self.room.mod == "Bounty" and elite and not self.room.target then
-				self.room.target = true
+			if bounty then
 				e.hp *= mod.bossHp
 				e.scrap, e.bounty = mod.scrap, true
+				self.target = e
 			end
 			e.maxHp = e.hp
 		end
 		if elite and self.floor > 1 then
-			e.trait = self.defs.Enemies.Traits[self:randInt(1, #self.defs.Enemies.Traits)].id
+			-- Not one that does what they do anyway.
+			local trait
+			repeat
+				trait = self.defs.Enemies.Traits[self:randInt(1, #self.defs.Enemies.Traits)].id
+			until not (trait == "split" and d.split or trait == "bomb" and d.ai == "bomb")
+			e.trait = trait
 			e.shieldNext = self.time + 3
 		end
 		self.enemies[e.id] = e
@@ -103,14 +177,14 @@ return function(Sim: any)
 		if e.state ~= "windup" or e.pending then -- a frozen boss finishes its attack afterwards
 			return
 		end
-		if e.strike then
-			local i = table.find(self.strikes, e.strike)
+		for _, s in e.strikes or { e.strike } do
+			local i = table.find(self.strikes, s)
 			if i then
 				table.remove(self.strikes, i)
 			end
-			self.emit("unwarn", { id = e.strike.id })
-			e.strike = nil
+			self.emit("unwarn", { id = s.id })
 		end
+		e.strike, e.strikes = nil, nil
 		if e.lineId then
 			self.emit("unwarn", { id = e.lineId })
 			e.lineId = nil
@@ -138,6 +212,9 @@ return function(Sim: any)
 						s.done[key] = true
 						local d = if s.x2 then self.Geo.distToSeg(p.x, p.z, s.x, s.z, s.x2, s.z2) else math.sqrt((p.x - s.x) ^ 2 + (p.z - s.z) ^ 2)
 						if d < s.r + 0.5 then
+							if s.slow and self:canHit(p) then
+								p.slowUntil = self.time + s.slow
+							end
 							self:hurt(p, s.dmg, s.x, s.z)
 						end
 					else
@@ -268,6 +345,19 @@ return function(Sim: any)
 	end
 
 	function Sim:move(e: any, dx: number, dz: number, speed: number, dt: number)
+		if not e.boss then
+			-- Keep some room between each other, and turn instead of snapping around.
+			dx, dz = dx + (e.awayX or 0) * 0.9, dz + (e.awayZ or 0) * 0.9
+			local k = math.min(1, dt * 9)
+			e.hx += (dx - e.hx) * k
+			e.hz += (dz - e.hz) * k
+			dx, dz = e.hx, e.hz
+			local len = math.sqrt(dx * dx + dz * dz)
+			if len > 1 then
+				dx, dz = dx / len, dz / len
+			end
+			speed *= (if self.time < (e.hypeUntil or 0) then self.defs.Enemies.Boombox.hype else 1) * (if self.hunting then 1.35 else 1)
+		end
 		speed *= (1 - 0.5 * math.min(1, e.chill / 100)) * (if self.time < (e.slowUntil or 0) then 0.65 else 1)
 		e.x, e.z = self.Geo.resolve(e.x + dx * speed * dt, e.z + dz * speed * dt, e.radius, self.boxes, self.T.Half)
 	end
@@ -276,6 +366,7 @@ return function(Sim: any)
 		local list = {}
 		for _, e in self.enemies do
 			table.insert(list, e)
+			e.awayX, e.awayZ = 0, 0
 		end
 		for i = 1, #list do
 			local a = list[i]
@@ -283,8 +374,16 @@ return function(Sim: any)
 				local b = list[j]
 				local min = (a.radius + b.radius) * 0.9
 				local dx, dz = b.x - a.x, b.z - a.z
-				if math.abs(dx) < min and math.abs(dz) < min then
+				local wide = min + 3
+				if math.abs(dx) < wide and math.abs(dz) < wide then
 					local d = math.sqrt(dx * dx + dz * dz)
+					if d < wide and d > 0.01 then
+						local away = (wide - d) / wide / d
+						a.awayX -= dx * away
+						a.awayZ -= dz * away
+						b.awayX += dx * away
+						b.awayZ += dz * away
+					end
 					if d < min then
 						if d < 0.01 then
 							dx, dz, d = 0.01, 0.01 * a.side, 0.0141
@@ -311,6 +410,33 @@ return function(Sim: any)
 
 	local AI = {} :: any
 
+	-- Ranged and charging attacks take turns, so a full room is a rhythm and not one wall of shots.
+	local function myTurn(self: any, e: any): boolean
+		if self.time < e.nextAttack or self.time < (self.volleyAt or 0) then
+			return false
+		end
+		self.volleyAt = self.time + 0.2 * math.min(1, 8 / math.max(1, self.enemyCount))
+		return true
+	end
+
+	local function rest(self: any, e: any)
+		e.state = "move"
+		e.nextAttack = self.time + e.def.interval * (0.8 + self:rand() * 0.4)
+	end
+
+	-- Everyone bends their way in a little differently, so a pack closes around you instead of queueing up.
+	local function walkUp(self: any, e: any, p: any, d: number, dt: number)
+		local turn = e.side * e.flank * 1.1 * math.clamp((d - 7) / 14, 0, 1)
+		local a = math.atan2(e.z - p.z, e.x - p.x) + turn
+		local x, z = p.x + math.cos(a) * d * 0.55, p.z + math.sin(a) * d * 0.55
+		local boxes, half = self.boxes, self.T.Half
+		if turn == 0 or self.Geo.cast(e.x, e.z, x, z, boxes, e.radius, half) or self.Geo.cast(x, z, p.x, p.z, boxes, e.radius, half) then
+			x, z = p.x, p.z
+		end
+		local dx, dz = self:steer(e, x, z)
+		self:move(e, dx, dz, e.speed, dt)
+	end
+
 	function AI.melee(self: any, e: any, p: any, d: number, dt: number)
 		if e.state == "windup" then
 			if self.time >= e.stateEnd then
@@ -326,14 +452,17 @@ return function(Sim: any)
 			return
 		end
 		if d > e.radius + 2 then
-			local dx, dz = self:steer(e, p.x, p.z)
-			self:move(e, dx, dz, e.speed, dt)
+			walkUp(self, e, p, d, dt)
 		end
 	end
 
 	-- Walks into range, backs off when crowded and circles in between.
 	local function keepAway(self: any, e: any, p: any, d: number, clear: boolean, keep: number, dt: number)
 		d = math.max(d, 0.1)
+		if self.hunting then
+			keep = math.min(keep, 14)
+		end
+		local x, z = e.x, e.z
 		if not clear or d > keep + 4 then
 			local dx, dz = self:steer(e, p.x, p.z)
 			self:move(e, dx, dz, e.speed, dt)
@@ -341,6 +470,15 @@ return function(Sim: any)
 			self:move(e, (e.x - p.x) / d, (e.z - p.z) / d, e.speed, dt)
 		else
 			self:move(e, -(p.z - e.z) / d * e.side, (p.x - e.x) / d * e.side, e.speed * 0.6, dt)
+			-- Walked into something: go around the other way.
+			if (e.x - x) ^ 2 + (e.z - z) ^ 2 < (e.speed * 0.12 * dt) ^ 2 then
+				e.stuckFor = (e.stuckFor or 0) + dt
+				if e.stuckFor > 0.3 then
+					e.side, e.stuckFor = -e.side, 0
+				end
+			else
+				e.stuckFor = 0
+			end
 		end
 	end
 
@@ -348,16 +486,24 @@ return function(Sim: any)
 		local clear = not self.Geo.cast(e.x, e.z, p.x, p.z, self:cover(), 0.6, self.T.Open)
 		if e.state == "windup" then
 			if self.time >= e.stateEnd then
-				e.state = "move"
-				e.nextAttack = self.time + e.def.interval * (0.8 + self:rand() * 0.4)
-				local n = e.def.shots or 1
+				rest(self, e)
+				local n, aim = e.def.shots or 1, math.atan2(p.z - e.z, p.x - e.x)
 				for i = 1, n do
-					self:shoot(e.x, e.z, math.atan2(p.z - e.z, p.x - e.x) + math.rad((e.def.fan or 0) * (i - (n + 1) / 2)), e.def.shotSpeed, e.dmg, 0.8, e.def.shot)
+					local a = aim + math.rad((e.def.fan or 0) * (i - (n + 1) / 2)) * e.side
+					if e.def.deal and i > 1 then -- one card at a time, sweeping across you
+						self:after((i - 1) * e.def.deal, function()
+							if not e.dead and not self:isFrozen(e) then
+								self:shoot(e.x, e.z, a, e.def.shotSpeed, e.dmg, 0.8, e.def.shot)
+							end
+						end)
+					else
+						self:shoot(e.x, e.z, a, e.def.shotSpeed, e.dmg, 0.8, e.def.shot)
+					end
 				end
 			end
 			return
 		end
-		if clear and d < 45 and self.time >= e.nextAttack then
+		if clear and d < 45 and myTurn(self, e) then
 			e.state, e.stateEnd = "windup", self.time + 0.45
 			return
 		end
@@ -368,16 +514,24 @@ return function(Sim: any)
 	function AI.lob(self: any, e: any, p: any, d: number, dt: number)
 		if e.state == "windup" then
 			if self.time >= e.stateEnd then
-				e.state = "move"
-				e.nextAttack = self.time + e.def.interval * (0.8 + self:rand() * 0.4)
-				local a, off = self:rand() * math.pi * 2, self:rand() * 3
-				local x, z = self.Geo.resolve(p.x + math.cos(a) * off, p.z + math.sin(a) * off, 0.5, {}, self.T.Half)
-				self.emit("goo", { x1 = e.x, z1 = e.z, x2 = x, z2 = z, time = 0.95, r = e.def.blast })
-				self:strike(x, z, e.def.blast, 0.95, e.dmg)
+				rest(self, e)
+				local n = e.def.lobs or 1
+				local a, off = self:rand() * math.pi * 2, if n == 1 then self:rand() * 3 else 0
+				local cx, cz = p.x + math.cos(a) * off, p.z + math.sin(a) * off
+				local across = math.atan2(p.z - e.z, p.x - e.x) + math.pi / 2
+				for i = 1, n do -- several land in a row across your path: step forward or back
+					local k = (i - (n + 1) / 2) * e.def.blast * 1.7
+					local x, z = cx + math.cos(across) * k, cz + math.sin(across) * k
+					if n == 1 or math.abs(x) < self.T.Half.x and math.abs(z) < self.T.Half.z then
+						x, z = self.Geo.resolve(x, z, 0.5, {}, self.T.Half)
+						self.emit("goo", { x1 = e.x, z1 = e.z, x2 = x, z2 = z, time = 0.95, r = e.def.blast })
+						self:strike(x, z, e.def.blast, 0.95, e.dmg)
+					end
+				end
 			end
 			return
 		end
-		if d < 48 and self.time >= e.nextAttack then
+		if d < 48 and myTurn(self, e) then
 			e.state, e.stateEnd = "windup", self.time + 0.45
 			return
 		end
@@ -388,11 +542,11 @@ return function(Sim: any)
 	function AI.root(self: any, e: any, p: any, d: number, dt: number)
 		if e.state == "windup" then
 			if self.time >= e.stateEnd then
-				e.state = "move"
-				e.nextAttack = self.time + e.def.interval * (0.8 + self:rand() * 0.4)
+				rest(self, e)
 				local a = math.atan2(p.z - e.z, p.x - e.x)
+				local from = math.max(2, d - 24) -- far away they come up closer to you
 				for i = 1, 7 do
-					local x, z = e.x + math.cos(a) * (2 + i * 5), e.z + math.sin(a) * (2 + i * 5)
+					local x, z = e.x + math.cos(a) * (from + i * 5), e.z + math.sin(a) * (from + i * 5)
 					if math.abs(x) < self.T.Half.x and math.abs(z) < self.T.Half.z then
 						self:after(i * 0.07, function()
 							if not e.dead then
@@ -402,7 +556,7 @@ return function(Sim: any)
 					end
 				end
 			end
-		elseif d < 40 and self.time >= e.nextAttack then
+		elseif myTurn(self, e) then
 			e.state, e.stateEnd = "windup", self.time + 0.4
 		end
 	end
@@ -411,8 +565,7 @@ return function(Sim: any)
 	function AI.warp(self: any, e: any, p: any, d: number, dt: number)
 		if e.state == "windup" then
 			if self.time >= e.stateEnd then
-				e.state = "move"
-				e.nextAttack = self.time + e.def.interval * (0.8 + self:rand() * 0.4)
+				rest(self, e)
 				self.emit("ring", { x = e.x, z = e.z, r = 3, style = "shock" })
 				e.x, e.z, e.history = e.tx, e.tz, {}
 				self.emit("warp", { id = e.id })
@@ -421,9 +574,14 @@ return function(Sim: any)
 					self:shoot(e.x, e.z, start + i / e.def.ring * math.pi * 2, e.def.shotSpeed, e.dmg, 0.8)
 				end
 			end
-		elseif self.time >= e.nextAttack then
-			local a = self:rand() * math.pi * 2
-			e.tx, e.tz = self.Geo.resolve(p.x + math.cos(a) * 14, p.z + math.sin(a) * 14, e.radius, self.boxes, self.T.Half)
+		elseif myTurn(self, e) then
+			for _ = 1, 6 do -- somewhere it can see you from, and not in your face
+				local a = self:rand() * math.pi * 2
+				e.tx, e.tz = self.Geo.resolve(p.x + math.cos(a) * 14, p.z + math.sin(a) * 14, e.radius, self.boxes, self.T.Half)
+				if (e.tx - p.x) ^ 2 + (e.tz - p.z) ^ 2 > 100 and not self.Geo.cast(e.tx, e.tz, p.x, p.z, self:cover(), 0.6, self.T.Open) then
+					break
+				end
+			end
 			e.state, e.stateEnd = "windup", self.time + 0.75
 			self.emit("warn", { x = e.tx, z = e.tz, time = 0.75, r = e.radius + 1.5 })
 		else
@@ -437,12 +595,12 @@ return function(Sim: any)
 		local clear = not self.Geo.cast(e.x, e.z, p.x, p.z, self:cover(), 0.6, self.T.Open)
 		if e.state == "windup" then
 			if self.time >= e.stateEnd then
-				e.state, e.strike = "move", nil
-				e.nextAttack = self.time + e.def.interval * (0.8 + self:rand() * 0.4)
+				e.strike = nil
+				rest(self, e)
 			end
 			return
 		end
-		if clear and d < 45 and self.time >= e.nextAttack then
+		if clear and d < 45 and myTurn(self, e) then
 			e.state, e.stateEnd = "windup", self.time + e.def.windup
 			local a = math.atan2(p.z - e.z, p.x - e.x)
 			local t = self.Geo.cast(e.x, e.z, e.x + math.cos(a) * 110, e.z + math.sin(a) * 110, self:cover(), 0, self.T.Half) or 1
@@ -458,7 +616,10 @@ return function(Sim: any)
 		e.state, e.stateEnd = "windup", self.time + windup
 		e.struck = {}
 		e.lineId = self:id()
-		self.emit("line", { id = e.lineId, x = e.x, z = e.z, dx = e.cx, dz = e.cz, len = reach, w = e.radius * 2, time = windup })
+		-- The line ends where cover will stop them.
+		local half = { x = self.T.Half.x - e.radius, z = self.T.Half.z - e.radius }
+		local t = self.Geo.cast(e.x, e.z, e.x + e.cx * reach, e.z + e.cz * reach, self.boxes, e.radius, half) or 1
+		self.emit("line", { id = e.lineId, x = e.x, z = e.z, dx = e.cx, dz = e.cz, len = reach * t + e.radius, w = e.radius * 2, time = windup })
 	end
 
 	local function stepCharge(self: any, e: any, speed: number, dt: number)
@@ -478,8 +639,14 @@ return function(Sim: any)
 				e.state, e.stateEnd = "charge", self.time + e.def.chargeTime
 			end
 		elseif e.state == "charge" then
+			local x, z = e.x, e.z
 			stepCharge(self, e, e.def.chargeSpeed, dt)
-			if self.time >= e.stateEnd then
+			local crashed = (e.x - x) * e.cx + (e.z - z) * e.cz < e.def.chargeSpeed * dt * 0.4
+			if crashed and e.def.dizzy then
+				-- Ran into a wall and has to shake it off.
+				self.emit("ring", { x = e.x + e.cx * e.radius, z = e.z + e.cz * e.radius, r = 3, style = "boom" })
+				e.state, e.stateEnd = "rest", self.time + e.def.dizzy
+			elseif crashed or self.time >= e.stateEnd then
 				if (e.chained or 0) < (e.def.again or 0) then
 					-- Bounces straight into another one.
 					e.chained = (e.chained or 0) + 1
@@ -493,13 +660,13 @@ return function(Sim: any)
 			if self.time >= e.stateEnd then
 				e.state = "move"
 			end
-		elseif d < 30 and self.time >= e.nextAttack and not self.Geo.cast(e.x, e.z, p.x, p.z, self.boxes, e.radius, self.T.Open) then
-			startCharge(self, e, p, e.def.windup, e.def.chargeSpeed * e.def.chargeTime)
+		elseif d < 30 and self.time >= e.nextAttack and not self.Geo.cast(e.x, e.z, p.x, p.z, self.boxes, e.radius, self.T.Open) and myTurn(self, e) then
+			local lead = e.def.lead or 0 -- some run at where you are going
+			startCharge(self, e, { x = p.x + (p.goX or 0) * lead, z = p.z + (p.goZ or 0) * lead }, e.def.windup, e.def.chargeSpeed * e.def.chargeTime)
 		elseif e.def.orbit then
 			keepAway(self, e, p, d, d < e.def.orbit + 10, e.def.orbit, dt)
 		else
-			local dx, dz = self:steer(e, p.x, p.z)
-			self:move(e, dx, dz, e.speed, dt)
+			walkUp(self, e, p, d, dt)
 		end
 	end
 
@@ -509,14 +676,76 @@ return function(Sim: any)
 				self.emit("ring", { x = e.x, z = e.z, r = e.def.blast, style = "enemy" })
 				e.state = "move" -- the blast is already on its way
 				self:kill(e, nil)
+				for _, o in self:enemiesNear(e.x, e.z, e.def.blast - 1) do -- it does not care who is standing there
+					if not o.boss then
+						self:damage(o, math.max(25, o.maxHp * 0.35), nil, "boom")
+					end
+				end
 			end
 		elseif d < e.def.trigger then
 			e.state, e.stateEnd = "windup", self.time + e.def.fuse
 			e.strike = self:strike(e.x, e.z, e.def.blast, e.def.fuse, e.dmg)
 		else
-			local dx, dz = self:steer(e, p.x, p.z)
-			self:move(e, dx, dz, e.speed, dt)
+			walkUp(self, e, p, d, dt)
 		end
+	end
+
+	-- Opens up and breathes a widening cone of cold. It is slow to turn: walk around it.
+	function AI.breath(self: any, e: any, p: any, d: number, dt: number)
+		if e.state == "windup" then
+			if self.time >= e.stateEnd then
+				local far = e.strikes[#e.strikes]
+				self.emit("ring", { x = (e.x + far.x) / 2, z = (e.z + far.z) / 2, r = 6, style = "Frost" })
+				e.strikes = nil
+				rest(self, e)
+			end
+		elseif d < e.def.reach and self.time >= e.nextAttack and not self.Geo.cast(e.x, e.z, p.x, p.z, self:cover(), 0.6, self.T.Open) then
+			e.state, e.stateEnd, e.strikes = "windup", self.time + e.def.windup, {}
+			e.cx, e.cz = (p.x - e.x) / math.max(d, 0.1), (p.z - e.z) / math.max(d, 0.1)
+			for i = 1, 3 do
+				local x, z = e.x + e.cx * (i * 5 - 0.5), e.z + e.cz * (i * 5 - 0.5)
+				if i > 1 and self.Geo.cast(e.x, e.z, x, z, self:cover(), 0, self.T.Half) then
+					break
+				end
+				local s = self:strike(x, z, 2 + i, e.def.windup, e.dmg)
+				s.slow = 1.2
+				table.insert(e.strikes, s)
+			end
+		elseif d > e.radius + 4 then
+			walkUp(self, e, p, d, dt)
+		end
+	end
+
+	-- Hangs back and plays: everyone near it speeds up, and standing right next to it hurts. Shoot it first.
+	function AI.hype(self: any, e: any, p: any, d: number, dt: number)
+		if e.state == "windup" then
+			if self.time >= e.stateEnd then
+				e.strike = nil
+				rest(self, e)
+				local ids = {}
+				for _, o in self:enemiesNear(e.x, e.z, e.def.range) do
+					if o.kind ~= e.kind and not o.boss then
+						o.hypeUntil = self.time + e.def.hypeTime
+						o.nextAttack = math.min(o.nextAttack, self.time + 0.9)
+						table.insert(ids, o.id)
+					end
+				end
+				self.emit("hype", { id = e.id, x = e.x, z = e.z, r = e.def.range, time = e.def.hypeTime, ids = ids })
+			end
+			return
+		end
+		if self.time >= e.nextAttack then
+			local crowd = d < e.def.blast + 2
+			for _, o in self:enemiesNear(e.x, e.z, e.def.range) do
+				crowd = crowd or o.kind ~= e.kind and not o.boss
+			end
+			if crowd and myTurn(self, e) then
+				e.state, e.stateEnd = "windup", self.time + e.def.windup
+				e.strike = self:strike(e.x, e.z, e.def.blast, e.def.windup, e.dmg)
+				return
+			end
+		end
+		keepAway(self, e, p, d, d < e.def.keep + 8, e.def.keep, dt)
 	end
 
 	------------------------------------------------------------ boss
@@ -953,6 +1182,20 @@ return function(Sim: any)
 	------------------------------------------------------------ per-step
 
 	function Sim:stepEnemies(dt: number)
+		for _, p in self.players do -- where each player is heading, for enemies that aim ahead
+			local vx, vz = (p.x - (p.wasX or p.x)) / dt, (p.z - (p.wasZ or p.z)) / dt
+			if vx * vx + vz * vz < 40 ^ 2 then -- not a dash or a door
+				p.goX, p.goZ = (p.goX or 0) * 0.8 + vx * 0.2, (p.goZ or 0) * 0.8 + vz * 0.2
+			end
+			p.wasX, p.wasZ = p.x, p.z
+		end
+		-- The last ones come and find you.
+		if self.enemyCount <= 2 and self.pendingSpawns == 0 and #self.reserve == 0 and not self.boss then
+			self.huntAt = self.huntAt or self.time + 2
+			self.hunting = self.time >= self.huntAt
+		else
+			self.huntAt, self.hunting = nil, false
+		end
 		for _, e in table.clone(self.enemies) do
 			if e.dead then
 				continue
