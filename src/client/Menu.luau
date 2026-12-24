@@ -1839,8 +1839,7 @@ local function partsPage(l: any)
 			show = id
 			Game.fresh[id] = nil
 		end
-		local fresh = Game.fresh[id] and not looking
-		l:panel(rx, ry, rw, 34, 160, if fresh and now % 0.6 < 0.3 then WHITE elseif equipped then GOLD elseif over then WHITE else tone, tone:Lerp(INK, if over then 0.7 else 0.84))
+		l:panel(rx, ry, rw, 34, 160, if equipped then GOLD elseif over then WHITE else tone, tone:Lerp(INK, if over then 0.7 else 0.84))
 		if rarity > 0 then
 			l:sprite("glow", rx + 19, ry + 17, 164, { scale = 0.5, tint = tone, alpha = if over then 1 else 0.7 })
 			local sweep = (now * 0.35 + i * 0.3) % 2
@@ -1851,8 +1850,8 @@ local function partsPage(l: any)
 		l:sprite(partIcon(id), rx + 19, ry + 17, 167, if rarity > 0 then { scale = if over then 1.15 else 1 } else { tint = Color3.new(0, 0, 0), alpha = 0.7 })
 		l:text(part.name, rx + 38, ry + 8, 168, if rarity > 0 then tone:Lerp(WHITE, 0.5) else hex("#6d6486"))
 		l:text(if rarity > 0 then Parts.Rarities[rarity].name else "NOT FOUND YET. BOSSES DROP IT", rx + 38, ry + 20, 168, if rarity > 0 then tone else hex("#5a5270"))
-		local note = if fresh then "NEW" elseif equipped then "EQUIPPED" elseif rarity == 0 then "" elseif looking then "" elseif locked then `LEVEL {slot.level}` elseif over then "EQUIP" else ""
-		l:text(note, rx + rw - 7, ry + 8, 168, if locked and not fresh then BAD else GOLD, { align = "r" })
+		local note = if equipped then "EQUIPPED" elseif rarity == 0 then "" elseif looking then "" elseif locked then `LEVEL {slot.level}` elseif Game.fresh[id] then "NEW" elseif over then "EQUIP" else ""
+		l:text(note, rx + rw - 7, ry + 8, 168, if locked then BAD else GOLD, { align = "r" })
 		for k = 1, if rarity > 0 then 4 else 0 do -- how far this part has come
 			l:rect(rx + rw - 34 + (k - 1) * 7, ry + 22, 5, 4, if k <= rarity then Game.rarityColor(math.max(k, rarity)) else hex("#3a3448"), 168)
 		end
