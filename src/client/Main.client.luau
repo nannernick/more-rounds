@@ -884,11 +884,11 @@ end
 on.bullets = loud(Bullets.enemy, "enemy_shot")
 on.warn = loud(Fx.warn, "warn")
 on.line = loud(Fx.line, "laser")
-on.lob = Fx.lob
-on.cone = Fx.cone
-on.wall = Fx.wall
+on.lob = World.thrown(Fx.lob)
+on.cone = World.thrown(Fx.cone)
+on.wall = World.thrown(Fx.wall)
 on.meteor = loud(Fx.meteor, "rain")
-on.turret = Fx.turret
+on.turret = World.thrown(Fx.turret)
 on.turretShot = Fx.turretShot
 
 net.OnClientEvent:Connect(function(name: string, data: any)
