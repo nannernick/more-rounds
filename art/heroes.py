@@ -255,6 +255,86 @@ def nocturne(p):
 W0 = "#ffffff"
 
 
+# ------------------------------------------------ RONIN: a torn straw hat, a long scarf, and a sword he would rather not draw
+SCARF, JADE, STRAW = ["#6a1024", "#a01a30", "#dc2c40", "#f4596a", "#ff9aa4"], ["#0f4a34", "#1f8f5c", "#58e08a", "#a8ffc4", "#f2fff4"], ["#6e4320", "#a87434", "#d9a94e", "#f0cf7c", "#fff0b8"]
+ROBE, LACQ, WRAP = ["#14261f", "#1f4034", "#2f5f4b", "#478068", "#72ab90"], ["#10121c", "#1d2232", "#30384e", "#56627e", "#a9b8d4"], "#e6d8ba"
+
+
+def katana(s, x, y, a, ln=64, glow=1, hilt=16):  # from the hand at x, y. a: where it points
+    c, n = math.cos(a), math.sin(a); g = [(JADE[1], JADE[3]), (JADE[2], JADE[4]), (JADE[3], "#ffffff")][glow]
+    s.line(x - c * hilt * .6, y - n * hilt * .6, x + c * hilt * .4, y + n * hilt * .4, "#1d2232", 4); [s.rect(x + c * (k * 4 - hilt * .5), y + n * (k * 4 - hilt * .5), 2, 2, SCARF[2]) for k in range(int(hilt / 4))]
+    x, y = x + c * hilt * .5, y + n * hilt * .5
+    for k in range(int(ln) * 2):
+        k /= 2; q = k / ln; b = -3.4 * q * q; px, py = x + c * k - n * b, y + n * k + c * b; w = 2 if q < .93 else 1
+        for j in range(-2, w * 2 + 1): s.px(px - n * j / 2, py + c * j / 2, ("#7d88a4", "#c9d4e8", "#eef4ff", g[1], g[1], g[0], g[0])[j + 2])
+    s.line(x - n * 5, y + c * 5, x + n * 5, y - c * 5, "#ffc93c", 2)
+
+
+def bandaged(s, a, b, c, dark=False):  # wide sleeve down to the elbow, bandaged from there
+    r = [mix(t, "#0c1016", .35) for t in ROBE] if dark else ROBE; w = tones(mix(WRAP, "#1c1038", .3) if dark else WRAP)
+    s.limb(*b, *c, 3, 2.6, w); dx, dy = c[0] - b[0], c[1] - b[1]; q = math.hypot(dx, dy) or 1
+    for k in (.25, .5, .75): x, y = b[0] + dx * k, b[1] + dy * k; s.line(x - dy / q * 2.6, y + dx / q * 2.6, x + dy / q * 2.6 + dx / q * 1.5, y - dx / q * 2.6 + dy / q * 1.5, w[0])
+    s.blob(*c, 3, 3, "#c98a62"); s.limb(*a, *b, 4.2, 5, r)
+
+
+def ronin(p):
+    s = Fine(88, 72, p.get("pad", PAD)); t = p["t"]; bx, by = 42 + p["x"], p["y"]; hx, hy = bx + 1 + p["lean"], 23 + by; w = lambda k, a=1.: math.sin(t * TAU + k) * a; d = p["fx"]; tilt = p.get("tilt", 0)
+    # two scarf tails, long and never still
+    for j, (oy, ln) in enumerate(((0, 25), (3, 19))):
+        prev = (bx - 4 + p["lean"] * .7, 32 + by + oy)
+        for i in range(1, 11): k = i / 10; q = (bx - 4 + p["lean"] * .7 * (1 - k) - (ln + abs(d) * .7) * k * (1 if d >= 0 else -.4), 32 + by + oy + math.sin(t * TAU + k * 5.5 + j * .9) * (1 + 3.6 * k) + k * 13 * (1 - min(1, abs(d) / 15)) - max(0, d - 14) * .5 * k); s.limb(*prev, *q, 3.6 - k * .8, 3.5 - k * .8, SCARF if j == 0 else [mix(c, "#1c1038", .28) for c in SCARF], .06); prev = q
+        s.poly(SCARF[1 + j % 2], (prev[0] + 2, prev[1] - 3), (prev[0] - 6, prev[1] - 3), (prev[0] - 2, prev[1]), (prev[0] - 6, prev[1] + 4), (prev[0] + 2, prev[1] + 3))
+    # scabbard through the sash, mouth forward
+    s.limb(bx + 9, 42 + by, bx - 19 - max(0, d) * .1, 52 + by - d * .35, 2.6, 2.2, LACQ, .1); [s.line(bx + 1 - k * 9, 43 + k * 3 + by - d * .1 * k, bx - k * 9, 48 + k * 3 + by - d * .1 * k, JADE[2], 2) for k in range(2)]; s.rect(bx - 21 - max(0, d) * .1, 50 + by - d * .35, 3, 4, "#ffc93c")
+    # wide split trousers over wrapped shins and sandals
+    for (dx, lift), dark, hip in ((p["legs"][1], True, -3), (p["legs"][0], False, 3)):
+        r = [mix(c, "#0c1016", .4) for c in ROBE] if dark else ROBE; fx, fy = bx + hip + dx, FEET - lift; wr = tones(mix(WRAP, "#1c1038", .35) if dark else WRAP)
+        s.limb(fx, fy - 9, fx + 1, fy - 2, 2.6, 2.4, wr); s.rect(fx - 2, fy - 5, 6, 1, wr[0]); s.rect(fx - 4, fy - 1, 10, 2, STRAW[1 if dark else 2]); s.rect(fx - 4, fy + 1, 10, 1, STRAW[0]); s.rect(fx + 2, fy - 3, 3, 2, "#c98a62")
+        top, hem = 43 + by, max(47 + by, fy - 6)
+        for y in range(int(top), int(hem) + 1):
+            q = (y - top) / max(1, hem - top); half = 5 + 3.4 * q; cx = bx + hip + dx * q ** 1.2 + 1.4 * math.sin(q * 3)
+            for x in range(round(cx - half), round(cx + half) + 1): u = (x - cx) / half; s.dot(x, y, (u, -.05, .72 + math.sin(u * 7 + 1) * .24 * q), r)
+            if y >= hem - 1: s.rect(round(cx - half), y, round(half * 2) + 1, 1, JADE[1 if dark else 2] if y < hem else r[0])
+    if p["arm"]: bandaged(s, (bx - 6, 34 + by), *p["arm"][1], True)
+    else: s.limb(bx - 8, 34 + by, bx - 9, 41 + by, 4, 4.6, [mix(c, "#0c1016", .3) for c in ROBE])
+    # robe crossed over the chest, lacquered plates laced in green
+    s.limb(bx + p["lean"] * .3, 34 + by, bx + 1, 44 + by, 8.4, 7, ROBE); s.poly("#c98a62", (bx + 1 + p["lean"] * .3, 30 + by), (bx + 8 + p["lean"] * .3, 30 + by), (bx + 5, 38 + by)); s.line(bx + p["lean"] * .3, 31 + by, bx + 6, 40 + by, WRAP, 2)
+    for k in range(3):  # breastplate
+        y, o = 36 + k * 3 + by, p["lean"] * (.24 - k * .08); s.rect(bx - 7 + o, y, 15 - k, 3, LACQ[2]); s.rect(bx - 7 + o, y, 15 - k, 1, LACQ[4 if k == 0 else 3]); [s.rect(bx - 4 + o + i * 6, y + 1, 1, 2, JADE[2]) for i in range(2)]
+    s.rect(bx - 8, 45 + by, 17, 3, WRAP); s.rect(bx - 8, 47 + by, 17, 1, "#a08c68"); s.rect(bx + 4, 44 + by, 5, 5, "#d8c49a"); s.line(bx + 6, 48 + by, bx + 7 - d * .1, 53 + by, WRAP, 2)
+    for o, (x, y) in enumerate(((bx - 12 + p["lean"] * .4, 30 + by), (bx + 6 + p["lean"] * .4, 32 + by))):  # shoulder plates
+        for k in range(4): q = x - k * (1 - o) * .8 + k * o * .8; s.rect(q, y + k * 3, 8, 3, LACQ[1 if o == 0 else 2]); s.rect(q, y + k * 3, 8, 1, LACQ[4 if k == 0 and o else 3]); s.rect(q + 2, y + k * 3 + 1, 1, 2, JADE[2 if o else 1])
+    # head: mostly shadow, two green eyes, chin deep in the scarf
+    s.blob(hx, hy + 2, 9.4, 9, "#a8704e", -.2); s.limb(hx - 7, hy - 1, hx - 8, hy + 9, 3, 2.2, "#241a2c")  # black hair at the neck
+    s.rect(hx - 6, hy - 3, 17, 7, "#2a1a26")
+    ey = hy
+    if p["blink"] == "x": [s.line(hx + a, ey - 1, hx + a + 3, ey + 2, "#ffffff") or s.line(hx + a + 3, ey - 1, hx + a, ey + 2, "#ffffff") for a in (0, 6)]
+    elif p["blink"]: s.line(hx, ey + 1, hx + 4, ey + 1, JADE[1]); s.line(hx + 7, ey + 1, hx + 10, ey + 1, JADE[1])
+    else:
+        for x, rows in ((hx - 1, ("GG...", "GWWG.", ".GWWG", "..GG.")), (hx + 6, ("...GG", ".GWWG", "GWWG.", ".GG.."))): s.grid(round(x), round(ey), rows, {"G": JADE[2], "W": JADE[4]})
+    s.limb(hx - 7, hy + 10, hx + 8, hy + 9, 4.4, 4, SCARF, .05); s.limb(hx - 4, hy + 7, hx + 9, hy + 6, 2, 1.8, SCARF, .2); s.line(hx - 6, hy + 12, hx + 7, hy + 11, SCARF[0]); s.line(hx, hy + 9, hx + 8, hy + 8, SCARF[1])
+    # straw hat, torn at the brim
+    up = p.get("hat", 0); y = hy - 3 - up; sl = tilt * .5; L, R, T = (hx - 20, y + 2 + sl), (hx + 21, y + 1 - sl), (hx + 1 + sl * 1.4, y - 14)
+    s.poly("#3a2418", (L[0] + 3, L[1] - 1), (R[0] - 3, R[1] - 1), (R[0] - 7, R[1] + 3), (L[0] + 7, L[1] + 3))
+    for x in range(int(L[0]), int(R[0]) + 1):
+        k = (x - L[0]) / (R[0] - L[0]); base = L[1] + (R[1] - L[1]) * k; side = (x - L[0]) / (T[0] - L[0]) if x < T[0] else (R[0] - x) / (R[0] - T[0]); peak = base - (base - T[1]) * side ** .72
+        for yy in range(math.floor(peak), math.ceil(base) + 1):
+            v = (yy - peak) / max(1, base - peak); ring = int((yy - T[1]) * 1.0 + abs(k - .5) * 5) % 4 == 0; tone = 3 if k < .4 else 2 if k < .7 else 1
+            if ring: tone -= 1
+            elif (x * 7 + yy * 3) % 11 == 0: tone += 1
+            s.px(x, yy, STRAW[min(4, tone)])
+    s.line(*L, T[0] - 1, T[1], STRAW[4]); s.line(L[0], L[1] + 1, R[0], R[1] + 1, STRAW[0])
+    for x, h in ((-12, 3), (-11, 4), (-10, 2), (14, 4), (15, 3)): s.rect(hx + x, y + 1 - h + (sl if x < 0 else -sl), 1, h + 1, "#2a1a26")  # tears
+    for x, a, b in ((-18, -2, 4), (-14, 0, 4), (11, 1, 4), (18, 2, 3)): s.line(hx + x, y + 1 + (sl if x < 0 else -sl), hx + x + a, y + 1 + b + (sl if x < 0 else -sl), STRAW[2])
+    s.rect(T[0] - 2, T[1] - 1, 4, 2, STRAW[1]); s.line(hx - 9, y + 2, hx - 6, hy + 8, SCARF[1]); s.line(hx + 11, y + 2, hx + 9, hy + 6, SCARF[1])
+    if p.get("sword"): katana(s, bx + 15, 40 + by, 2.80, 0, 0, 18)  # sheathed: only the hilt shows
+    if "blade" in p and p.get("over"): x, y, a, g = p["blade"]; katana(s, x, y, a, 60, g)
+    if p["arm"]: bandaged(s, (bx + 8, 34 + by), *p["arm"][0])
+    if "blade" in p and not p.get("over"): x, y, a, g = p["blade"]; katana(s, x, y, a, 60, g); s.blob(x, y, 3, 3, "#c98a62")
+    if "glint" in p: x, y, r = p["glint"]; [s.line(x - a * r, y - b * r, x + a * r, y + b * r, "#ffffff") for a, b in ((1, 0), (0, 1))]; s.rect(x - 1, y - 1, 3, 3, "#ffffff")
+    return s
+
+
 # ------------------------------------------------ animation tables
 def frames(n, f): return [f(i / n) for i in range(n)]
 S = math.sin
@@ -301,6 +381,14 @@ def anims(key):
         quirk = frames(8, lambda t: pose(t=t, legs=((0, 0), (0, 0)), look=-1, glow=t * 1.2, arm=(((72, 50), (62 + 4 * S(t * TAU * 2), 48)), ((26, 46), (29, 54))), grip=3))
         # taunt: beats his chest, eye blazing
         taunt = frames(8, lambda t: pose(t=t, y=round(-2 * abs(S(t * TAU))), lean=round(4 * S(t * TAU)), glow=1.2, legs=((3, 0), (-3, 0)), arm=(((74, 30), (76 - 8 * max(0, S(t * TAU)), 14 + 20 * max(0, S(t * TAU)))), ((24, 30), (22 + 10 * max(0, -S(t * TAU)), 16 + 22 * max(0, -S(t * TAU))))), grip=2))
+    elif key == "Samurai":
+        idle = frames(6, lambda t: pose(t=t, y=round(S(t * TAU) * .8 + .8), legs=((6, 0), (-6, 0)), blink=t > .8, fx=2))
+        run = frames(8, lambda t: pose(t=t, y=round(2 - abs(S(t * TAU)) * 2), lean=8, x=2, fx=15, tilt=-2, legs=(stride(t, 13, 8), stride(t + .5, 13, 8))))  # low, head first
+        dash = [pose(t=k * .4, y=8, lean=14, x=4, fx=24, tilt=-4, legs=((17, 3), (-16, 7))) for k in range(2)]
+        # quirk: draws the cloth of his sleeve along the blade, a glint runs ahead of it
+        quirk = frames(8, lambda t: pose(t=t, y=2, pad=48, over=True, legs=((7, 0), (-7, 0)), blink=.3 < t < .7, arm=(((53, 43), (56 + 22 * t, 42 - 11 * t)), ((37, 45), (49, 46))), blade=(49, 46, -.46, 1), glint=(66 + 36 * t, 37 - 18 * t, 2 + (round(t * 8) % 2) * 2)))
+        # taunt: one full turn of the sword, then the point is on you
+        taunt = frames(8, lambda t: (lambda k: pose(t=t, y=1, lean=2, pad=60, fx=5, tilt=-3 if t > .6 else 2, legs=((9, 0), (-8, 0)), arm=(((55, 36), (62, 32)), ((34, 42), (36, 48))), blade=(62, 32, -.25 + k * TAU, 2 if t > .6 else 1), **(dict(glint=(120, 16, 5)) if t > .8 else {})))(min(1, t / .62) ** 1.4))
     return dict(idle=idle, run=run, dash=dash, quirk=quirk, taunt=taunt, **moves(key))
 
 
@@ -313,7 +401,8 @@ MOVES = dict(
     Storm=dict(BUILD, chest=(41, 35), feet=(6, -5), back=(-2, 11, 8, 2, -5)),
     Frost=dict(BUILD, chest=(43, 43), feet=(3, -4), back=(-3, 0, 0, 1, -7), glide=True),
     Steel=dict(BUILD, chest=(50, 40), feet=(0, 0), back=(-3, 5, 6, 3, -2), arms=1.5, up=1.2, sway=3, claw=True),
-    Blood=dict(BUILD, chest=(42, 35), feet=(6, -5), back=(-3, 9, 7, 2, -6)))
+    Blood=dict(BUILD, chest=(42, 35), feet=(6, -5), back=(-3, 9, 7, 2, -6)),
+    Samurai=dict(BUILD, chest=(42, 35), feet=(6, -6), back=(-2, 10, 7, 2, -8)))
 ORB = dict(Fire=("#ff6a1c", "#ffc63c", "#fff6d0"), Storm=("#8a48dc", "#c79bff", "#ffffff"), Frost=("#4aa8d8", "#8fe6ff", "#f2fdff"), Blood=("#a01030", "#d01c3c", "#ff9aac"))
 
 
@@ -322,7 +411,12 @@ CASTS = dict(  # body height, lean, wind, legs, hat lift, front arm, back arm, s
     Fire=(GATHER, (-3, -2, 5, (4, -4, 5, 8), 0, (15, -3, 24, -10), (-15, -3, -24, -10), 5, 4), (-7, -3, 9, (6, -6, 9, 5), 0, (13, -10, 19, -23), (-13, -10, -19, -22), 6.5, 5.5), (6, 9, 8, (9, -9), 0, (14, 5, 22, 11), (-14, 0, -22, -5), 5, 3)),  # throws the fire up, slams it down
     Storm=(GATHER, (1, 0, 3, (6, -5), 0, (12, -7, 11, -20), (-13, 5, -17, 12), 4, 0), (-6, -2, 10, (4, -4, 8, 3), 0, (11, -12, 13, -29), (-14, 4, -21, 9), 7, 0), (3, 3, 4, (8, -7), 0, (14, -2, 23, -6), (-14, 1, -22, -3), 4, 4)),  # catches lightning in one fist
     Frost=(GATHER, (-1, -1, 2, (0, 0, 3), 2, (13, 6, 20, 3), (-13, 6, -20, 3), 3, 3), (-7, -4, 4, (0, 0, 9), 6, (14, 2, 23, -8), (-14, 2, -23, -8), 5, 5), (2, 6, 3, (0, 0), 0, (14, 5, 21, 12), (-14, 5, -21, 12), 3, 3)),  # palms up, raising the dead
-    Blood=(GATHER, (-2, -1, 16, (3, -4, 5, 8), 2, (14, -4, 24, -6), (-14, -4, -24, -6), 3, 3), (-8, -4, 24, (2, -5, 8, 12), 4, (15, -1, 25, 3), (-15, -6, -25, -9), 5, 4), (3, 4, 10, (7, -7), 0, (11, 0, 8, -6), (-12, 6, -3, 7), 5, 0)))  # coat opens into wings, then drinks it all in
+    Blood=(GATHER, (-2, -1, 16, (3, -4, 5, 8), 2, (14, -4, 24, -6), (-14, -4, -24, -6), 3, 3), (-8, -4, 24, (2, -5, 8, 12), 4, (15, -1, 25, 3), (-15, -6, -25, -9), 5, 4), (3, 4, 10, (7, -7), 0, (11, 0, 8, -6), (-12, 6, -3, 7), 5, 0)),  # coat opens into wings, then drinks it all in
+    Samurai=((8, 9, 6, (5, -9), -1, (10, 6, 13, 9), (-3, 9, 9, 10), 0, 0), (9, 14, 24, (13, -13, 0, 5), -1, (13, 0, 22, -2), (-13, 1, -21, -3), 0, 0), (9, 14, 27, (14, -15, 0, 7), -1, (13, 0, 23, 0), (-13, 0, -22, -5), 0, 0), (12, 7, 9, (8, -11), 0, (13, 4, 21, 6), (-10, 7, -4, 12), 0, 0)))  # hand on the hilt, gone, kneeling on the other side. World draws the sword
+# His three cuts, sword drawn by World: across, back across, then all of it from above. The legs take turns, so cutting on the move looks like steps.
+CUTS = dict(cut1=[dict(y=3, lean=-3, x=-1, fx=7, tilt=3, legs=((8, 3), (-8, 0))), dict(y=5, lean=10, x=4, fx=17, tilt=-4, legs=((15, 0), (-14, 3)))],
+            cut2=[dict(y=4, lean=2, x=1, fx=10, tilt=-3, legs=((-2, 5), (4, 0))), dict(y=4, lean=6, x=4, fx=13, tilt=4, legs=((-11, 2), (13, 0)))],
+            cut3=[dict(y=-7, lean=-6, x=0, fx=-8, tilt=5, legs=((7, 11), (-5, 8))), dict(y=9, lean=13, x=5, fx=24, tilt=-6, legs=((18, 0), (-16, 1))), dict(y=8, lean=10, x=4, fx=15, tilt=-4, legs=((17, 0), (-15, 0)))])
 
 
 def moves(key):
@@ -341,6 +435,9 @@ def moves(key):
     out["throw"] = [wind_up, hands(pose(t=.6, x=3, y=4, lean=8, fx=7, legs=legs(9, -8, 0, 3)), (15, -5, 23, -1), (-12, 3, -17, -3))]
     if key in CASTS:  # Lockdown folds Tetanus into the turret instead
         out["cast"] = [orbs(hands(pose(t=.1 + .22 * i, y=y, lean=ln, fx=fx, legs=legs(*lg), hat=hat, blink=i == 0), front, back), r, q) for i, (y, ln, fx, lg, hat, front, back, r, q) in enumerate(CASTS[key])]
+    if key == "Samurai":
+        for p in out["cast"][1:]: p["arm"] = None  # World draws the arm that holds the sword
+        for n, ps in CUTS.items(): out[n] = [pose(t=.15 + i * .3, **k) for i, k in enumerate(ps)]
     return out
 
 
@@ -367,8 +464,8 @@ def fallen(s):  # on their back, resting on the same floor line
 
 
 # sleeve, cuff, hand and thickness of the arm that holds the gun barrel
-GRIPS = dict(Fire=("#dd9166", "#3a2a34", "#dd9166", 3.6), Storm=("#38355c", "#b06bff", "#8a8fb0", 3), Frost=("#2b3a60", "#8a9cc4", "#c3d3e8", 3.2), Steel=("#c4642c", "#4a4f62", "#c3cad8", 4.4), Blood=("#2c2036", "#d01c3c", "#d9cfe2", 3))
-HEROES = dict(Fire=cinder, Storm=volt, Frost=mortician, Steel=tetanus, Blood=nocturne)
+GRIPS = dict(Fire=("#dd9166", "#3a2a34", "#dd9166", 3.6), Storm=("#38355c", "#b06bff", "#8a8fb0", 3), Frost=("#2b3a60", "#8a9cc4", "#c3d3e8", 3.2), Steel=("#c4642c", "#4a4f62", "#c3cad8", 4.4), Blood=("#2c2036", "#d01c3c", "#d9cfe2", 3), Samurai=("#2f5f4b", "#e6d8ba", "#c98a62", 3.4))
+HEROES = dict(Fire=cinder, Storm=volt, Frost=mortician, Steel=tetanus, Blood=nocturne, Samurai=ronin)
 for key, draw in HEROES.items():
     for name, poses in anims(key).items(): add(f"{key}_{name}", *[props(draw(p), key, p).edge() for p in poses])
     (x, y), up = MOVES[key]["chest"], MOVES[key]["up"]  # down: lying there, then reaching up for help
@@ -377,8 +474,49 @@ for key, draw in HEROES.items():
     s = Fine(26, 14, pad=2); s.limb(4, 6.5, 19, 6.5, r, r * .8, sleeve); s.limb(19, 6.5, 21, 6.5, r * .95, r * .95, cuff); add(key + "_arm", s.edge())
 
 # Portraits: the head from the standing pose.
-for key, (cx, cy) in dict(Fire=(40, 18), Storm=(43, 21), Frost=(43, 20), Steel=(53, 18), Blood=(43, 20)).items():
+for key, (cx, cy) in dict(Fire=(40, 18), Storm=(43, 21), Frost=(43, 20), Steel=(53, 18), Blood=(43, 20), Samurai=(43, 20)).items():
     if key in HEROES: f = SHEET[key + "_idle"][0]; add("face_" + key, f.crop((cx + PAD - 31, cy + PAD - 26, cx + PAD + 31, cy + PAD + 30)))
+
+
+# Everything his sword does. On his own sheet, so skins recolor it. World and Fx draw the cuts at twice this size.
+def blade_art(level):  # 0-2 the edge heats up, 3 and 4 flicker during the super. The hand holds it 16 pixels from the left
+    s = Fine(112, 30, 0); katana(s, 16, 15, 0, 78, min(2, level), 20)
+    if level >= 2:
+        for k in range(26, 104, 3):
+            q = (k - 26) / 78; h = (2 if level == 2 else 4) * (.5 + .5 * math.sin(k * 1.9 + level * 2.3)); y = 15 - 3.4 * q * q + 3; s.rect(k, y, 3, round(h) + 1, JADE[2]); s.rect(k + 1, y, 1, max(1, round(h * .6)), JADE[4])
+            if level > 2: s.rect(k, 15 - 3.4 * q * q - 2 - round(h * .5), 2, round(h * .5), JADE[3])
+    return s.edge()
+add("Samurai_blade", *[blade_art(k) for k in range(5)])
+s = Fine(30, 16, 0); katana(s, 14, 8, 0, 0, 0, 18); add("Samurai_hilt", s.edge())  # sheathed: this sticks out at the hip
+
+
+def slash(f, r, arc, wide):  # a crescent swept from top to bottom, hottest at the front of the sweep. 1:1 pixels, center of the canvas = the swordsman
+    n = int(r * 2 + 8); s = Spr(n); m = n / 2 - .5; h = math.radians(arc / 2); a0, a1 = ((-1, -.2), (-1, .55), (-.75, 1), (-.1, 1.05), (.45, 1.08))[f]; a0 *= h; a1 *= h; fat = (.8, 1, .8, .45, .2)[f]
+    for y in range(n):
+        for x in range(n):
+            a, d = math.atan2(y - m, x - m), math.hypot(x - m, y - m)
+            if not a0 <= a <= a1: continue
+            u = (a - a0) / (a1 - a0); w = wide * fat * (math.sin(min(1, u * 1.08) * math.pi * .5) ** 1.5 if u < .84 else ((1 - u) / .16) ** .7); out = r - (1 - u) * r * .05
+            if f > 2 and (x // 3 * 7 + y // 3 * 5) % 5 < f - 2: continue  # breaks up into blocks
+            if out - w <= d <= out: k = (out - d) / max(1, w); s.px(x, y, JADE[4] if k < .28 else JADE[3] if k < .5 else JADE[2] if k < .8 else JADE[1])
+    return s
+add("Samurai_slash", *[slash(f, 40, 125, 11) for f in range(5)]); add("Samurai_heavy", *[slash(f, 40, 190, 16) for f in range(5)])
+def wave(f):  # the crescent that flies off
+    s = Spr(26, 52)
+    for y in range(52):
+        q = (y - 25.5) / 25.6; x = 22 - 15 * q * q; w = (9 + f * 2) * (1 - q * q) ** .8
+        for i in range(math.ceil(w)): k = i / w; s.px(x - i, y, JADE[4] if k < .3 else JADE[3] if k < .5 else JADE[2] if k < .8 or (y + i + f) % 3 else JADE[1])
+    return s
+add("Samurai_wave", wave(0), wave(1))
+def aura(f):  # licks of green fire around him while he has stopped counting
+    s = Spr(46, 50)
+    for i in range(9):
+        x, h = 4 + i * 4.7, 17 + 15 * math.sin(i / 8 * math.pi) + 7 * math.sin(i * 2.4 + f * math.pi / 2); lean = (i - 4) * .5 + math.sin(f * math.pi / 2 + i) * 2
+        for k in range(int(h)): q = k / h; w = 4.2 * (1 - q) ** .7 * (.7 + .3 * math.sin(q * 9 + i + f * 1.6)); s.rect(x + lean * q - w, 47 - k, w * 2, 1, JADE[1] if q < .3 else JADE[2] if q < .75 else JADE[3])
+        for k in range(4 + i % 3 * 2, int(h * .62)): q = k / h / .62; w = 1.7 * (1 - q); s.rect(x + lean * q * .5 - w, 47 - k, w * 2, 1, JADE[3])
+        s.rect(x - 5, 47 - i % 2 * 2, 10, 3, "#00000000")
+    return s
+add("Samurai_aura", *[aura(f) for f in range(4)])
 
 
 def smooth(im):  # doubles a sprite, rounding stair steps (Scale2x)
@@ -399,4 +537,4 @@ def refine():
 def bobs(): return {f"{k}_{a}": [((p["x"] + p["lean"] * .8) / 2, p["y"] / 2) for p in ps] for k in HEROES for a, ps in anims(k).items()}
 
 if __name__ == "__main__":
-    for k in HEROES: preview([f"{k}_{a}" for a in ("idle", "run", "back", "dash", "quirk", "taunt", "cast", "throw", "hurt", "tired", "up", "down")], f"/tmp/h_{k}.png", 2, 8)
+    for k in HEROES: preview([f"{k}_{a}" for a in ("idle", "run", "back", "dash", "quirk", "taunt", "cast", "throw", "hurt", "tired", "up", "down", "cut1", "cut2", "cut3") if f"{k}_{a}" in SHEET], f"/tmp/h_{k}.png", 2, 8)

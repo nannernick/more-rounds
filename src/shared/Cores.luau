@@ -46,7 +46,7 @@ return {
 	},
 	Samurai = {
 		name = "RONIN", color = "#58e08a", tagline = "Counting to ten. At seven.",
-		gun = "LAST WARNING", gunDesc = "Katana. The angrier he is, the faster it gets", element = "CUTS THEM ONCE MORE",
+		gun = "LAST WARNING", gunDesc = "Katana. Faster the angrier he is", element = "CUTS THEM ONCE MORE",
 		slotNames = { barrel = "BLADE", mag = "HILT", grip = "SHEATH" },
 		hp = 125, walk = 22.5,
 		damage = 27, interval = 0.44, pellets = 1, spread = 0, jitter = 0, range = 10, speed = 200, pierce = 0,

@@ -14,6 +14,7 @@ local Sfx = require(script.Parent.Sfx)
 local Music = require(script.Parent.Music)
 local World = require(script.Parent.World)
 local Bullets = require(script.Parent.Bullets)
+local Melee = require(script.Parent.Melee)
 local Input = require(script.Parent.Input)
 local Gun = require(script.Parent.Gun)
 local Hud = require(script.Parent.Hud)
@@ -33,7 +34,7 @@ local hex = Draw.hex
 local root: BasePart? = nil
 local humanoid: Humanoid? = nil
 local aimPoint = Vector2.zero -- in studs
-local dashUntil, dashDir, lastDash = 0, Vector3.zero, -9
+local dashUntil, dashDir, lastDash, dashSpeed = 0, Vector3.zero, -9, T.DashSpeed
 local beamAt: number? = nil -- when to show the landing beam
 local fadeAt = -9 -- black wipe between floors
 
@@ -167,11 +168,11 @@ Input.action = function(name: string)
 		return
 	end
 	if name == "dash" then
-		if Hud.dashes >= 1 and Clock.now() - lastDash > T.DashTime + 0.05 and Game.left(Game.state.lock) <= 0 then
+		if Hud.dashes >= 1 and Clock.now() - lastDash > T.DashTime + 0.05 and Clock.now() >= dashUntil and Game.left(Game.state.lock) <= 0 then
 			local dir = if World.actor(me).skates and Skates.wish.Magnitude > 0.1 then Skates.wish else humanoid.MoveDirection
 			dashDir = if dir.Magnitude > 0.1 then dir.Unit else Vector3.new(math.cos(Game.aim), 0, math.sin(Game.aim))
 			lastDash = Clock.now()
-			dashUntil = lastDash + T.DashTime
+			dashUntil, dashSpeed = lastDash + T.DashTime, T.DashSpeed
 			Hud.dashes -= 1
 			World.actor(me).dashAt = lastDash
 			send("dash", dashDir.X, dashDir.Z)
@@ -179,7 +180,15 @@ Input.action = function(name: string)
 			Fx.dash(Game.pos.X, Game.pos.Z, dashDir.X, dashDir.Z, Game.color(Game.state.core))
 		end
 	elseif name == "ability" then
-		send("ability")
+		local dx, dz = math.cos(Game.aim), math.sin(Game.aim)
+		if Game.state.core == "Samurai" and Game.left(Game.state.ability) <= 0 then
+			-- Last Step moves you like a dash does, so it starts right away. It stops where the server says it stops.
+			local a, step = Game.Cores.Samurai.ability, Melee.reach(Game.pos.X, Game.pos.Z, dx, dz)
+			dashDir, dashSpeed, dashUntil = Vector3.new(dx, 0, dz), a.range / a.time, Clock.now() + a.time * step / a.range
+			Melee.step(World.actor(me), { x = Game.pos.X, z = Game.pos.Z, dx = dx, dz = dz }, World.enemies, Game.skins[me], true)
+			Game.state.ability = Game.state.abilityMax + Clock.now() - Game.stateAt
+		end
+		send("ability", dx, dz)
 	elseif name == "secondary" then
 		local at = aimPoint
 		if Input.mode ~= "keyboard" then
@@ -214,7 +223,7 @@ end)
 
 RunService.PreSimulation:Connect(function()
 	if root and not Clock.paused and Clock.now() < dashUntil then
-		root.AssemblyLinearVelocity = Vector3.new(dashDir.X * T.DashSpeed, root.AssemblyLinearVelocity.Y, dashDir.Z * T.DashSpeed)
+		root.AssemblyLinearVelocity = Vector3.new(dashDir.X * dashSpeed, root.AssemblyLinearVelocity.Y, dashDir.Z * dashSpeed)
 	end
 end)
 
@@ -266,10 +275,51 @@ local function updateAim()
 	end
 end
 
+-- One swing of a blade or a glove, the same size as Sim:swing makes it.
+local function swing()
+	local s, a = Game.state, World.actor(me)
+	local px, pz = Game.pos.X, Game.pos.Z
+	send("fire", Gun.shotId, Game.aim, px, pz)
+	local d: any = { aim = Game.aim, n = Gun.combo, fist = Gun.fists() }
+	if d.fist then
+		d.reach, d.arc = Game.Secondaries.Gloves.reach, Game.Secondaries.Gloves.arc
+	else
+		local core, heavy = Game.Cores[s.core], Gun.combo == 3
+		d.super = Game.left(s.super or 0) > 0
+		d.reach = s.stats.range * (if d.super then core.super.reach else 1) * (if heavy then core.melee.heavyReach else 1)
+		d.arc = if heavy then core.melee.heavyArc else core.melee.arc
+	end
+	Melee.swing(a, d, Game.skins[me], true)
+	local hits = Melee.hits(World.enemies, px, pz, d)
+	local heavy = d.n == 3
+	for _, e in hits do
+		local dx, dz = e.x - px, e.z - pz
+		local far = math.max(0.1, math.sqrt(dx * dx + dz * dz))
+		World.flash(e, dx / far, dz / far, if heavy then 7 elseif d.fist then 5 else 4)
+		Melee.mark(a, e, d, true)
+	end
+	if #hits > 0 then
+		-- The blade catches for a blink.
+		World.hold(if heavy then 0.07 elseif d.super then 0.02 else 0.035)
+		if d.fist then
+			Sfx.play(if heavy then "slam" else "thud", if heavy then 0.6 else 1.2, if heavy then 1.5 else 1.35, hits[1].x, hits[1].z)
+		else
+			Sfx.play("slash_hit", if d.super then 0.75 else 1, if heavy then 0.8 else 1, hits[1].x, hits[1].z)
+		end
+		if heavy then
+			View.addShake(if d.super then 0.2 else 0.4)
+		end
+	end
+end
+
 local function updateGun(dt: number)
 	local s = Game.state
 	local wasPowered = Gun.power
-	if not Gun.step(dt, Input.firing) then
+	if not Gun.step(dt, Input.firing and Clock.now() >= (World.actor(me).stepUntil or 0) + 0.06) then
+		return
+	end
+	if Gun.melee() then
+		swing()
 		return
 	end
 	local px, pz, a = Game.pos.X, Game.pos.Z, Game.aim
@@ -410,6 +460,20 @@ function on.state(s: any)
 	if before and before.core == s.core and s.hp > before.hp + 7 then
 		Sfx.play("heal")
 	end
+	if s.stats.melee and before and before.core == s.core then
+		-- The bar is heard filling up, a step for every tenth.
+		local was, is = before.rage or 0, s.rage or 0
+		if s.super <= 0 and is > was and is // 10 > was // 10 then
+			Sfx.play("rage_up", 0.6 + is / 250, 0.75 + is / 110)
+		end
+		if s.super > 0 then
+			World.actor(me).superUntil = Clock.now() + s.super -- kills can add to it
+		end
+	end
+	if before and (before.gloves or 0) > 0 and s.gloves <= 0 then
+		World.actor(me).glovesUntil = 0
+		Sfx.play("loaded")
+	end
 	if not before or before.core ~= s.core then
 		Gun.reset()
 		Hud.dashes = s.stats.dashes
@@ -537,7 +601,7 @@ function on.damage(list: { any })
 			Fx.number(e.id, d[2], e.x, e.z, d[3], mine)
 			if d[3] ~= "burn" then
 				World.flash(e)
-				if mine then
+				if mine and not (e.slicedAt and Clock.now() - e.slicedAt < 0.3) then -- a blade has its own sound
 					Sfx.play(if d[3] == "crit" then "crit" elseif e.flags // 16 % 2 == 1 then "shield" else "hit", nil, nil, e.x, e.z)
 				end
 			end
@@ -554,6 +618,17 @@ function on.shot(d: any)
 	end
 end
 
+-- Your own swings are drawn before the server knows about them.
+function on.swing(d: any)
+	if d.key ~= me then
+		Melee.swing(World.actor(d.key), d, Game.skins[d.key], false)
+	end
+end
+
+function on.wave_cut(d: any)
+	Melee.wave(d, Game.skins[d.key], d.key == me)
+end
+
 function on.dash(d: any)
 	if d.key ~= me then
 		World.actor(d.key).dashAt = Clock.now()
@@ -568,6 +643,30 @@ end
 
 function on.buff(d: any)
 	local a = World.actor(d.key)
+	if d.kind == "super" or d.kind == "gloves" then
+		local mine = d.key == me
+		a[d.kind .. "Until"] = Clock.now() + d.time
+		if mine and Game.state then
+			Game.state[d.kind] = d.time + Clock.now() - Game.stateAt
+		end
+		if d.kind == "super" then
+			Melee.superStart(a, Game.skins[d.key], mine)
+			if mine then
+				Music.dip(0.6, 0.5)
+				later(0.62, nil, function()
+					World.hold(0.09)
+				end)
+			end
+		else
+			a.swing = nil
+			if a.buff == "lockdown" then -- the turret form ends here
+				a.buffUntil = 0
+			end
+			Sfx.play("insert", if mine then 1 else 0.4)
+			Fx.burst(a.x, a.z, hex("#d8283a"), 8, 12)
+		end
+		return
+	end
 	a.buff, a.buffAt, a.buffUntil = d.kind, Clock.now(), Clock.now() + d.time
 	if d.kind == "lockdown" then
 		View.addShake(0.8)
@@ -579,7 +678,13 @@ function on.buff(d: any)
 end
 
 function on.buffend(d: any)
-	World.actor(d.key).buffUntil = 0
+	local a = World.actor(d.key)
+	if (a.superUntil or 0) > 0 then
+		a.superUntil = 0
+		Melee.superEnd(a, Game.skins[d.key], d.key == me)
+		return
+	end
+	a.buffUntil = 0
 end
 
 function on.drone(d: any)
@@ -1031,7 +1136,10 @@ function on.unwarn(d: any)
 end
 
 function on.unbullet(d: any)
-	Bullets.removeEnemy(d.id)
+	local x, z = Bullets.removeEnemy(d.id, d.cut)
+	if x then
+		Sfx.play("deflect", nil, nil, x, z)
+	end
 end
 
 function on.scrap(d: any)
@@ -1055,6 +1163,12 @@ function on.unscrap(d: any)
 end
 
 function on.cast(d: any)
+	if d.core == "Samurai" then
+		if d.key ~= me then
+			Melee.step(World.actor(d.key), d, World.enemies, Game.skins[d.key], false)
+		end
+		return
+	end
 	Fx.cast(d)
 	Sfx.play(({ Fire = "boom", Frost = "ice", Storm = "overcharge", Blood = "heal" })[d.core] or "lockdown", if d.key == me then 1 else 0.6)
 	World.actor(d.key).castAt = Clock.now()

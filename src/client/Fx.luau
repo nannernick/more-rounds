@@ -14,7 +14,7 @@ local numbers: { any } = {}
 local WHITE = Color3.new(1, 1, 1)
 local COLORS: { [string]: string } = {
 	Fire = "#ff6a2b", Frost = "#67d8ff", Storm = "#b78bff", Steel = "#ffc93c", ice = "#8fe6ff", shock = "#c79bff", burn = "#ff9a2b",
-	boom = "#ffe27a", enemy = "#ff3d55", hit = "#ffffff", crit = "#ffc93c", Blood = "#ff3a5a", Toxic = "#b4ff4a",
+	boom = "#ffe27a", enemy = "#ff3d55", hit = "#ffffff", crit = "#ffc93c", Blood = "#ff3a5a", Samurai = "#58e08a", Toxic = "#b4ff4a",
 }
 function Fx.color(name: string): Color3
 	return hex(COLORS[name] or "#ffffff")
@@ -667,7 +667,7 @@ function Fx.impact(core: string, x: number, z: number, angle: number, mine: bool
 	local small = not mine or core == "Steel" or core == "Storm"
 	Fx.extra(0.15, function(l, t)
 		local sx, sy = View.screen(x, z)
-		l:sprite("hit_" .. core, sx, sy, 1589, { frame = t * 4 + 1, scale = if small then 0.7 elseif core == "Blood" then 0.8 else 1, rot = if core == "Blood" then math.deg(angle) else 0, alpha = if mine then 1 else 0.5 })
+		l:sprite("hit_" .. core, sx, sy, 1589, { frame = t * 4 + 1, scale = if small then 0.7 elseif core == "Blood" or core == "Samurai" then 0.8 else 1, rot = if core == "Blood" or core == "Samurai" then math.deg(angle) else 0, alpha = if mine then 1 else 0.5 })
 	end)
 	if mine then
 		Fx.sparks(x, z, angle + math.pi, Fx.color(core), if core == "Fire" then 1 else 2)

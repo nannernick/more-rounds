@@ -336,8 +336,12 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 			s.slack = math.min(90, s.slack + T.DashSpeed * T.DashTime + 6)
 		end
 	end,
-	ability = function(plr)
-		at(plr):ability(plr)
+	ability = function(plr, s, dx, dz)
+		-- Last Step crosses the room: give it the distance, like a dash.
+		local game_ = at(plr)
+		if num(dx) and num(dz) and game_:ability(plr, dx, dz) then
+			s.slack = math.min(90, s.slack + defs.Cores[game_.players[plr].core].ability.range + 6)
+		end
 	end,
 	secondary = function(plr, _, x, z)
 		if num(x) and num(z) then

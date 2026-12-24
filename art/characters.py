@@ -213,6 +213,8 @@ BASE = {key: draw(STAND, 0, 0).thick().im for key, draw in (("Fire", cinder), ("
 import heroes  # Nocturne never had a small version, so shrink the real one
 b_ = SHEET["Blood_idle"][0]; x_, y_ = b_.width // 2 - 48, b_.height // 2 - 40
 BASE["Blood"] = b_.crop((x_, y_, x_ + 96, y_ + 80)).resize((48, 40), 0)
+b_ = SHEET["Samurai_idle"][0]; x_, y_ = b_.width // 2 - 48, b_.height // 2 - 40
+BASE["Samurai"] = b_.crop((x_, y_, x_ + 96, y_ + 80)).resize((48, 40), 0)
 add("Steel_turret", turret_form(0).thick(), turret_form(1).thick(), turret_form(0, 1).thick(), turret_form(1, 2).thick())
 
 if __name__ == "__main__":

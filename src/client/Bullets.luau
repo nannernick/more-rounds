@@ -39,13 +39,32 @@ function Bullets.enemy(list: { any })
 	end
 end
 
-function Bullets.removeEnemy(id: number)
+-- cut: by a blade. It falls apart in two halves.
+function Bullets.removeEnemy(id: number, cut: boolean?): (number?, number?)
 	local b = enemyShots[id]
 	if b then
 		local age = Clock.foe() - b.at
+		if cut then
+			local x, z, a = b.x + b.vx * age, b.z + b.vz * age, math.atan2(b.vz, b.vx)
+			local dx, dz = math.cos(a), math.sin(a)
+			Fx.extra(0.3, function(l, t)
+				local sx, sy = View.screen(x + b.vx * 0.05 * t, z + b.vz * 0.05 * t)
+				for half = 0, 1 do
+					local side = half * 2 - 1
+					local away = 2 + 11 * (1 - (1 - t) ^ 2)
+					l:sprite("orb", sx - dz * side * away, sy + dx * side * away + 14 * t * t, 1582, { cut = { 1, 2, half }, rot = math.deg(a) + side * t * 200, alpha = if t > 0.6 then (1 - t) * 2.5 else 1 })
+				end
+				if t < 0.4 then
+					l:line(sx - dx * 9, sy - dz * 9, sx + dx * 9, sy + dz * 9, 2 * (1 - t * 2.5) + 0.5, Color3.new(1, 1, 1), 1582, 1 - t * 2)
+				end
+			end)
+			enemyShots[id] = nil
+			return x, z
+		end
 		Fx.burst(b.x + b.vx * age, b.z + b.vz * age, Fx.color("enemy"), 3, 10)
 		enemyShots[id] = nil
 	end
+	return nil, nil
 end
 
 function Bullets.clear(onlyEnemy: boolean?)

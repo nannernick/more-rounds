@@ -419,6 +419,7 @@ load = function(path: string)
 		source = source:gsub("\n(\t+)label([%.%[])", "\n%1WROTE() label%2")
 		source = source:gsub("label%.ImageContent = content", 'local _, _, exact = Sheet.get(sheet, if white then "white" else skin or "color") label:SetAttribute("White", white == true and exact) label:SetAttribute("Sheet", sheet) label:SetAttribute("Skin", if exact then skin else nil)')
 	end
+	source = source:gsub("Players%.LocalPlayer", "Players:GetPlayers()[1]") -- a property hands out a copy, which is another table key
 	source = source:gsub("label%.ImageContent = content", ""):gsub("Enum%.CreateContentResult%.Success", '"Success"')
 	env.SHARED = shared
 	local result = luau.load(source, { debugName = file, environment = env })()
@@ -535,6 +536,7 @@ local cost = { frames = 0, labels = 0, writes = 0, most = 0, mostWrites = 0, sec
 -- Runs 1-4 exercise the menus, then one run per later chapter. The last one is allowed to die.
 local CORES = { "Fire", "Storm", "Frost", "Steel", "Blood", "Blood", "Fire", "Frost", "Storm", "Blood", "Steel", "Fire" }
 local CHAPTER = { 1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 8 }
+CORES[6] = "Samurai"
 local ONE = process.args[1] ~= nil
 if ONE then
 	CORES, CHAPTER = { process.args[1] }, { tonumber(process.args[2]) or 1 }
@@ -783,6 +785,7 @@ local function learn(screen: string, s: any, info: any): (number, number)
 	end
 	return 0, 0
 end
+local GIVE = process.args[3] -- a secondary to carry all the time
 local SPOT = { Fire = { -178, 88 }, Storm = { 178, 88 }, Frost = { -178, 192 }, Steel = { 178, 192 }, Blood = { 0, 192 } }
 local arcadeAt = clock
 local lastScreen = ""
@@ -1236,8 +1239,12 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 			if at and at > 0.55 and not Gun.tried and math.random() < 0.6 then
 				press("R")
 			end
+			if GIVE and s.secondary ~= GIVE then
+				Server.players[me].secondary = nil
+				Server:takeSecondary(Server.players[me], GIVE, 0, 0)
+			end
 			local flow = Server:steer({ x = pos.X, z = pos.Z, radius = 1.4 }, best.x, best.z)
-			if bestD > 13 then
+			if bestD > (if Gun.melee() then best.radius + 5 else 13) then
 				gx, gz = Server:steer({ x = pos.X, z = pos.Z, radius = 1.4 }, best.x, best.z)
 			end
 			assert(flow)
@@ -1286,6 +1293,33 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 				once("dazed_" .. b.kind, now < (b.dazedUntil or 0) - 0.5)
 			end
 			once("boss_hurt_" .. (info.boss or ""), World.boss ~= nil and World.boss.hp < 0.3 and World.boss.flags // 8 % 2 == 1)
+			do -- melee
+				if core == "Samurai" and (mine.stepUntil or 0) > 0 and clock > mine.stepUntil + 0.15 and mine.checked ~= mine.stepUntil then
+					mine.checked = mine.stepUntil
+					local p = Server.players[me]
+					assert((p.x - pos.X) ^ 2 + (p.z - pos.Z) ^ 2 < 25, "Last Step was undone by the movement check")
+				end
+				local t, sw = load("src/client/Clock").now(), mine.swing
+				local n = 0
+				for _, foe in World.enemies do
+					n += if (foe.x - pos.X) ^ 2 + (foe.z - pos.Z) ^ 2 < 196 then 1 else 0
+				end
+				if sw then
+					local kind = if sw.fist then "punch" elseif sw.super then "super_cut" else "cut"
+					for i, k in { 0.15, 0.45, 0.8 } do
+						once(`{kind}{sw.n}{("abc"):sub(i, i)}_{core}`, n >= 2 and (t - sw.at) / sw.time > k and (t - sw.at) / sw.time < k + 0.25)
+					end
+				end
+				for i, at in { 0.3, 0.66, 0.8 } do
+					once(`super{i}_{core}`, mine.superAt ~= nil and t - mine.superAt > at and t - mine.superAt < at + 0.1)
+				end
+				once("super_end_" .. core, mine.sheatheAt ~= nil and t - mine.sheatheAt > 0.2)
+				once("rage_" .. core, (s.rage or 0) > 85 and s.super <= 0)
+				once("furious_" .. core, s.gloves > 0 and s.fury >= 100)
+				for i, at in { 0.02, 0.12, 0.2, 0.37, 0.45 } do
+					once(`step{i}_{core}`, mine.stepUntil ~= nil and mine.castAt ~= nil and t - mine.castAt > at and t - mine.castAt < at + 0.05 and n >= 1)
+				end
+			end
 			once("dash_" .. core, load("src/client/Clock").now() - mine.dashAt < 0.12)
 			once("unique_" .. (s.unique or "none"), s.unique ~= nil and count >= 4 and clock - lastClick > 1.5)
 			local gameNow = load("src/client/Clock").now()

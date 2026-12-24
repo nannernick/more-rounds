@@ -91,6 +91,12 @@ def nocturne(r):  # wide hat, collar, one fang
     r.poly(60, (27, 30), (23, 52), (28, 54), (31, 34)); r.oval(190, 37, 27, 24, 4); r.oval(110, 37, 25, 21, 2); r.poly(180, (24, 26), (26, 12), (36, 15), (46, 11), (49, 26)); r.rect(90, 25, 22, 24, 4); r.poly(230, (32, 20), (37, 23), (42, 20), (40, 27), (37, 25), (34, 27))
 
 
+def ronin(r):  # wide straw hat, scarf, a sword over the shoulder
+    r.line(170, 60, 12, 46, 40, w=3); r.line(230, 60, 12, 50, 32); r.poly(120, (24, 34), (24, 44), (30, 50), (48, 50), (50, 34)); r.poly(60, (22, 33), (22, 40), (46, 40), (48, 33)); r.poly(235, (24, 34), (31, 37), (31, 39), (25, 38))
+    r.poly(170, (20, 41), (50, 39), (54, 50), (48, 56), (24, 55)); r.poly(145, (48, 42), (66, 46), (60, 50), (68, 56), (50, 52)); [r.line(100, 22, 45 + k * 4, 50, 43 + k * 4) for k in range(3)]; r.poly(110, (28, 55), (50, 55), (54, 62), (24, 62))
+    r.poly(185, (10, 35), (34, 13), (39, 13), (62, 33), (58, 37), (14, 38)); [r.line(130, 35 - k * 6, 14 + k * 5, 38 + k * 6, 14 + k * 5) for k in range(1, 5)]; r.poly(235, (14, 34), (34, 15), (30, 24)); r.poly(60, (18, 38), (20, 33), (22, 38)); r.poly(60, (50, 37), (53, 31), (54, 36))
+
+
 def back(r):  # a round in a wreath
     r.rect(180, 32, 26, 10, 22); r.poly(210, (32, 26), (33, 19), (36, 15), (38, 15), (40, 19), (41, 26)); r.rect(110, 32, 26, 10, 1); r.rect(215, 31, 46, 12, 3); r.rect(80, 32, 44, 10, 1)
     for side in (-1, 1):
@@ -98,8 +104,8 @@ def back(r):  # a round in a wreath
             a = math.pi / 2 + side * (.45 + k * .36); x, y = C + math.cos(a) * 18, C + math.sin(a) * 18; r.oval(170 if k % 2 else 140, x, y, 3, 2.2)
 
 
-TINT = {"Fire": "#f0803a", "Storm": "#a987ee", "Frost": "#9cc8e6", "Steel": "#b98a58", "Blood": "#d8405a"}
-NAMES = {"Fire": ("CINDER", cinder), "Storm": ("VOLT", volt), "Frost": ("MORTICIAN", mortician), "Steel": ("TETANUS", tetanus), "Blood": ("NOCTURNE", nocturne)}
+TINT = {"Fire": "#f0803a", "Storm": "#a987ee", "Frost": "#9cc8e6", "Steel": "#b98a58", "Blood": "#d8405a", "Samurai": "#5fbf8c"}
+NAMES = {"Fire": ("CINDER", cinder), "Storm": ("VOLT", volt), "Frost": ("MORTICIAN", mortician), "Steel": ("TETANUS", tetanus), "Blood": ("NOCTURNE", nocturne), "Samurai": ("RONIN", ronin)}
 for k, (name, draw) in NAMES.items():
     # Draw the portrait full size, then shrink it so the lettering around the rim stays clear.
     art = Relief(); draw(art); k2 = round(N * .84)
