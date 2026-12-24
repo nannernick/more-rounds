@@ -698,6 +698,11 @@ function World.drawEnemies(l: any)
 			local breath = math.sin(now * (if e.hp < 0.34 then 6 elseif e.hp < 0.67 then 4 else 2.4)) * 0.018
 			wide, tall = wide * (1 - breath), tall * (1 + breath)
 			lean = if e.kind == "LadyLuck" then 0 elseif wind then -2 * e.facing elseif charging then 6 * e.facing else math.sin(now * 1.7) * 1.2
+			if now < (e.dazedUntil or 0) then -- slumped
+				tall *= 0.93
+				cy += art * scale * 0.035
+				lean = if e.kind == "LadyLuck" then 0 else math.sin(now * 3) * 4
+			end
 			if e.hp < 0.67 and not wind then
 				cx += math.floor(math.sin(now * 43) * (if e.hp < 0.34 then 1.4 else 0.6) + 0.5)
 			end

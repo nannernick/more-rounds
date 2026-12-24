@@ -639,8 +639,156 @@ for _, id in defs.Run.Bosses do
 		end
 		assert(world.bossPhase == phase, `{id} did not reach phase {phase}`)
 	end
-	check(id .. " gets through all three phases", next(used) ~= nil and defs.Enemies[defs.Enemies[id].minion] ~= nil)
+	check(id .. " gets through all three phases", next(used) ~= nil and (not used.summon or defs.Enemies[defs.Enemies[id].minion] ~= nil))
 end
+
+-- Boss fights: every attack is there, warned about and followed by a break.
+local seenBy: { [string]: string } = {}
+for _, id in defs.Run.Bosses do
+	local d = defs.Enemies[id]
+	local early = {}
+	for phase, pattern in d.patterns do
+		for _, attack in pattern do
+			check(`{id} knows how to do {attack}`, Sim.BossAttacks[attack] ~= nil)
+			check(`only one boss does {attack}`, attack == "summon" or attack == "charge" or (seenBy[attack] or id) == id)
+			seenBy[attack] = id
+			early[attack] = early[attack] or phase
+		end
+	end
+	check(id .. " opens its last phase with something new", early[d.patterns[3][1]] == 3 and #d.rage == 2)
+	for _, players in { 1, 4 } do
+		local s = setup("Storm")
+		for i = 2, players do
+			s:addPlayer(i, "p" .. i)
+			s:selectCore(i, "Storm")
+		end
+		s.phase, s.pendingSpawns, s.floor = "combat", 1, 5
+		s.boxes = defs.Rooms.Boss[1]
+		local boss, calm, minions = nil, s.time, 0
+		local strike, laser, shoot = s.strike, s.laser, s.shoot
+		s.strike = function(_, x, z, r, delay, dmg)
+			assert(delay >= 0.7, `{id}: a circle with only {delay} s of warning`)
+			assert(s.time > calm + 0.6, `{id}: attacked while arriving or raging`)
+			return strike(s, x, z, r, delay, dmg)
+		end
+		s.laser = function(_, x, z, a, len, w, delay, dmg, color)
+			assert(delay >= 0.7, `{id}: a beam with only {delay} s of warning`)
+			return laser(s, x, z, a, len, w, delay, dmg, color)
+		end
+		s.shoot = function(_, x, z, a, speed, dmg, r, look)
+			assert(speed <= 34, `{id}: bullets too fast to dodge`)
+			if (x - boss.x) ^ 2 + (z - boss.z) ^ 2 > 1 and look ~= "rat" and look ~= "petal" then -- those two run along a marked lane or leave a pod
+				for _, q in s.players do
+					assert((q.x - x) ^ 2 + (q.z - z) ^ 2 > 4.9 ^ 2, `{id}: a bullet appeared on top of somebody`)
+				end
+			end
+			return shoot(s, x, z, a, speed, dmg, r, look)
+		end
+		boss = s:spawn(id, false, 0, -4)
+		for _, q in s.players do
+			q.hp, q.maxHp = 1e9, 1e9
+			q.x, q.z = -30 + q.key * 14, 18 - q.key * 3
+		end
+		for phase = 1, 3 do
+			boss.hp = boss.maxHp * (1.05 - phase / 3)
+			local rested = false
+			for _ = 1, 30 * 28 do
+				for _, helper in s.enemies do
+					if helper ~= boss then
+						helper.frozenUntil = math.huge -- only the boss is on trial
+					end
+				end
+				local was = boss.bossPhase
+				s:step(1 / 30)
+				if boss.bossPhase ~= was then
+					calm = s.time
+				end
+				rested = rested or boss.state == "dazed" and boss.bossPhase == phase
+				minions = math.max(minions, s.enemyCount - 1 + s.pendingSpawns - 1)
+				assert(math.abs(boss.x) <= defs.Tuning.Half.x and math.abs(boss.z) <= defs.Tuning.Half.z, `{id} left the room`)
+				assert(#s.bullets < 180, `{id}: too many bullets`)
+			end
+			assert(rested, `{id} never stops for breath in phase {phase}`)
+		end
+		check(`{id} keeps its helpers within bounds`, minions <= 6 + 2 * (players - 1))
+	end
+end
+local function lone(id: string, phase: number, x: number, z: number): (any, any, any)
+	local s, q = setup("Storm")
+	local boss = s:spawn(id, false, x, z)
+	boss.small, boss.bossPhase, boss.hurry, boss.nextAttack, boss.hp = false, phase, 1, math.huge, boss.maxHp * (1.05 - phase / 3)
+	q.hp, q.maxHp = 1e9, 1e9
+	return s, q, boss
+end
+local bull
+sim, p, bull = lone("Grinder", 1, 0, 0)
+p.x, p.z = 20, 0
+Sim.BossAttacks.ram(sim, bull, p)
+wait(sim, 0.8)
+p.z = 10
+wait(sim, 1.2)
+check("stepping aside makes the Grinder hit the wall and see stars", bull.x > 42 and bull.state == "dazed" and p.hp == 1e9)
+local ghost
+sim, p, ghost = lone("Stowaway", 3, 0, 0)
+Sim.BossAttacks.echo(sim, ghost, p)
+for i = 1, 30 * 6 do -- 16 studs per second in a wide circle
+	p.x, p.z = math.cos(i / 30) * 16, math.sin(i / 30) * 16
+	sim:step(1 / 30)
+end
+check("whoever keeps walking is never hit by the echo", p.hp == 1e9)
+p.x, p.z = 0, 20
+Sim.BossAttacks.echo(sim, ghost, p)
+wait(sim, 2)
+check("whoever stands still is", p.hp < 1e9)
+local rolled
+sim, p, rolled = lone("LadyLuck", 3, 0, 0)
+local reel, rings = 0, {}
+sim.emit = function(name: string, d: any)
+	if name == "jackpot" then
+		reel = d.n
+	end
+end
+local shoot = sim.shoot
+sim.shoot = function(...)
+	rings[sim.time] = true
+	return shoot(...)
+end
+local function count(): number
+	local n = 0
+	for _ in rings do
+		n += 1
+	end
+	return n
+end
+for _ = 1, 12 do
+	table.clear(rings)
+	Sim.BossAttacks.jackpot(sim, rolled, p)
+	wait(sim, 4)
+	assert(count() == reel and reel >= 1 and reel <= 4, "the reels must show the number of rings")
+end
+table.clear(rings)
+Sim.BossAttacks.sevens(sim, rolled, p)
+wait(sim, 5.5)
+check("three sevens pay seven rings, then she is broke", reel == 7 and count() == 7 and rolled.state == "dazed")
+table.clear(rings)
+rolled.state = "move"
+rolled.bossPhase = 2
+rolled.hp = rolled.maxHp * 0.6
+Sim.BossAttacks.jackpot(sim, rolled, p)
+rolled.hp = rolled.maxHp * 0.2
+wait(sim, 2.5)
+check("losing a phase calls off the attack it was in", count() == 0 and rolled.bossPhase == 3)
+local worm2
+sim, p, worm2 = lone("SandWorm", 3, 0, 0)
+p.x, p.z = 10, 5
+Sim.BossAttacks.hunt(sim, worm2, p)
+local far = 0
+for _ = 1, 30 * 10 do
+	local x, z = worm2.x, worm2.z
+	sim:step(1 / 30)
+	far += if worm2.state == "charge" then math.sqrt((worm2.x - x) ^ 2 + (worm2.z - z) ^ 2) else 0
+end
+check("the hunt crosses the room three times", far > 120 and not worm2.fly)
 
 -- Rooms: every layout, mirrored too, leaves the doors and all of its floor reachable for a large enemy.
 do
