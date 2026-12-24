@@ -10,6 +10,7 @@ local World = require(script.Parent.World)
 local Tip = require(script.Parent.Tip)
 local Hud = require(script.Parent.Hud)
 local Book = require(script.Parent.Book)
+local Lessons = require(script.Parent.Lessons)
 local Options = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Options"))
 local hex = Draw.hex
 
@@ -24,6 +25,7 @@ local tapped: string? = nil -- the button a finger is on
 local buttons: { any } = {}
 local lastButtons: { any } = {}
 local screen, screenAt = "", 0
+local quietUntil = 0 -- no clicks before this: a screen came up under somebody's finger
 local turned = 0 -- bumper press: previous or next character, for one frame
 local wipeAt = -9 -- blocky wipe between two pages
 local introAt, INTRO = -9, 1.55 -- chest opening: when it started and how long until the cards land
@@ -47,7 +49,7 @@ local function button(id: string, x: number, y: number, w: number, h: number): (
 	end
 	local clicked = false
 	-- Short lock so a held trigger doesn't choose something the instant a screen appears.
-	if os.clock() - screenAt > 0.3 then
+	if os.clock() - screenAt > 0.3 and os.clock() > quietUntil then
 		clicked = if Input.mode == "gamepad" then over and Input.accept else over and Input.click ~= nil
 	end
 	if clicked then
@@ -195,6 +197,7 @@ end
 local inserted: string? = nil -- the coin on its way into the slot
 local insertedAt = 0
 local coinSent = false
+local toTraining = false -- that coin goes to the training floor
 local coinStep = 0 -- which part of the coin toss has made its sound
 local selected = 1 -- which character's coin is in front
 local wheel = 1 -- animated position of the carousel, follows `selected`
@@ -210,6 +213,11 @@ function Menu.selected(): string
 	return Game.Cores.Order[(selected - 1) % #Game.Cores.Order + 1]
 end
 
+-- Tosses the coin in. training: to the training floor instead of the chosen chapter.
+local function insertCoin(core: string, training: boolean)
+	inserted, insertedAt, coinSent, coinStep, toTraining = core, os.clock(), false, 0, training
+end
+
 function Menu.resetArcade()
 	inserted, coinSent = nil, false
 end
@@ -220,6 +228,7 @@ function Menu.notice(text: string, tone: Color3?)
 	noticeText, noticeAt, noticeTone = text, os.clock(), tone or BAD
 end
 
+local asked = false -- whether a newcomer has been offered the training
 local again: any = nil -- { core, chapter, nightmare, at }: the results screen asked for another run right away
 
 -- True from clicking a coin until the run is on screen.
@@ -340,7 +349,7 @@ local function arcade(l: any)
 			if now - again.at < 4 and again.chapter <= best + 1 then
 				selected = table.find(Game.Cores.Order, again.core) or selected
 				wheel, switchedAt, chapter, nightmare = selected, now, again.chapter, again.nightmare
-				inserted, insertedAt, coinSent, coinStep = again.core, now, false, 0
+				insertCoin(again.core, false)
 			end
 			again = nil
 		end
@@ -401,8 +410,11 @@ local function arcade(l: any)
 			Menu.open("settings")
 		elseif press(l, "controls", "CONTROLS", w - 78, 31, 70, 20, SLATE, 60) then
 			Menu.open("controls")
-		elseif press(l, "book", "COLLECTION", w - 78, 54, 70, 20, if next(Game.unread) then GOLD else SLATE, 60) then
+		elseif press(l, "book", "COLLECTION", w - 78, 77, 70, 20, if next(Game.unread) then GOLD else SLATE, 60) then
 			Menu.open("book")
+		elseif press(l, "training", "TRAINING", w - 78, 54, 70, 20, if newcomer and now % 1 < 0.5 then GOLD else SLATE, 60) then
+			asked = true
+			insertCoin(Menu.selected(), true)
 		end
 	end
 
@@ -492,10 +504,14 @@ local function arcade(l: any)
 		if Game.progress then
 			level, into, need = Game.Progress.level(Game.progress.xp[id])
 		end
-		l:rect(x - 32, floorY + 9, 64, 18, INK, 30, 0.72 * (1 - slide))
-		l:rect(x - 28, floorY + 22, 56, 3, hex("#3a3448"), 31, 1 - slide)
-		l:rect(x - 28, floorY + 22, math.max(1, 56 * (if level >= Game.Progress.MaxLevel then 1 else into / need)), 3, hex("#7fdcff"), 32, 1 - slide)
-		l:text(`LEVEL {level}`, x, floorY + 12, 31, if level > 0 then GOLD else DIM, { align = "c", alpha = 1 - slide })
+		local next_ = Game.Progress.nextSlot(level)
+		local goal = if next_ then `LV {next_.level}: {slotName(id, next_)} SLOT` else "ALL SLOTS OPEN"
+		local wide = math.max(64, Draw.textWidth(goal) + 10)
+		l:rect(x - wide / 2, floorY + 3, wide, 28, INK, 30, 0.78 * (1 - slide))
+		l:text(`LEVEL {level}`, x, floorY + 6, 31, if level > 0 then GOLD else DIM, { align = "c", alpha = 1 - slide })
+		l:rect(x - wide / 2 + 5, floorY + 16, wide - 10, 3, hex("#3a3448"), 31, 1 - slide)
+		l:rect(x - wide / 2 + 5, floorY + 16, math.max(1, (wide - 10) * (if level >= Game.Progress.MaxLevel then 1 else into / need)), 3, hex("#7fdcff"), 32, 1 - slide)
+		l:text(goal, x, floorY + 22, 31, if next_ then TEXT else DIM, { align = "c", alpha = 1 - slide })
 	end
 
 	-- the coin carousel, spinning in front of the coin door
@@ -563,7 +579,11 @@ local function arcade(l: any)
 		if not coinSent and t >= SINKS + 0.26 then
 			coinSent = true
 			Sfx.play("start")
-			Menu.send("core", inserted, chapter, nightmare)
+			if toTraining then
+				Menu.send("train", inserted)
+			else
+				Menu.send("core", inserted, chapter, nightmare)
+			end
 		end
 	else
 		local over, click = button("coin", cx - 50, coinY - 50, 100, 100)
@@ -611,7 +631,11 @@ local function arcade(l: any)
 		elseif Input.nav and Input.nav.X ~= 0 and (Input.mode ~= "gamepad" or focus == "coin") then
 			cycle(Input.nav.X)
 		elseif click or (Input.mode == "keyboard" and Input.accept and os.clock() - screenAt > 0.3) then
-			inserted, insertedAt, coinSent, coinStep = Menu.selected(), now, false, 0
+			if Game.progress and Game.Progress.isNew(Game.progress) and not asked then
+				Menu.open("first")
+			else
+				insertCoin(Menu.selected(), false)
+			end
 		end
 	end
 	if dive > 0.7 then
@@ -1028,7 +1052,17 @@ local function shop(l: any)
 	end
 end
 
+local resultsFor: any = nil -- the results `Menu.resultsAt` belongs to
 local tallied, countedAt, levelSeen, levelledAt = 0, -9, 0, -9 -- results: rewards that have landed, last counting tick, level reached by the bar
+local after: string? = nil -- the button they pressed on the results screen while something was still waiting to be seen
+local hurry = false -- show what is waiting right away
+local SHOWN = 2.7 -- the results have played after this many seconds
+-- Slots to celebrate, then parts to put on. They come up over the results once those have played.
+local function waiting(): string?
+	local s = Game.state
+	return if #Game.opened > 0 then "milestone" elseif s and s.core and s.choice and s.choice.kind == "part" then "offer" else nil
+end
+
 local function results(l: any)
 	local r, s, P = Menu.results, Game.state, Game.Progress
 	local cx, now = Draw.width / 2, os.clock()
@@ -1171,7 +1205,7 @@ local function results(l: any)
 	tallied = landed
 	if #rewards == 0 then
 		l:panel(rx, 58, rw, 60, 110, LINE, PLUM)
-		for i, line in { "NOTHING TO TAKE HOME", "BEAT A FLOOR'S BOSS FOR", "GUN PARTS AND TICKETS" } do
+		for i, line in { "NOTHING TO TAKE HOME", "BEAT A FLOOR'S BOSS FOR", "XP, TICKETS AND PARTS" } do
 			l:text(line, rx + rw / 2, 60 + i * 12, 120, if i == 1 then TEXT else DIM, { align = "c" })
 		end
 	end
@@ -1181,23 +1215,241 @@ local function results(l: any)
 	end
 
 	-- what now
+	local pressed = after
 	if press(l, "menu", "MAIN MENU", left, 232, 110, 26, SLATE, 110) then
-		Menu.send("restart")
+		pressed = "menu"
 	end
 	local go = if r.win then r.chapter + 1 else r.chapter
 	local dark = r.nightmare and (not r.win or Game.progress ~= nil and go <= Game.progress.best)
 	local tone = if dark then BAD else GOLD
 	if press(l, "again", if r.win then `PLAY CHAPTER {go}: {Game.zone(go).short}` else "TRY AGAIN", left + 116, 232, 340, 26, if now % 0.8 < 0.4 then tone else tone:Lerp(WHITE, 0.35), 110, true) then
-		if s and s.core then
+		pressed = "again"
+	end
+	if pressed and waiting() then
+		after, hurry = pressed, true
+	elseif pressed then
+		if pressed == "again" and s and s.core then
 			again = { core = s.core, chapter = go, nightmare = dark, at = now }
 		end
+		after = nil
 		Menu.send("restart")
+	end
+end
+
+---------------------------------------------------------------- a new slot, and what to do with a new part
+
+-- The four slots in the order they open, on a line that fills up with levels.
+local function road(l: any, core: string, x: number, y: number, w: number, z: number, level: number, part: number)
+	local slots = table.clone(Game.Parts.Slots)
+	table.sort(slots, function(a, b)
+		return a.level < b.level
+	end)
+	local gap = w / #slots
+	local from, at = 0, 0 -- how much of the line is lit
+	for i, slot in slots do
+		at += gap * math.clamp((level + part - from) / (slot.level - from), 0, 1) * (if i == 1 or level >= from then 1 else 0)
+		from = slot.level
+	end
+	l:rect(x - 1, y + 5, w + 2, 5, INK, z)
+	l:rect(x, y + 6, w, 3, hex("#3a3448"), z + 1)
+	l:rect(x, y + 6, math.max(1, at), 3, hex("#7fdcff"), z + 2)
+	local coming = true
+	for i, slot in slots do
+		local open = level >= slot.level
+		local nx = math.floor(x + gap * i) - 6
+		local tone = if open then GOLD elseif coming then (if os.clock() % 1 < 0.6 then WHITE else hex("#7fdcff")) else SLATE
+		l:panel(nx, y, 13, 14, z + 3, tone, if open then hex("#5a4410") else PLUM)
+		if open then
+			l:rect(nx + 4, y + 5, 5, 4, GOLD, z + 9)
+		else
+			l:text(`{slot.level}`, nx + 7, y + 4, z + 9, tone, { align = "c" })
+		end
+		l:text(slotName(core, slot), nx + 6, y + 17, z + 9, if open then GOLD elseif coming then TEXT else DIM, { align = "c" })
+		coming = coming and open
+	end
+end
+
+-- A slot opened: the lock on it breaks and its first part drops in.
+local BREAK, DROP = 1.05, 1.5
+local shook, broke, dropped = 0, false, false
+local function milestone(l: any)
+	local d = Game.opened[1]
+	local core, slot, now = d.core, Game.Parts.slot(d.slot), os.clock()
+	local t = now - screenAt
+	local cx, color = Draw.width / 2, Game.color(core)
+	local data = Game.progress
+	local tone = if d.rarity then Game.rarityColor(d.rarity) else GOLD
+	if t < 0.05 then
+		shook, broke, dropped = 0, false, false
+	end
+	l:rect(0, 0, Draw.width, Draw.height, INK, 100, math.min(0.93, 0.5 + t * 3))
+	local open = t >= BREAK
+	heading(l, if open then `{slotName(core, slot)} SLOT OPEN` else "SOMETHING CAME LOOSE", 10, 128, if open then GOLD else TEXT)
+	l:text(`{Game.Cores[core].name} REACHED LEVEL {slot.level}`, cx, 38, 130, color, { align = "c", alpha = enter(0.05) })
+	-- the gun, with everything already on it
+	-- The slot sits on the side of the gun it belongs to.
+	local back = slot.id == "core" or slot.id == "grip"
+	local gx, gy, size = cx + (if back then 34 else -34), 106, 1.7
+	local shake = if not open and t > 0.35 then math.random(-1, 1) * math.min(2, (t - 0.35) * 3) else 0
+	local k = math.max(0, t - BREAK)
+	for i = 1, if open then 12 else 0 do
+		local a = i * 30 + now * 16
+		local far = 60 * math.min(1, k * 6)
+		l:sprite("ray", gx + math.cos(math.rad(a - 90)) * far, gy + math.sin(math.rad(a - 90)) * far, 104, { rot = a, sy = 0.55 * math.min(1, k * 6), sx = 0.8, tint = if i % 2 == 0 then color else GOLD, alpha = 0.32 })
+	end
+	l:sprite("glow", gx, gy, 105, { sx = 4, sy = 2.2, tint = color, alpha = 0.55 })
+	local wearing = table.clone(Game.loadout(core))
+	GunArt.draw(l, core, wearing, gx + shake, gy + math.sin(now * 2) * 2, 112, { scale = size })
+	-- the slot
+	local sx, sy = cx + (if back then -150 else 106) + shake, gy - 22
+	local a = GunArt.anchor[core] and GunArt.anchor[core][slot.id] or { 0, 0 }
+	l:line(sx + (if back then 44 else 0), sy + 22, gx + a[1] * size, gy + a[2] * size, 2, if open then GOLD else SLATE, 111, 0.9)
+	l:panel(sx, sy, 44, 44, 118, if k > 0 and k < 0.12 then WHITE elseif open then tone else SLATE, if open then tone:Lerp(INK, 0.75) else PLUM)
+	if not open then
+		l:sprite("lock", sx + 22, sy + 22, 124, { scale = 2.4, rot = math.sin(now * 50) * 12 * math.clamp(t - 0.35, 0, 0.7) })
+		if t > 0.35 and now - shook > 0.12 then
+			shook = now
+			Sfx.play("rattle", 0.7, 1 + t * 0.5)
+		end
+	else
+		if not broke then
+			broke = true
+			Sfx.play("burst")
+			Sfx.play("level")
+		end
+		for i = 1, 16 do -- what is left of the lock
+			local way, far = i * 2.4, 40 + i % 5 * 16
+			local px, py = sx + 22 + math.cos(way) * far * k * 2.4, sy + 22 + math.sin(way) * far * k * 2.4 + 190 * k * k
+			l:rect(px, py, 2 + i % 3, 2 + i % 3, if i % 3 == 0 then WHITE elseif i % 3 == 1 then hex("#c3cad8") else GOLD, 126, math.clamp(1.4 - k * 1.6, 0, 1))
+		end
+		if k < 0.4 then
+			l:sprite("ring", sx + 22, sy + 22, 125, { scale = 0.5 + k * 9, tint = WHITE, alpha = 1 - k / 0.4 })
+		end
+		if k < 0.18 then
+			l:rect(0, 0, Draw.width, Draw.height, hex("#fffbe0"), 140, (if Settings.flash == 1 then 0.7 else 0.12) * (1 - k / 0.18))
+		end
+	end
+	local part = d.part and Game.Parts.get(d.part)
+	if part and t > DROP then
+		local fall = math.min(1, (t - DROP) / 0.22)
+		if fall >= 1 and not dropped then
+			dropped = true
+			Sfx.play("snap")
+		end
+		l:sprite("glow", sx + 22, sy + 22, 123, { scale = 0.8, tint = tone, alpha = fall })
+		l:sprite(partIcon(d.part), sx + 22, sy + 22 - (1 - fall) ^ 2 * 90, 124, { scale = 1.6 })
+		local on = enter(DROP + 0.2)
+		l:text(if d.new then "IT CAME WITH A PART" else "YOU HAVE HAD ONE FOR IT ALL ALONG", cx, 156, 130, DIM, { align = "c", alpha = on })
+		l:text(`{part.name}, {Game.Parts.Rarities[d.rarity].name}`, cx, 167, 130, tone:Lerp(WHITE, 0.35), { align = "c", alpha = on })
+	elseif not open then
+		l:text("...", cx, 160, 130, DIM, { align = "c" })
+	end
+	if data then
+		local level, into, need = Game.Progress.level(data.xp[core])
+		if enter(BREAK + 0.2) > 0 then
+			road(l, core, cx - 150, 187, 300, 112, level, if level >= Game.Progress.MaxLevel then 0 else into / need)
+		end
+	end
+	if t > BREAK + 0.5 and press(l, "nice", if part then "LET'S SEE IT" else "GOOD", cx - 73, 228, 146, 28, GOLD, 110, true) then
+		table.remove(Game.opened, 1)
+		quietUntil = os.clock() + 0.3
+	end
+end
+
+-- One side of an offer: a part, or the hole where one could be.
+local function partCard(l: any, x: number, y: number, w: number, h: number, id: string?, rarity: number, header: string, lit: boolean, delay: number)
+	local on = enter(delay)
+	y += (1 - on) * 30
+	local tone = if id then Game.rarityColor(rarity) else SLATE
+	l:panel(x, y, w, h, 110, if lit then WHITE else tone, tone:Lerp(INK, if lit then 0.72 else 0.84))
+	l:rect(x + 2, y + 2, w - 4, 13, tone:Lerp(INK, 0.6), 114)
+	l:text(header, x + w / 2, y + 5, 120, if lit then WHITE else tone:Lerp(WHITE, 0.4), { align = "c" })
+	if not id then
+		l:panel(x + w / 2 - 14, y + 24, 28, 28, 115, hex("#3a3448"), hex("#14101e"))
+		l:text("NOTHING", x + w / 2, y + 60, 120, DIM, { align = "c" })
+		l:text("THE SLOT IS EMPTY", x + w / 2, y + 71, 120, SLATE, { align = "c" })
+		return
+	end
+	local part = Game.Parts.get(id)
+	l:sprite("glow", x + w / 2, y + 36, 116, { scale = 0.9, tint = tone, alpha = 0.8 })
+	l:sprite(partIcon(id), x + w / 2, y + 36, 120, { scale = if lit then 1.7 else 1.5 })
+	local ty = y + 57
+	for _, line in Draw.wrap(part.name, w - 10) do
+		l:text(line, x + w / 2, ty, 120, tone:Lerp(WHITE, 0.45), { align = "c" })
+		ty += 9
+	end
+	l:text(Game.Parts.Rarities[math.max(1, rarity)].name, x + w / 2, ty, 120, tone, { align = "c" })
+	ty += 12
+	for _, line in Draw.wrap(part.desc, w - 12) do
+		l:text(line, x + w / 2, ty, 120, DIM, { align = "c" })
+		ty += 9
+	end
+	statLines(l, Game.Parts.lines(id, math.max(1, rarity)), x + w / 2, ty + 3, w - 10, 120, "c")
+end
+
+-- A part you did not have: put it on, or leave the gun as it is. Neither is chosen for you.
+local function offer(l: any)
+	local s = Game.state
+	local c, core = s.choice, s.core
+	if sentId == c.id then -- answered, waiting for the server
+		l:rect(0, 0, Draw.width, Draw.height, INK, 100, 0.9)
+		return
+	end
+	local id = c.options[1]
+	local part = Game.Parts.get(id)
+	local rarity = math.max(1, Game.rarity(id))
+	local worn = Game.loadout(core)[part.slot]
+	local wornRarity = if worn then math.max(1, Game.rarity(worn)) else 0
+	local cx, now, tone = Draw.width / 2, os.clock(), Game.rarityColor(rarity)
+	Game.fresh[id] = nil -- looking at it right now
+	l:rect(0, 0, Draw.width, Draw.height, INK, 100, 0.93)
+	heading(l, `NEW {slotName(core, Game.Parts.slot(part.slot))} PART`, 9, 128, tone:Lerp(WHITE, 0.2))
+	l:text("IT IS YOURS EITHER WAY. SWAP PARTS ON THE MAIN MENU WHENEVER YOU LIKE", cx, 36, 130, TEXT, { align = "c", alpha = enter(0.05) })
+	local left, w, top, h = cx - 228, 222, 218, 38
+	local keepOver, keep = button("keep", left, top, w, h)
+	local putOver, put = button("put", left + 234, top, w, h)
+	-- before and after
+	partCard(l, left, 52, 136, 160, worn, wornRarity, "ON YOUR GUN NOW", keepOver, 0)
+	partCard(l, left + 320, 52, 136, 160, id, rarity, "THE NEW ONE", putOver, 0.08)
+	local mx, mw, color = left + 142, 172, Game.color(core)
+	l:panel(mx, 52, mw, 160, 110, LINE, hex("#151021"))
+	button("look", mx, 52, mw, 80) -- where a gamepad starts: on neither answer
+	-- Your gun, with the part flicking on and off until you lean one way.
+	local with = if putOver then true elseif keepOver then false else now % 2.4 < 1.6
+	local parts = table.clone(Game.loadout(core))
+	if with then
+		parts[part.slot] = id
+	end
+	l:sprite("glow", mx + mw / 2, 92, 114, { sx = 2.6, sy = 1.3, tint = color, alpha = 0.5 })
+	GunArt.draw(l, core, parts, mx + mw / 2, 97 + math.sin(now * 2) * 1.5, 116, { scale = 1.25 })
+	local a = GunArt.anchor[core] and GunArt.anchor[core][part.slot]
+	if with and a then
+		local gx, gy = mx + mw / 2 + a[1] * 1.25, 97 + a[2] * 1.25
+		l:sprite("ring", gx, gy, 122, { scale = 0.35 + now * 1.2 % 1 * 0.5, tint = tone, alpha = 1 - now * 1.2 % 1 })
+	end
+	l:text(if with then "WITH IT" else "AS IT IS", mx + mw / 2, 55, 122, if with then tone:Lerp(WHITE, 0.4) else DIM, { align = "c" })
+	l:rect(mx + 10, 126, mw - 20, 1, LINE, 116)
+	l:text("WHAT CHANGES", mx + mw / 2, 131, 120, DIM, { align = "c" })
+	statLines(l, Game.Parts.changes(id, rarity, worn, wornRarity), mx + mw / 2, 143, mw - 10, 120, "c")
+	-- two answers of the same size
+	for i, b in { { keepOver, left, SLATE, if worn then "KEEP MINE" else "LEAVE IT OFF" }, { putOver, left + 234, GOOD, "PUT IT ON" } } do
+		local sink = plate(l, b[2], top, w, h, 110, b[3], b[1])
+		l:text(b[4], b[2] + w / 2, top + 11 + sink, 120, if b[1] then WHITE else TEXT, { align = "c", size = 2 })
+	end
+	if keep or put then
+		Menu.send("pick", if put then 1 else 0)
+		sentId = c.id
+		quietUntil = now + 0.4
+		if put then
+			Sfx.play("snap")
+		end
 	end
 end
 
 ---------------------------------------------------------------- pause, settings, controls
 
-local overlay = "" -- "" | "pause" | "settings" | "controls" | "quit" | "parts" | "skins" | "book"
+local overlay = "" -- "" | "pause" | "settings" | "controls" | "quit" | "parts" | "skins" | "book" | "first" | "trained"
+local OUTSIDE: { [string]: boolean } = { settings = true, controls = true, parts = true, skins = true, book = true, first = true, trained = true } -- pages of the main menu
 local changed = false -- settings to send when the page closes
 local dragging: string? = nil
 
@@ -1309,7 +1561,7 @@ local function pausePage(l: any)
 	local mx, tone = cx - 152, hex(Game.zone().color)
 	l:panel(mx - 82, 90, 156, 154, 160, tone, hex("#151021"))
 	l:rect(mx - 80, 92, 152, 14, tone:Lerp(INK, 0.75), 164)
-	l:text(`{Game.zone().short}, FLOOR {Game.phase.floor}`, mx - 4, 95, 168, tone, { align = "c" })
+	l:text(if Game.phase.training then "TRAINING" else `{Game.zone().short}, FLOOR {Game.phase.floor}`, mx - 4, 95, 168, tone, { align = "c" })
 	-- Cells as large as the floor allows: they are buttons while nothing is fighting you.
 	local x1, x2, y1, y2 = 99, -99, 99, -99
 	for _, r in Game.phase.map do
@@ -1368,16 +1620,16 @@ local function pausePage(l: any)
 		Menu.open("settings")
 	elseif textButton(l, "controls", "CONTROLS", 194, SLATE) then
 		Menu.open("controls")
-	elseif textButton(l, "quit", "MAIN MENU", 220, hex("#ff5a6e")) then
+	elseif textButton(l, "quit", if Game.phase.training then "LEAVE TRAINING" else "MAIN MENU", 220, hex("#ff5a6e")) then
 		Menu.open("quit")
 	end
 end
 
 local function quitPage(l: any)
-	backdrop(l, "LEAVE THE RUN?")
+	backdrop(l, if Game.phase.training then "SEEN ENOUGH?" else "LEAVE THE RUN?")
 	local cx = Draw.width / 2
 	l:panel(cx - 130, 64, 260, 74, 160, BAD, hex("#1c1019"))
-	for i, line in { { "YOU LOSE", BAD }, { "YOUR ITEMS, SCRAP AND PROGRESS IN THIS CHAPTER", TEXT }, { "YOU KEEP", GOOD }, { "GUN PARTS, XP AND TICKETS", TEXT } } do
+	for i, line in if Game.phase.training then { { "THE TRAINING FLOOR STAYS OPEN", TEXT }, { "", TEXT }, { "YOU FIND IT ON THE MAIN MENU", GOOD } } else { { "YOU LOSE", BAD }, { "YOUR ITEMS, SCRAP AND PROGRESS IN THIS CHAPTER", TEXT }, { "YOU KEEP", GOOD }, { "GUN PARTS, XP AND TICKETS", TEXT } } do
 		l:text(line[1], cx, 59 + i * 13 + (if i > 2 then 6 else 0), 168, line[2], { align = "c" })
 	end
 	if textButton(l, "no", "KEEP PLAYING", 152, GOOD, 160) then
@@ -1507,9 +1759,6 @@ local function partsPage(l: any)
 	local Parts, P, data = Game.Parts, Game.Progress, Game.progress
 	local cx, now = Draw.width / 2, os.clock()
 	if textButton(l, "back", "BACK", 239, GOOD) then
-		if not looking then
-			table.clear(Game.fresh)
-		end
 		Menu.open(if looking then "pause" else "")
 		return
 	end
@@ -1564,6 +1813,14 @@ local function partsPage(l: any)
 			end
 		end
 		l:text(slotName(core, slot), if left then sx + 32 else sx - 4, if up then sy + 1 else sy + 20, 177, if on then WHITE else DIM, { align = if left then "l" else "r" })
+		for _, part in Parts.list(slot.id, core) do
+			if Game.fresh[part] and not looking then -- something in here you have not looked at
+				local up_ = math.floor(math.abs(math.sin(now * 5)) * 2)
+				l:panel(if left then sx + 21 else sx - 4, sy - 4 - up_, 11, 12, 180, GOLD, hex("#5a4410"))
+				l:text("!", if left then sx + 27 else sx + 2, sy - 2 - up_, 186, WHITE, { align = "c" })
+				break
+			end
+		end
 		if click then
 			partsSlot = slot.id
 		end
@@ -1652,24 +1909,18 @@ local function partsPage(l: any)
 		l:text("BETTER COPIES REPLACE WORSE ONES.", x + 111, 198, 168, DIM, { align = "c" })
 		l:text("LEVELS UNLOCK SLOTS AND IMPROVE LUCK.", x + 111, 210, 168, DIM, { align = "c" })
 	end
-	l:text(if level >= P.MaxLevel then "MAX LEVEL" else `LEVEL {level + 1} IN {need - into} XP`, x + 1, 243, 168, DIM)
-	if level < P.MaxLevel then
-		local n = level + 1
-		local opens: string? = nil
-		for _, open in Parts.Slots do
-			opens = if open.level == n then `{slotName(core, open)} SLOT` else opens
-		end
-		local reward = if opens
-			then opens
-			elseif n < P.LevelRewardsFrom then "BETTER DROPS"
-			elseif n % P.LevelPartEvery == 0 then `{P.LevelTickets} TICKETS + RARE PART`
-			else `{P.LevelTickets} TICKETS`
-		l:text(reward, cx + 227, 243, 168, GOLD, { align = "r" })
-		l:text(`REWARD FOR LEVEL {n}`, cx + 227, 253, 168, DIM, { align = "r" })
+	-- what the next level brings, and the way to the next slot
+	local topped = level >= P.MaxLevel
+	l:text(if topped then "MAX LEVEL" else `LEVEL {level + 1} IN {need - into} XP`, x + 1, 240, 168, DIM)
+	if not topped then
+		local opens = P.nextSlot(level)
+		local reward = if opens and opens.level == level + 1 then `{slotName(core, opens)} SLOT` elseif (level + 1) % P.LevelPartEvery == 0 then "RARE PART" else nil
+		l:text(if reward then `+{reward}` else `+{P.LevelTickets} TICKETS`, x + 1, 250, 168, GOLD)
 	end
-	l:rect(x - 1, 253, 142, 7, Color3.new(0, 0, 0), 160)
-	l:rect(x, 254, 140, 5, hex("#3a3448"), 161)
-	l:rect(x, 254, 140 * (if level >= P.MaxLevel then 1 else into / need), 5, hex("#7fdcff"), 162)
+	l:rect(x - 1, 260, 142, 6, Color3.new(0, 0, 0), 160)
+	l:rect(x, 261, 140, 4, hex("#3a3448"), 161)
+	l:rect(x, 261, 140 * (if topped then 1 else into / need), 4, hex("#7fdcff"), 162)
+	road(l, core, cx + 70, 239, 152, 162, level, if topped then 0 else into / need)
 end
 
 ---------------------------------------------------------------- skins
@@ -1861,20 +2112,105 @@ local function controlsPage(l: any)
 	end
 end
 
+---------------------------------------------------------------- training
+
+-- Asked once, before the very first run.
+local function firstPage(l: any)
+	backdrop(l, "FIRST TIME HERE?")
+	local core = Menu.selected()
+	local cx, now, color = Draw.width / 2, os.clock(), Game.color(core)
+	asked = true
+	l:text("THERE IS A TRAINING FLOOR. NOTHING IN IT CAN KILL YOU FOR LONG", cx, 40, 168, TEXT, { align = "c", alpha = enter(0.05) })
+	for i, d in { { "learn", "SHOW ME HOW", "ABOUT 2 MINUTES", GOLD }, { "skip", "SKIP IT", "STRAIGHT TO CHAPTER 1", SLATE } } do
+		local x, y, w, h = cx - 206 + (i - 1) * 210, 60 + (1 - enter(i * 0.06)) * 30, 202, 164
+		local over, click = button(d[1], x, 60, w, h)
+		y -= if over then 3 else 0
+		l:panel(x, y, w, h, 160, if over then WHITE else d[4], if over then LIT else PLUM)
+		l:rect(x + 2, y + 2, w - 4, 104, (if i == 1 then GOLD else color):Lerp(INK, if over then 0.72 else 0.82), 164)
+		l:sprite("glow", x + w / 2, y + 60, 165, { scale = 1.6, tint = if i == 1 then GOLD else color, alpha = 0.5 })
+		if i == 1 then
+			World.body(l, core, "taunt", math.floor(now * 9) % 8 + 1, Game.loadout(core).core, x + 58, y + 62, 168, { scale = 1.7, skin = Game.skin(core) })
+			l:sprite("Dummy_move", x + 144, y + 62, 168, { frame = math.floor(now * 5) % 6 + 1, scale = 1.7, flip = true })
+		else
+			World.body(l, core, "run", math.floor(now * 13) % 8 + 1, Game.loadout(core).core, x + 48, y + 62, 169, { scale = 1.7, skin = Game.skin(core) })
+			for k = 1, 3 do
+				l:sprite("Chaser_move", x + 90 + k * 26, y + 66 + k % 2 * 10, 168 + k % 2, { frame = math.floor(now * 9 + k) % 6 + 1, scale = 1.1, flip = true })
+			end
+		end
+		l:text(d[2], x + w / 2, y + 117, 170, if over then WHITE else TEXT, { align = "c", size = 2 })
+		l:text(d[3], x + w / 2, y + 141, 170, if i == 1 then GOLD else DIM, { align = "c" })
+		if click then
+			Menu.open("")
+			insertCoin(core, i == 1)
+		end
+	end
+	l:text("IT STAYS ON THE MAIN MENU, UNDER TRAINING", cx, 240, 168, DIM, { align = "c" })
+end
+
+local prize = 0
+-- Out of the training floor, by its last door. tickets: 0 if it was not the first time.
+function Menu.trained(tickets: number)
+	prize, chapter, nightmare, placed, asked = tickets, 1, false, true, true
+	overlay = "trained"
+	Sfx.play("win")
+end
+
+local function trainedPage(l: any)
+	backdrop(l, "YOU'RE READY")
+	local core = Menu.selected()
+	local cx, now, color = Draw.width / 2, os.clock(), Game.color(core)
+	l:text("AS READY AS ANYBODY EVER IS", cx, 38, 168, DIM, { align = "c", alpha = enter(0.05) })
+	for i = 1, 12 do
+		local a = i * 30 + now * 14
+		l:sprite("ray", cx - 140 + math.cos(math.rad(a - 90)) * 44, 128 + math.sin(math.rad(a - 90)) * 44, 161, { rot = a, sy = 0.45, sx = 0.7, tint = if i % 2 == 0 then color else GOLD, alpha = 0.45 })
+	end
+	l:sprite("disc", cx - 140, 176, 162, { sx = 1.6, sy = 0.28, tint = Color3.new(0, 0, 0), alpha = 0.5 })
+	World.body(l, core, "taunt", math.floor(now * 10) % 8 + 1, Game.loadout(core).core, cx - 140, 128, 166, { scale = 2.5, skin = Game.skin(core) })
+	-- the rest of what there is to know
+	for i, row in {
+		{ "map_boss", "A CHAPTER IS 5 FLOORS. EVERY FLOOR ENDS WITH A BOSS" },
+		{ "chest", "ITEMS AND SCRAP ARE GONE AFTER A RUN. PARTS, LEVELS AND TICKETS STAY" },
+		{ "lock", `LEVEL {Game.Progress.nextSlot(0).level} OPENS THE FIRST SLOT ON YOUR GUN` },
+	} do
+		local y = 58 + (i - 1) * 38 + (1 - enter(0.1 + i * 0.1)) * 20
+		l:panel(cx - 50, y, 276, 34, 160, LINE, PLUM)
+		l:sprite(row[1], cx - 32, y + 16, 168, { scale = if row[1] == "chest" then 0.8 else 1.5 })
+		local lines = Draw.wrap(row[2], 230)
+		for k, line in lines do
+			l:text(line, cx - 12, y + 14 - #lines * 4.5 + (k - 1) * 10, 168, TEXT)
+		end
+	end
+	if prize > 0 and enter(0.6) > 0 then
+		l:panel(cx + 36, 176, 104, 22, 160, hex("#ff8ad0"), hex("#3a1a30"))
+		l:sprite("ticket", cx + 52, 187, 168)
+		l:text(`+{prize} TICKETS`, cx + 68, 184, 168, hex("#ff8ad0"))
+	end
+	if press(l, "back", "MAIN MENU", cx - 228, 214, 146, 30, SLATE, 160) then
+		Menu.open("")
+	elseif press(l, "play", "PLAY CHAPTER 1", cx - 76, 214, 304, 30, if now % 0.8 < 0.4 then GOLD else GOLD:Lerp(WHITE, 0.35), 160, true) then
+		Menu.open("")
+		insertCoin(core, false)
+	end
+end
+
 ---------------------------------------------------------------- which screen is open
 
 Menu.key = 0
 function Menu.current(): string
 	local s, phase = Game.state, Game.phase.phase
-	if overlay ~= "" and (Game.playing() or (overlay == "settings" or overlay == "controls" or overlay == "parts" or overlay == "skins" or overlay == "book") and phase ~= "results") then
+	if overlay ~= "" and (Game.playing() or OUTSIDE[overlay] and phase ~= "results") then
 		return overlay
 	end
 	if phase == "results" then
-		return if Menu.results and Clock.now() > Game.lootUntil then "results" else ""
+		if not Menu.results or Clock.now() <= Game.lootUntil then
+			return ""
+		end
+		local more = waiting()
+		return if more and resultsFor == Menu.results and (hurry or os.clock() - Menu.resultsAt > SHOWN) then more else "results"
 	elseif not s or not s.core or phase == "lobby" or (inserted and os.clock() - insertedAt < DIVE + 0.75) then
 		return "arcade"
-	elseif phase == "clear" and s.choice and not s.down and Clock.now() > math.max(Game.lootUntil, Game.phaseAt + (if Game.phase.kind == "boss" then 1.6 else 0.7)) then
-		return "choice"
+	elseif phase == "clear" and (s.choice or #Game.opened > 0) and not s.down and Clock.now() > math.max(Game.lootUntil, Game.phaseAt + (if Game.phase.kind == "boss" then 1.6 else 0.7)) then
+		return waiting() or "choice"
 	elseif phase == "clear" and Game.phase.kind == "shop" and Game.shopOpen then
 		return "shop"
 	end
@@ -1883,7 +2219,7 @@ end
 
 -- Where a gamepad starts on each screen.
 local START: { [string]: string } = {
-	arcade = "coin", choice = "card1", shop = "shop1", results = "again", pause = "resume", settings = "slider" .. Options[1].id, controls = "back", quit = "no", parts = "slotcore", skins = "skin1", book = "entry1",
+	arcade = "coin", choice = "card1", shop = "shop1", results = "again", pause = "resume", settings = "slider" .. Options[1].id, controls = "back", quit = "no", offer = "look", milestone = "nice", first = "learn", trained = "play", parts = "slotcore", skins = "skin1", book = "entry1",
 }
 
 -- Blinking corners around the button a gamepad is on.
@@ -1929,14 +2265,16 @@ end
 
 function Menu.draw(l: any)
 	-- The run ended while a pause page was open.
-	if overlay ~= "" and not Game.playing() and ((overlay ~= "settings" and overlay ~= "controls" and overlay ~= "parts" and overlay ~= "skins" and overlay ~= "book") or Game.phase.phase == "results") then
+	if overlay ~= "" and not Game.playing() and (not OUTSIDE[overlay] or Game.phase.phase == "results") then
 		overlay = ""
 	end
 	local now = Menu.current()
 	-- A new offer counts as a new screen, so it animates in and ignores leftover clicks.
 	local key = now
-	if now == "choice" then
+	if now == "choice" or now == "offer" then
 		key = "choice:" .. Game.state.choice.id
+	elseif now == "milestone" then
+		key = "slot:" .. Game.opened[1].slot
 	end
 	if key ~= screen then
 		-- Only between full pages: in a run the game should come back at once.
@@ -1944,12 +2282,20 @@ function Menu.draw(l: any)
 			wipeAt = os.clock()
 		end
 		screen, screenAt = key, os.clock()
+		if now == "results" then
+			if resultsFor ~= Menu.results then
+				resultsFor, Menu.resultsAt, after, hurry, tallied = Menu.results, screenAt, nil, false, 0
+			end
+			screenAt = Menu.resultsAt -- coming back to it does not play it again
+		elseif now == "offer" or now == "milestone" then
+			quietUntil = os.clock() + 0.6
+		end
 		if now == "choice" and Game.state.choice.chest and Game.state.choice.id ~= seenChest then
 			introAt, burstPlayed, seenChest = screenAt, false, Game.state.choice.id
 		else
 			introAt = -9
 		end
-		replacing, hovered, focus, tallied = nil, "", START[now] or "", 0
+		replacing, hovered, focus, tallied = nil, "", START[now] or "", if now == "results" then tallied else 0
 		if Input.mode == "touch" then
 			Input.pointer = Vector2.new(-99, -99) -- the last tap belongs to the old screen
 		end
@@ -1962,6 +2308,15 @@ function Menu.draw(l: any)
 		arcade(l)
 	elseif now == "choice" then
 		choice(l)
+		Lessons.overCards(l)
+	elseif now == "offer" then
+		offer(l)
+	elseif now == "milestone" then
+		milestone(l)
+	elseif now == "first" then
+		firstPage(l)
+	elseif now == "trained" then
+		trainedPage(l)
 	elseif now == "shop" then
 		shop(l)
 	elseif now == "results" then

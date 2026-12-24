@@ -741,6 +741,7 @@ local DEATHS: { [string]: any } = {
 	Sludge = { wet = "#7fc93a", melt = true }, Drifter = { cut = { 2, 2 }, metal = 1, wet = "#c05af0" },
 	Scarab = { cut = { 2, 2 }, wet = "#5fe0c8" }, Stinger = { cut = { 4, 2 }, wet = "#b4ff4a" }, Buzzer = { cut = { 2, 2 }, wet = "#ffc62e" },
 	Prickler = { cut = { 1, 4 }, leaves = 5 }, Thorn = { cut = { 2, 3 }, leaves = 9 },
+	Dummy = { cut = { 2, 3 }, chips = "#f0d070" },
 	Dealer = { cut = { 3, 3 }, flutter = true }, Roller = { cut = { 2, 2 }, chips = "#fff6e6" },
 }
 local GRAVITY = 420 -- art pixels

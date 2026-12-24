@@ -40,6 +40,8 @@ Upload from the same account or group that owns the game, or the sounds will not
 
 Point at anything you carry (hold on touch) to read what it does.
 
+**Training:** a floor of four small rooms, about 2 minutes, that teaches one thing at a time by having you do it. It is offered the first time someone new presses play and always sits on the main menu. You cannot die in it for good. Finishing it pays 5 tickets, once; nothing else in there gives XP or parts. Everyone in training is on a floor of their own, so a run on the same server goes on undisturbed.
+
 Playing alone, pausing freezes the game. In co-op the menu opens but the fight goes on.
 
 **Timed reload:** press R to reload, then R again while the marker is in the gold window. It finishes instantly and that magazine does 30% more damage. Miss and it jams until the normal reload ends.
@@ -76,19 +78,19 @@ Each zone has its own floor hazard: steam vents, slime or quicksand that slows, 
 - Enemies drop scrap piles that slide towards you when you are close; the whole team gets the scrap. Spend it in the shop (prices 6-15).
 - A run is one chapter: 5 floors in one zone. Floors 1-4 end with a random smaller boss, floor 5 with the zone's own.
 - Beating a chapter ends the run and unlocks starting from the next one. Past the last zone they repeat, harder.
-- Starting later gives an item choice for every floor you skipped, up to 8.
+- Every run starts with nothing, whatever the chapter. Joining a team halfway gives an item choice for each floor they already did.
 - Each floor is a random map with combat rooms (two or three waves each, up to four in a Swarm), one item room, one shop and one boss.
 - One room per floor has a twist, marked on its door and the map: Swarm, Bounty, Volatile or Blackout. Clearing it pays 6 extra scrap.
 - Red barrels blow up when shot. Pits stop feet, not bullets.
 - Pause and click a cleared room on the map to teleport there. In co-op the team gets 4 seconds first, same as at a door.
-- Hold 5 items. Finding an item you already hold levels it up, to level 3. Swapping one out gives the new one a level less than what you dropped. With everything maxed you are offered stacking overclocks.
+- There are 19 items and 9 secondaries. Hold 5 items and 1 secondary. Finding an item you already hold levels it up, to level 3. Swapping one out gives the new one a level less than what you dropped. With everything maxed you are offered stacking overclocks.
 - The item room's chest and the first boss each offer a pick of 3 items. Later bosses upgrade an item.
-- Every boss also drops a gun part, which is yours forever. The last boss of a chapter drops 2.
+- Bosses on the way drop a gun part 45% of the time, the last boss of a chapter always does. Parts are yours forever.
 
 ## Nightmare, tickets and skins
 - **Nightmare** unlocks for each chapter you beat: more and tougher enemies, faster bosses, better part odds, double tickets, and a skin crate for finishing it.
-- **Tickets** come from bosses and from beating chapters. They buy skins (150, 450 or 1400).
-- **Crates** hold 40-120 tickets 75% of the time, a common skin 20%, a rare 4%, a legendary 1%.
+- **Tickets** are scarce: 1 per boss, 8 plus 3 for every chapter after the first for beating a chapter, 2 per character level. They buy skins (150, 450 or 1400).
+- **Crates** hold 10-30 tickets 86.5% of the time, a common skin 11%, a rare 2%, a legendary 0.5%.
 - Click your character on the main screen for skins and crates. Skins are recolors defined in `Skins.luau`, so a new one takes one line.
 - **Selling a skin for Robux:** create a game pass, then add `SkinId = passId` to `robux` in `Skins.luau`. It then sells for Robux instead of tickets. Keep crates and tickets earn-only: selling random items, or a currency that buys them, falls under Roblox's paid random item rules.
 
@@ -97,15 +99,20 @@ On the main screen, click the gun to edit it. Each character's gun has four slot
 
 | Slot | Opens at level | What goes in |
 |---|---|---|
-| Core | 0 | The character's own 3 parts. They change how you play and how you and your gun look |
-| Barrel | 0 | Damage, fire rate, pierce, close range damage |
-| Mag | 2 | Ammo, reload, crits, healing |
-| Grip | 4 | Health, speed, ability and secondary recharge |
+| Barrel | 2 | Damage, fire rate, pierce, range, damage up close or to bosses |
+| Core | 5 | The character's own 3 parts. They change how you play and how you and your gun look |
+| Mag | 9 | Ammo, reload, crits, healing, scrap |
+| Grip | 14 | Health, speed, dash, ability and secondary recharge |
 
-- **Rarities:** common 50%, rare 30%, epic 15%, legendary 5%. Later floors and higher levels improve the odds. Core parts are always epic or better.
-- You keep the best copy of each part. Drops are always new or better; once nothing would be, you get XP instead.
-- A character's first drop is always a core part. If the slot is free, the part snaps on mid-run.
-- Beating floors gives XP. Levels unlock slots and add luck. From level 5 each level pays 15 tickets, and every fifth one a rare or better part.
+- Parts are small bonuses; most of your power comes from the run. There are 30 ordinary ones, 10 for each of barrel, mag and grip.
+- **Rarities:** common 74%, rare 21%, epic 4.2%, legendary 0.8%. Later floors, chapters and higher levels improve the odds a little. Core parts are always epic or better.
+- **Nothing goes on by itself.** A part you never had is offered: what you have now next to the new one, what changes, and two buttons. It is yours either way. Offers wait until the fight is over, and can come up on the results screen.
+- The gun setup marks parts you have not looked at yet with a "!".
+- Core parts come from the last boss of a chapter (12%, double on Nightmare), and one comes with the core slot at level 5.
+- You keep the best copy of each part. Once a drop would be no improvement, you get XP instead.
+
+**Levels.** Beating floors gives XP to the character you play. Going from a level to the next takes 300 + 70 x level XP. Every level pays 2 tickets, every fifth one that opens no slot also a rare or better part. A new slot is a big moment with a screen of its own, and brings a first part if you own none that fits. The main menu and the gun setup show the way to the next one.
+
 - **OP** is a fifth rarity that exists in the data but never drops. `Sim:givePart(player, id, 5)` hands one out, which is where a game pass would plug in.
 
 To try every part in Studio, set `TestParts = true` in `Tuning.luau`. It only works in Studio and nothing is saved while it is on.
@@ -132,6 +139,7 @@ src/server/
   Combat        Shots, elements, abilities, item effects
   Enemies       Pathfinding, AI, enemy bullets, bosses
   Save          Saved settings and progress
+  Training      The training floor: its rooms and steps
   Arena         Invisible walls
 src/client/
   Main.client   Frame loop, aiming, server events
@@ -145,6 +153,8 @@ src/client/
   Hud, Menu     HUD, arcade menu, item cards, shop, results, pause, settings, gun parts, skins
   Book          The collection
   Input, Game, Settings, Clock (game time, stops while paused; enemies have their own, which a Modified Watch stops)
+  Lessons       What the training floor and the first floor say on screen
+  Hud, Menu     HUD, arcade menu, item cards, part offers, shop, results, pause, settings, gun parts, skins
 ```
 
 The client shows shots instantly and reports hits. The server checks ammo, heat, fire rate, timing, range, direction and walls, and calculates all damage.
@@ -155,6 +165,7 @@ The client shows shots instantly and reports hits. The server checks ammo, heat,
 - **Gun feel:** `Cores.luau`. Reload window: `PerfectFrom` and `PerfectTo` in `Tuning.luau`
 - **Part strength and drop odds:** `Parts.luau`
 - **New enemy:** a function in `art/creatures.py` and a line in `Enemies.luau` with its `desc`, `attack` and `tip`. `python3 art/creatures.py 3 Name` previews every pose. Add it to a zone in `Zones.luau` with a role
+- **Training:** steps and their conditions are in `src/server/Training.luau`, the words for each in `src/client/Lessons.luau`
 - **What rooms are made of:** `Mixes` and `ModMixes` in `Run.luau`; `cost` and `most` of each enemy in `Enemies.luau`
 - **New room:** add boxes to `Rooms.luau` (edges on multiples of 4). Add "wall" for part of the building or "pit" for a hole
 
@@ -169,5 +180,6 @@ lune run tests/audit.luau 7 5      # damage of every item, part, secondary and a
 lune run tests/integration.luau    # real client + server scripts through 12 shortened runs covering every chapter (about 6 minutes), saves frames
 lune run tests/integration.luau Fire 3   # one character in one chapter, 20 seconds
 GEAR=Ball,Skates,Watch lune run tests/integration.luau Fire 1   # the same, with these items and secondaries handed to you
+lune run tests/integration.luau Fire train   # only the training floor, with keyboard, gamepad and touch
 python3 tests/shots.py shots       # turns those frames into PNG screenshots
 ```

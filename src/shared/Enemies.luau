@@ -28,6 +28,7 @@ return {
 	-- space station
 	Drifter = { ai = "warp", cost = 1.1, most = 4, name = "DRIFTER", hp = 52, speed = 9, radius = 1.8, damage = 8, interval = 3.4, shotSpeed = 21, ring = 7, float = true, scrap = 1, drop = 0.5, color = "#c05af0", desc = "Brought its own water. You never know", attack = "Vanishes, turns up near you and lets go of a ring of shots", tip = "A circle shows where it is going. Be somewhere else" },
 	Orbiter = { ai = "laser", cost = 1.25, most = 3, name = "WATCHER", hp = 58, speed = 11, radius = 2, damage = 13, keep = 27, interval = 3, windup = 0.95, float = true, scrap = 2, drop = 0.6, color = "#ffb03b", desc = "Sees everything. Understands none of it", attack = "Locks a beam onto where you stand, then fires", tip = "Step out of the line. The beam does not follow" },
+	Dummy = { ai = "dummy", cost = 1, name = "VOLUNTEER", hp = 40, speed = 0, radius = 2, damage = 0, scrap = 0, drop = 0, color = "#d8a860" },
 	-- Elites also get one of these from floor 2. color: their outline.
 	Traits = {
 		{ id = "bomb", name = "BOMBER", color = "#ff5a3c" }, -- blows up when it dies

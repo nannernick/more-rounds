@@ -3,6 +3,7 @@
 --   lune run tests/integration.luau            everything
 --   lune run tests/integration.luau Fire 3     only one run: that character, that chapter
 --   GEAR=Ball,Skates,Watch lune run ...        hands you these items (level 3) and secondaries (one after the other) in every fight
+--   lune run tests/integration.luau Fire train only the training floor, once with each kind of controls
 -- Screenshots go to /tmp/shots, or to the folder in the SHOTS environment variable.
 local fs, luau, roblox = require("@lune/fs"), require("@lune/luau"), require("@lune/roblox")
 local process = require("@lune/process")
@@ -539,6 +540,249 @@ if ONE then
 	CORES, CHAPTER = { process.args[1] }, { tonumber(process.args[2]) or 1 }
 end
 local RUNS = #CORES
+-- The training floor comes first: once per kind of controls, or skipped when only one run was asked for.
+local LEARN = if process.args[2] == "train" then { "keyboard", "gamepad", "touch" } elseif ONE then {} else { "keyboard", "gamepad", "touch" }
+if process.args[2] == "train" then
+	RUNS = 0
+end
+local learned, learnAt, spots = 0, 0, {} :: any
+local PAD = { dash = "ButtonA", ability = "ButtonL1", secondary = "ButtonR1", reload = "ButtonB", interact = "ButtonX" }
+local KEY = { dash = "Space", ability = "Q", secondary = "E", reload = "R", interact = "F" }
+local function touchAt(x: number, y: number): any
+	return Vector3.new(x * Draw.scale + Draw.origin.X, y * Draw.scale + Draw.origin.Y, 0)
+end
+local function tap(x: number, y: number)
+	local finger = { UserInputType = Enum.UserInputType.Touch, KeyCode = Enum.KeyCode.Unknown, Position = touchAt(x, y) }
+	uis.InputBegan:Fire(finger, false)
+	uis.InputEnded:Fire(finger)
+end
+local function pad(key: string)
+	uis.InputBegan:Fire({ UserInputType = Enum.UserInputType.Gamepad1, KeyCode = (Enum.KeyCode :: any)[key], Position = Vector3.new() }, false)
+end
+local function act(name: string)
+	if Input.mode == "keyboard" then
+		press((KEY :: any)[name])
+	elseif Input.mode == "gamepad" then
+		pad((PAD :: any)[name])
+	else
+		for _, b in table.clone(Input.touchButtons) do
+			if b.name == name then
+				tap(b.x, b.y)
+				return
+			end
+		end
+	end
+end
+local thumb: any = nil
+-- Points the gun at a place and holds the trigger, or lets go of it.
+local function shootAt(x: number?, z: number?)
+	if not x or not z then
+		if Input.mode == "keyboard" then
+			clickMouse(false)
+		elseif Input.mode == "gamepad" then
+			uis.InputEnded:Fire({ UserInputType = Enum.UserInputType.Gamepad1, KeyCode = Enum.KeyCode.Thumbstick2, Position = Vector3.new() })
+		elseif thumb then
+			uis.InputEnded:Fire(thumb)
+			thumb = nil
+		end
+		return
+	end
+	local at = root.CFrame.Position
+	local dir = Vector2.new(x - at.X, z - at.Z).Unit
+	if Input.mode == "keyboard" then
+		point(View.screen(x, z))
+		clickMouse(true)
+	elseif Input.mode == "gamepad" then
+		uis.InputChanged:Fire({ UserInputType = Enum.UserInputType.Gamepad1, KeyCode = Enum.KeyCode.Thumbstick2, Position = Vector3.new(dir.X, -dir.Y, 0) })
+	else
+		if not thumb then
+			thumb = { UserInputType = Enum.UserInputType.Touch, KeyCode = Enum.KeyCode.Unknown, Position = touchAt(Draw.width - 150, 130) }
+			uis.InputBegan:Fire(thumb, false)
+		end
+		thumb.Position = touchAt(Draw.width - 150 + dir.X * 30, 130 + dir.Y * 30)
+		uis.InputChanged:Fire(thumb)
+	end
+end
+
+-- Does what the lesson on screen says, through the real controls. Returns where to walk.
+local function learn(screen: string, s: any, info: any): (number, number)
+	local now, mode = clock, LEARN[learned + 1]
+	local cx = Draw.width / 2
+	local calm = now - learnAt > 0.7
+	if screen == "arcade" then
+		if not Menu.coinBusy() and Menu.selected() ~= CORES[1] then
+			if frames % 20 == 0 then
+				press("D")
+				learnAt = now
+			end
+		elseif not Menu.coinBusy() and calm then
+			learnAt = now
+			if learned == 0 then
+				point(cx, Draw.height - 64) -- the coin, like anybody would
+			else
+				once("menu_training", true)
+				point(Draw.width - 43, 64)
+			end
+			clickMouse(true)
+			clickMouse(false)
+		end
+	elseif screen == "first" then
+		once("first", now - learnAt > 0.6)
+		if calm then
+			learnAt = now
+			point(cx - 100, 150)
+			clickMouse(true)
+			clickMouse(false)
+		end
+	elseif screen == "trained" then
+		if not spots.home then
+			spots.home, learnAt = true, now
+		elseif calm then
+			once("trained_" .. mode, now - learnAt > 1.5)
+			if now - learnAt > 1.6 then
+				local mine = Server.players[me].progress
+				assert(mine.trained == 1 and mine.ticketsEarned == 5, "training pays 5 tickets, once")
+				assert(mine.xp.Fire == 0 and next(mine.parts) == nil and Game.phase.phase == "lobby" and not Server.training, "training left something behind")
+				uis.LastInputTypeChanged:Fire(Enum.UserInputType.MouseMovement)
+				point(cx - 150, 228)
+				clickMouse(true)
+				clickMouse(false)
+				learned += 1
+				learnAt = now
+				spots = {}
+			end
+		end
+	elseif not info.training or not s then
+		return 0, 0
+	else
+		if Input.mode ~= mode then
+			uis.LastInputTypeChanged:Fire(({ keyboard = Enum.UserInputType.MouseMovement, gamepad = Enum.UserInputType.Gamepad1, touch = Enum.UserInputType.Touch } :: any)[mode])
+			return 0, 0
+		end
+		local t = Server.training
+		local step = t and t.step and t.step.id
+		assert(step == nil or now - (spots.at or now) < 40, `stuck in training at {step} on {mode}`)
+		if screen == "choice" then
+			shootAt()
+			if now - Menu.introStart() > 3 and calm then
+				learnAt = now
+				once("learn_card_" .. mode, true)
+				if mode == "gamepad" then
+					pad("ButtonA")
+				elseif mode == "touch" then
+					tap(cx, 140)
+				else
+					point(cx, 140)
+					clickMouse(true)
+					clickMouse(false)
+				end
+			end
+			return 0, 0
+		elseif screen == "shop" then
+			if calm then
+				learnAt = now
+				local bought = next(s.shop) ~= nil
+				if mode == "gamepad" then
+					pad(if bought then "ButtonB" else "ButtonA")
+				else
+					local x, y = if bought then cx else cx - 156, if bought then 222 else 130
+					if mode == "touch" then
+						tap(x, y)
+					else
+						point(x, y)
+						clickMouse(true)
+						clickMouse(false)
+					end
+				end
+			end
+			return 0, 0
+		elseif screen ~= "" or not step then
+			return 0, 0
+		end
+		if spots.step ~= t.at then
+			spots = { step = t.at, at = now }
+			shootAt()
+		end
+		once(`learn_{step}_{mode}`, now - spots.at > 0.5)
+		once("learn_done", t.doneAt ~= nil and Server.time - t.doneAt > 0.3)
+		if t.doneAt then
+			shootAt()
+			return 0, 0
+		end
+		local pos = root.CFrame.Position
+		local again_ = frames % 30 == 0
+		local function go(x: number, z: number, near: number): (number, number)
+			local dx, dz = x - pos.X, z - pos.Z
+			local d = math.sqrt(dx * dx + dz * dz)
+			if d < near then
+				return 0, 0
+			end
+			return dx / d, dz / d
+		end
+		if step == "move" then
+			return go(t.mark[1], t.mark[2], 1)
+		elseif step == "dash" then
+			local side = if pos.X < -8 then -1 else 1
+			if math.abs(pos.X + 8) > 7 then
+				return go(-8, 0, 1)
+			end
+			character:FindFirstChild("Humanoid").MoveDirection = Vector3.new(-side, 0, 0)
+			if again_ then
+				act("dash")
+			end
+		elseif step == "shoot" or step == "fight" or step == "heat" or step == "rage" then
+			local best, bestD = nil, 1e9
+			for _, e in World.enemies do
+				local d = math.sqrt((e.x - pos.X) ^ 2 + (e.z - pos.Z) ^ 2)
+				if d < bestD then
+					best, bestD = e, d
+				end
+			end
+			spots.cool = spots.cool or step == "heat" and Gun.heat > 75
+			if best and not spots.cool then
+				shootAt(best.x, best.z)
+				return go(best.x, best.z, if s.stats.melee then 6 else 13)
+			end
+			shootAt()
+		elseif step == "reload" then
+			local at = Gun.progress()
+			if not at and again_ or at and at > 0.55 and at < 0.62 and not Gun.tried then
+				act("reload")
+			end
+		elseif step == "barrel" then
+			local _, b = next(Game.barrels)
+			if b then
+				shootAt(b.x, b.z)
+				return go(b.x, b.z, if s.stats.melee then 5 else 17)
+			end
+		elseif step == "ability" then
+			if math.abs(pos.X) + math.abs(pos.Z) > 2 then
+				return go(0, 0, 1)
+			elseif again_ then
+				act("ability")
+			end
+		elseif step == "take" or step == "chest" or step == "shop" then
+			if again_ and now - spots.at > 1.5 and calm then
+				act("interact")
+			end
+			return go(t.mark[1], t.mark[2] + 3, 2)
+		elseif step == "throw" then
+			if again_ then
+				if mode == "keyboard" then
+					point(View.screen(4, -17))
+				else
+					Game.aim = math.atan2(-17 - pos.Z, 4 - pos.X)
+				end
+				act("secondary")
+			end
+		elseif step == "scrap" then
+			return go(-24, 0, 1)
+		else
+			return go(60, 0, 1)
+		end
+	end
+	return 0, 0
+end
 local SPOT = { Fire = { -178, 88 }, Storm = { 178, 88 }, Frost = { -178, 192 }, Steel = { 178, 192 }, Blood = { 0, 192 } }
 local arcadeAt = clock
 local lastScreen = ""
@@ -546,8 +790,10 @@ local dark, stepped, rack = false, false, 0
 local resting, tauntAt, tauntedOn = -9, -9, {} :: { [string]: boolean }
 local gots, gotAt, partCount, partAt = 0, -9, 0, -99
 local pauseFrames, frozenAt, bench = 0, 0, 0
+local offers, offerId, wasWorn, answered = 0, 0, nil :: string?, nil :: any
+local cheated, cheatedToo, leaving = false, false, false
 local warping, warped, warpFrames, step2 = nil :: any, false, 0, 0
-while runs < RUNS and frames < 60 * 60 * 200 do
+while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 	frames += 1
 	clock += DT
 	while queue[1] and queue[1].at <= clock do
@@ -558,7 +804,25 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 	local gx, gz = 0, 0
 	local screen, s, info = Menu.current(), Game.state, Game.phase
 	seen[screen .. "/" .. info.phase .. "/" .. info.kind] = (seen[screen .. "/" .. info.phase .. "/" .. info.kind] or 0) + 1
-	local core = CORES[runs + 1]
+	local core = CORES[runs + 1] or CORES[1]
+	if answered and clock - answered.at > 0.4 then
+		if s and s.core then
+			assert(Server.players[me].progress.loadout[s.core][answered.slot] == answered.want, "the answer to an offer did not count")
+		end
+		answered = nil
+	end
+	if leaving and runs == 0 and info.phase == "lobby" then
+		runs = sent.results
+	end
+	-- The first run opens a slot early and finds two parts, one of them on the results screen.
+	if learned == #LEARN and runs == 0 and s and s.core == "Fire" and not cheated and info.phase == "clear" and info.kind == "combat" then
+		cheated = true
+		Server:addXp(Server.players[me], 700)
+		Server:givePart(me, "Brake", 2)
+	elseif cheated and not cheatedToo and info.phase == "results" then
+		cheatedToo = true
+		Server:givePart(me, "Long", 3)
+	end
 	if not warped and not warping and runs == 1 and screen == "" and info.phase == "clear" and info.kind == "combat" and clock - Game.phaseAt > 1 then
 		for _, r in info.map do
 			if r.seen and (r.x ~= info.x or r.y ~= info.y) then
@@ -591,7 +855,54 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 	for i, at in { 1.2, 2, 2.85, 3.6 } do
 		once(`drop{i}_{runs}`, clock - partAt > at and clock - partAt < at + 0.2)
 	end
-	if screen ~= "" then
+	if learned < #LEARN then
+		gx, gz = learn(screen, s, info)
+		if learned == #LEARN then
+			arcadeAt = clock
+		end
+	elseif screen == "first" then -- whoever knows how it works skips it
+		once("first", clock - lastClick > 0.6)
+		if clock - lastClick > 0.8 then
+			point(Draw.width / 2 + 100, 150)
+			clickMouse(true)
+			lastClick = clock
+		end
+	elseif screen == "milestone" then
+		if screen ~= lastScreen then
+			lastScreen, lastClick = screen, clock
+		end
+		local since = clock - lastClick
+		once("slot_shut", since > 0.8)
+		once("slot_open", since > 1.2)
+		once("slot_" .. info.phase, since > 2.4)
+		if since > 2.6 then
+			point(Draw.width / 2, 240)
+			clickMouse(true)
+			lastScreen = ""
+		end
+	elseif screen == "offer" then
+		if offerId ~= s.choice.id then
+			offerId, lastClick, wasWorn = s.choice.id, clock, Game.loadout(s.core)[Game.Parts.get(s.choice.options[1]).slot]
+			offers += 1
+		end
+		-- Take the first, refuse the second, and so on.
+		local take, since = offers % 2 == 1, clock - lastClick
+		local id = s.choice.options[1]
+		if since > 0.8 and since < 0.9 then
+			point(Draw.width / 2, 20)
+		elseif since > 1 and since < 1.4 then
+			once("offer_" .. info.phase .. (if wasWorn then "_swap" else ""), true)
+			assert(Game.loadout(s.core)[Game.Parts.get(id).slot] == wasWorn, "a part went on by itself")
+			point(Draw.width / 2 + (if take then 120 else -120), 236)
+		elseif since > 1.4 and since < 1.4 + DT * 1.5 then
+			once("offer_yes", take)
+			once("offer_no", not take)
+			clickMouse(true)
+			answered = { slot = Game.Parts.get(id).slot, want = if take then id else wasWorn, at = clock }
+		elseif since > 3 then
+			error("the offer did not go away")
+		end
+	elseif screen ~= "" then
 		if firing then
 			firing = false
 			clickMouse(false)
@@ -713,7 +1024,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 				local mine = Server.players[me].progress
 				if bench == 1 then
 					once("parts_new", true)
-					mine.xp.Frost = 1e5
+					mine.xp.Frost = 11000 -- all four slots
 					for id, rarity in { Casket = 4, Avalanche = 3, Heavy = 1, Bayonet = 4, Vented = 2, Extended = 3, Leech = 2, Stock = 2, Coil = 4 } do
 						Server:givePart(me, id, rarity)
 					end
@@ -839,10 +1150,15 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			lastClick = clock
 			if screen == "results" then
 				once("results_" .. runs, true)
-				runs = sent.results
 				point(Draw.width / 2 - 170, 244) -- main menu
-				if runs < RUNS then
+				if cheatedToo and not leaving then
+					leaving = true -- a part is still waiting: it has to be offered first, then the menu follows by itself
 					clickMouse(true)
+				elseif not cheatedToo or runs > 0 then
+					runs = sent.results
+					if runs < RUNS then
+						clickMouse(true)
+					end
 				end
 			elseif screen == "choice" then
 				once("choice_" .. s.choice.kind, true)
@@ -1073,7 +1389,9 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 		labels = math.max(labels, n)
 	end
 	-- Exercise touch and gamepad drawing briefly.
-	if frames % 2400 == 0 and screen == "" then
+	if learned < #LEARN then
+		continue
+	elseif frames % 2400 == 0 and screen == "" then
 		uis.LastInputTypeChanged:Fire(Enum.UserInputType.Touch)
 		Input.stick, Input.stickFrom = Vector2.new(0.7, -0.4), Vector2.new(Draw.width - 90, Draw.height - 70)
 	elseif frames % 2400 == 40 and Input.mode == "touch" then
@@ -1085,13 +1403,17 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 		Input.stick, Input.stickFrom = nil, nil
 	end
 end
-assert(runs == RUNS, `only finished {runs} runs, stuck in {Menu.current()} {Game.phase.phase}/{Game.phase.kind} floor {Game.phase.floor}`)
+assert(learned == #LEARN, "training did not finish")
+assert(not cheatedToo or offers >= 3, "not every part was offered")
+assert(runs >= RUNS, `only finished {runs} runs, stuck in {Menu.current()} {Game.phase.phase}/{Game.phase.kind} floor {Game.phase.floor}`)
 local names = {}
 for k, n in sent do
 	table.insert(names, `{k}={n}`)
 end
 table.sort(names)
 print(`{RUNS} runs in {math.round((clock - 100) / 60)} simulated minutes, damage taken {math.floor(damageTaken)}, most labels created {labels}`)
+print(`training finished {learned} times, {offers} parts offered`)
+cost.frames = math.max(1, cost.frames)
 print(`fights: {cost.labels // cost.frames} labels and {cost.writes // cost.frames} property writes a frame, at most {cost.most} and {cost.mostWrites}; {string.format("%.1f", cost.seconds / cost.frames * 1000)} ms in this simulator`)
 print(`{sheets} images made, never more than {math.floor(mostEditable / 1e6)} MB of them editable`)
 assert(next(saved), "nothing was saved")

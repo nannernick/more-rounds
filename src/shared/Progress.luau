@@ -14,7 +14,8 @@ local Progress = {
 	LevelTickets = 2,
 	LevelPartEvery = 5,
 	-- These only ever go up, so two servers saving at once can never erase anything. Tickets left = earned - spent.
-	Counters = { "best", "nightmare", "ticketsEarned", "ticketsSpent", "cratesEarned", "cratesOpened" },
+	Counters = { "best", "nightmare", "ticketsEarned", "ticketsSpent", "cratesEarned", "cratesOpened", "trained" },
+	TrainingTickets = 5, -- once, for finishing the training floor (`trained` is 1 from then on)
 }
 
 -- finds: { Enemies, Items, Secondaries }, everything that can be discovered besides gun parts.
@@ -104,6 +105,27 @@ end
 
 function Progress.tickets(data: any): number
 	return data.ticketsEarned - data.ticketsSpent
+end
+
+-- Someone who has never got anywhere, for whom the game explains itself.
+function Progress.isNew(data: any): boolean
+	for _, xp in data.xp do
+		if xp > 0 then
+			return false
+		end
+	end
+	return data.best == 0 and data.trained == 0
+end
+
+-- The next slot a character opens, or nil once all four are.
+function Progress.nextSlot(level: number): any
+	local best = nil
+	for _, slot in Parts.Slots do
+		if slot.level > level and (not best or slot.level < best.level) then
+			best = slot
+		end
+	end
+	return best
 end
 
 function Progress.crates(data: any): number

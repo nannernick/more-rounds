@@ -6,6 +6,7 @@ Sim.__index = Sim
 require("./Players")(Sim)
 require("./Combat")(Sim)
 require("./Enemies")(Sim)
+require("./Training")(Sim)
 
 local DIRS = {
 	N = { 0, -1, "S" }, S = { 0, 1, "N" }, E = { 1, 0, "W" }, W = { -1, 0, "E" },
@@ -219,7 +220,7 @@ end
 
 function Sim:phaseInfo(): any
 	local info: any = {
-		phase = self.phase, floor = self.floor, floors = self.defs.Run.Stages, chapter = self.chapter, nightmare = self.nightmare,
+		phase = self.phase, training = self.training ~= nil or nil, floor = self.floor, floors = self.defs.Run.Stages, chapter = self.chapter, nightmare = self.nightmare,
 		kind = "lobby", layout = 0, doors = {}, map = {}, boss = self.bossKind, x = 0, y = 0,
 	}
 	local room = self.room
@@ -294,6 +295,10 @@ function Sim:startRun()
 	self.bossBag, self.layoutBag, self.mixBag = {}, {}, {}
 	for _, p in self.players do
 		self:resetPlayer(p)
+	end
+	if self.training then
+		self:startTraining()
+		return
 	end
 	self:nextFloor()
 end
@@ -581,6 +586,13 @@ end
 function Sim:finish(win: boolean)
 	local stats = {}
 	for _, p in self.players do
+		-- Items are over, but parts can still be put on.
+		for i = #p.choices, 1, -1 do
+			if p.choices[i].kind ~= "part" then
+				table.remove(p.choices, i)
+				p.dirty = true
+			end
+		end
 		if p.core then
 			table.insert(stats, { name = p.name, core = p.core, skin = p.progress.wearing[p.core], kills = p.kills, damage = math.floor(p.damageDone) })
 		end
@@ -716,8 +728,8 @@ end
 -- Only a solo run can really pause. With more players the menu opens but the fight goes on.
 function Sim:setPaused(on: boolean)
 	local count = 0
-	for _ in self.players do
-		count += 1
+	for _, p in self.players do
+		count += if p.away then 0 else 1
 	end
 	on = on and count == 1 and (self.phase == "combat" or self.phase == "clear")
 	if on ~= (self.paused or false) then
@@ -755,7 +767,7 @@ function Sim:step(dt: number)
 		for _, p in self.players do
 			if p.core then
 				chosen += 1
-			else
+			elseif not p.away then -- in training
 				waiting += 1
 			end
 		end
@@ -789,7 +801,9 @@ function Sim:step(dt: number)
 	self:stepPlayers(dt)
 	self:stepCombat(dt)
 	self:stepScrap(dt)
-	if self.phase == "combat" then
+	if self.training then
+		self:stepTraining(dt)
+	elseif self.phase == "combat" then
 		if self.time >= self.stopUntil then
 			self.foe = true
 			self:stepEnemies(dt)

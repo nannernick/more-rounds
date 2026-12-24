@@ -173,6 +173,38 @@ function Parts.lines(id: string, rarity: number): { string }
 	return out
 end
 
+-- What putting one part in place of another changes, in the same format. Without an old one the slot is empty.
+function Parts.changes(id: string, rarity: number, old: string?, oldRarity: number?): { string }
+	local new, was = Parts[id], if old then Parts[old] else nil
+	local out, list = {}, {}
+	for _, line in new.text or {} do
+		table.insert(out, line)
+	end
+	local seen = {}
+	for _, stats in { new.stats, if was then was.stats else {} } do
+		for stat in stats do
+			if not seen[stat] then
+				seen[stat] = true
+				local v = (new.stats[stat] and new.stats[stat][rarity] or 0) - (was and was.stats[stat] and was.stats[stat][oldRarity] or 0)
+				if math.abs(v) > 1e-6 then
+					table.insert(list, { v = v, stat = stat })
+				end
+			end
+		end
+	end
+	table.sort(list, function(a, b)
+		return if (a.v > 0) ~= (b.v > 0) then a.v > 0 else a.stat < b.stat
+	end)
+	for _, c in list do
+		local n = if Parts.Flat[c.stat] then `{math.floor(math.abs(c.v) * 100 + 0.5) / 100}` else `{math.floor(math.abs(c.v) * 1000 + 0.5) / 10}%`
+		table.insert(out, `{if c.v < 0 then "!-" else "+"}{n} {Parts.Text[c.stat]}`)
+	end
+	if was and was.text then
+		table.insert(out, `!YOU LOSE {was.name}`)
+	end
+	return out
+end
+
 local function rarityRoll(luck: number, rand: () -> number): number
 	local sum = 0
 	for i, r in Parts.Rarities do

@@ -7,10 +7,10 @@ local Gun = require(script.Parent.Gun)
 local View = require(script.Parent.View)
 local World = require(script.Parent.World)
 local Settings = require(script.Parent.Settings)
-local Sfx = require(script.Parent.Sfx)
 local Clock = require(script.Parent.Clock)
 local GunArt = require(script.Parent.GunArt)
 local Tip = require(script.Parent.Tip)
+local Lessons = require(script.Parent.Lessons)
 local hex = Draw.hex
 
 local Hud = { dashes = 1, hurtAt = -9 }
@@ -719,7 +719,7 @@ local function drawMap(l: any): (number, number)
 	if follow then
 		cols, rows = 5, 5
 	end
-	local zone, floor, rooms = Game.zone().short, `{info.floor}/{info.floors}`, `{info.seen or 0}/{info.rooms or 0} ROOMS`
+	local zone, floor, rooms = if info.training then "TRAINING" else Game.zone().short, if info.training then "" else `{info.floor}/{info.floors}`, `{if info.training then info.x else info.seen or 0}/{info.rooms or 0} ROOMS`
 	local w = math.max(cols * cw + 8, Draw.textWidth(zone) + Draw.textWidth(floor) + 16, 66)
 	local h = rows * ch + 29
 	local x0, y0 = Draw.width - w - 6, 6
@@ -902,11 +902,11 @@ local function nextDoor(): (string?, boolean)
 	return nil, false
 end
 
-local idle, idleRoom, teaching = 0, "", false
+local idle, idleRoom = 0, ""
 local function drawWay(l: any)
 	local info, s = Game.phase, Game.state
 	local room = `{info.floor}/{info.x}/{info.y}/{info.phase}`
-	if room ~= idleRoom or Game.menuOpen or grab or teaching or #cards > 0 then
+	if room ~= idleRoom or Game.menuOpen or grab or Lessons.active or #cards > 0 then
 		idle, idleRoom = 0, room
 	end
 	idle += step
@@ -923,60 +923,6 @@ local function drawWay(l: any)
 	local color, a = if boss then BAD else TEXT, math.min(1, (idle - 12) * 2)
 	l:sprite("arrow", x, y, 40, { rot = if dir == "N" then 180 elseif dir == "S" then 0 elseif dir == "E" then -90 else 90, scale = 2, tint = color, alpha = a })
 	prompt(l, "", if boss then "ONLY THE BOSS IS LEFT" else "UNEXPLORED THIS WAY", x - d[1] * 60, y - 8 - d[2] * 24, 40, color, a)
-end
-
----------------------------------------------------------------- the very first run
-
--- One thing to do at a time, ticked off by doing it. It sits on the back wall, out of the way.
-local lesson, lessonTime, doneAt, walked, lastPos = 1, 0, nil :: number?, 0, nil :: Vector3?
-local function drawLessons(l: any)
-	local s, data = Game.state, Game.progress
-	teaching = false
-	if lesson > 5 or not data or Game.menuOpen or Game.phase.floor ~= 1 or Game.phase.chapter ~= 1 or s.down then
-		return
-	end
-	local xp = data.best
-	for _, core in Game.Cores.Order do
-		xp += data.xp[core]
-	end
-	if xp > 0 then
-		lesson = 6
-		return
-	end
-	local now = Clock.now()
-	walked += if lastPos then math.min(2, (Game.pos - lastPos).Magnitude) else 0
-	lastPos = Game.pos
-	if shown or World.boss then -- one thing to read at a time
-		return
-	end
-	local touch, pad = Input.mode == "touch", Input.mode == "gamepad"
-	-- { key, text, done, worth showing now }
-	local steps: { any } = {
-		{ "", if touch then "MOVE WITH YOUR LEFT THUMB" elseif pad then "MOVE WITH THE LEFT STICK" else "MOVE WITH WASD", walked > 12, true },
-		{ if touch then "" else Input.label("dash"), if touch then "TAP DASH. NOTHING CAN HIT YOU DURING IT" else "DASH. NOTHING CAN HIT YOU DURING IT", now - World.actor(me).dashAt < 1, true },
-		{ "", if touch then "HOLD THE RIGHT SIDE TO AIM AND SHOOT" elseif pad then "AIM AND SHOOT WITH THE RIGHT STICK" else "HOLD LEFT CLICK TO SHOOT", now - Gun.lastShot < 1, true },
-		if s.stats.heat then { "", "LET GO BEFORE THE GAUGE FILLS, OR YOUR GUN OVERHEATS", Gun.heat > 55, true }
-			else { if touch then "" else Input.label("reload"), if touch then "TAP R TO RELOAD, AND AGAIN WHEN IT TURNS GOLD" else "RELOAD, THEN AGAIN IN THE GOLD FOR A BOOST", now - Gun.perfectAt < 1, Gun.ammo < s.stats.mag },
-		{ if touch then "" else Input.label("ability"), if touch then "TAP THE ROUND ICON: " .. Game.Cores[s.core].ability.name else "USE YOUR ABILITY: " .. Game.Cores[s.core].ability.name, Game.left(s.ability) > 0, next(World.enemies) ~= nil },
-	}
-	local now_ = steps[lesson]
-	if not doneAt and now_[3] and lessonTime > 0.8 then
-		doneAt = now
-		Sfx.play("lesson")
-	end
-	if doneAt and now - doneAt > 0.5 or lessonTime > 25 then
-		lesson, lessonTime, doneAt = lesson + 1, 0, nil
-		return
-	end
-	if not now_[4] and not doneAt then
-		return
-	end
-	lessonTime += step
-	teaching = true
-	prompt(l, now_[1], now_[2], Draw.width / 2, 8, 64, if doneAt then GOOD else TEXT, math.min(1, lessonTime * 5))
-	for i = 1, 5 do
-		l:rect(math.floor(Draw.width / 2) - 17 + (i - 1) * 7, 27, 5, 2, if i < lesson or doneAt and i == lesson then GOOD elseif i == lesson then GOLD else EMPTY, 65)
-	end
 end
 
 ---------------------------------------------------------------- everything
@@ -1154,7 +1100,7 @@ function Hud.draw(l: any)
 	Input.spots = if Game.menuOpen then {} else table.clone(spots)
 	top = drawParty(l, 6, top)
 	drawCards(l, top)
-	drawLessons(l)
+	Lessons.draw(l, shown ~= nil or World.boss ~= nil)
 	if not Game.menuOpen then
 		drawMarkers(l)
 		drawPointed(l)
