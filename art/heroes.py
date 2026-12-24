@@ -218,6 +218,42 @@ def tetanus(p):
     return s
 
 
+# ------------------------------------------------ NOCTURNE: gunslinger silhouette, coat like bat wings, wide hat
+def nocturne(p):
+    s = Fine(88, 72); t = p["t"]; bx, by = 42 + p["x"], p["y"]; hx, hy = bx + 1 + p["lean"], 24 + by; w = lambda k, a=1.: math.sin(t * TAU + k) * a; d = p["fx"]
+    COAT, RED, SKIN, HAT, BOOT = "#2c2036", "#d01c3c", "#d9cfe2", "#241a30", "#1a1222"
+    # ragged coat tails, scalloped like wings; they open up in the dash
+    for j, (o, c) in enumerate(((0, "#7a0f26"), (3, COAT))):
+        pts = [(bx - 6, 31 + by), (bx + 4, 34 + by)]; n = 4
+        for i in range(n + 1): k = i / n; r = 30 - o + d * .5; a = 1.45 + k * (1.05 + d * .035); x, y = bx + math.cos(a) * r * (1 + .25 * (d / 20)), 33 + by + math.sin(a) * (r - d * .55) + w(i * 1.1, 1.3); pts.append((x, y)); pts += [(bx + math.cos(a + .14) * r * .82, 33 + by + math.sin(a + .14) * (r - d * .55) * .82)] if i < n else []
+        s.poly(c, *pts)
+    s.line(bx - 5, 36 + by, bx - 20 - d * .4, 54 + by - d * .5 + w(1), "#4a3a5c"); s.line(bx - 6, 35 + by, bx - 26 - d * .5, 46 + by - d * .4 + w(2), "#4a3a5c")
+    (f, fl), (b, bl) = p["legs"]
+    leg(s, (bx - 2, 45 + by), (bx - 3 + b, FEET - bl), 3.4, "#3a2c48", BOOT, 9, True); leg(s, (bx + 4, 45 + by), (bx + 3 + f, FEET - fl), 3.6, "#3a2c48", BOOT, 9); s.rect(bx - 1 + f, FEET - fl - 2, 2, 2, "#ffd75a"); s.rect(bx - 2 + f, FEET - 10 - fl, 8, 2, RED)
+    # slim corseted body, crossed gun belts
+    if p["arm"]: arm(s, (bx - 5, 34 + by), *p["arm"][1], 2.8, "#1e1528", SKIN, 2.4)
+    s.limb(bx, 34 + by, bx + 1, 45 + by, 7.4, 5.2, COAT); s.poly("#5a4a6e", (bx - 1, 31 + by), (bx + 8, 31 + by), (bx + 3, 38 + by)); s.limb(bx + 3, 33 + by, bx + 4, 38 + by, 2.8, 1.4, RED, .1); s.blob(bx + 3, 32 + by, 2, 2, "#ff5a78", .4); s.rect(bx - 3, 38 + by, 9, 6, "#8a1630"); [s.rect(bx - 2 + k * 3, 39 + by, 1, 4, "#ffd75a") for k in range(3)]
+    s.line(bx - 6, 44 + by, bx + 7, 48 + by, "#6b4028", 3); s.line(bx + 7, 44 + by, bx - 6, 48 + by, "#8a5534", 3); [s.rect(bx - 5 + k * 4, 45 + by + k * .8, 1, 2, "#ffd75a") for k in range(3)]; s.rect(bx, 45 + by, 3, 3, "#ffd75a")
+    s.blob(bx - 6, 33 + by, 4, 4, COAT); s.poly(tones(COAT)[3], (bx - 10, 27 + by), (bx - 4, 33 + by), (bx - 8, 36 + by)); s.poly("#7a0f26", (bx - 12, 25 + by), (bx - 2, 32 + by), (bx - 7, 33 + by)); s.blob(bx + 8, 34 + by, 3.8, 4, COAT, .08)  # tall collar
+    # hair: a long black braid tied in red
+    q = (hx - 7, hy + 3)
+    for i in range(1, 9): r = (hx - 7 - i * (1.4 + d * .13), hy + 3 + i * (2.9 - d * .13) + w(i * .5, 1.2)); s.limb(*q, *r, 3.6 - i * .26, 3.4 - i * .26, "#3a2a5a" if i % 2 else "#231638", .1); q = r
+    s.blob(*q, 2, 2, RED)
+    s.blob(hx + 1, hy + 1, 9.4, 9.6, SKIN, .06); s.poly(tones(SKIN)[2], (hx, hy + 7), (hx + 10, hy + 5), (hx + 6, hy + 10)); s.limb(hx - 7, hy - 4, hx - 6, hy + 8, 3.6, 1.8, "#2c1c48", .1); s.limb(hx - 5, hy - 5, hx + 4, hy - 1, 2.8, .8, "#3a2a5a", .1); s.poly(tones(SKIN)[2], (hx - 5, hy + 1), (hx - 10, hy - 2), (hx - 5, hy + 5))
+    for x, ww in ((1, 4), (7, 3)):
+        if p["blink"] is True: s.line(hx + x, hy + 2, hx + x + ww, hy + 2, "#5a2a48")
+        else: s.rect(hx + x, hy, ww, 4, "#ffe0e4"); s.rect(hx + x + ww - 2, hy, 2, 4, "#ff1c3c"); s.px(hx + x + ww - 2, hy, W0); s.line(hx + x - 1, hy - 1, hx + x + ww, hy - (0 if x == 1 else 2), "#2a1230", 2)
+    s.line(hx + 4, hy + 7, hx + 9, hy + 6, "#a01030"); s.rect(hx + 5, hy + 8, 1, 3, W0); s.rect(hx + 8, hy + 7, 1, 3, W0); s.px(hx + 5, hy + 10, RED)
+    # wide hat, one side pinned up with a bat
+    up = p.get("hat", 0); y = hy - 7 - up; s.limb(hx - 15, y + 3, hx + 3, y, 2.4, 3, HAT); s.limb(hx + 3, y, hx + 18, y + 2, 3, 1.6, HAT, .08); s.limb(hx - 4, y - 5, hx + 5, y - 5, 6.4, 5.8, HAT, .05); s.blob(hx + 1, y - 10, 4, 2, "#120c1a", -.5); s.rect(hx - 10, y - 4, 20, 4, RED); s.rect(hx - 10, y - 4, 20, 1, "#ff5a78"); s.grid(hx + 3, y - 6, ["X.....X", "XX.X.XX", "XXXXXXX", ".XXXXX.", "..X.X.."], {"X": "#ffd75a"})
+    if p["arm"]: arm(s, (bx + 8, 35 + by), *p["arm"][0], 3, COAT, SKIN, 2.6)
+    if "gun" in p:  # twirling a revolver on one finger
+        x, y, a = p["gun"]; c, n = math.cos(a), math.sin(a); s.limb(x, y, x + c * 11, y + n * 11, 1.8, 1.6, "#c3cad8"); s.limb(x, y, x - n * 6 - c * 2, y + c * 6 - n * 2, 2, 2.4, "#7a4a2a"); s.blob(x + c * 3, y + n * 3, 3, 3, "#8c94a8")
+    if "glass" in p: x, y = p["glass"]; s.poly("#ffd8e0", (x - 4, y - 7), (x + 5, y - 7), (x + 3, y), (x - 2, y)); s.poly("#c0102e", (x - 3, y - 5), (x + 4, y - 5), (x + 3, y), (x - 2, y)); s.rect(x, y, 1, 6, "#ffd8e0"); s.rect(x - 2, y + 6, 6, 1, "#ffd8e0")
+    return s
+W0 = "#ffffff"
+
+
 # ------------------------------------------------ animation tables
 def frames(n, f): return [f(i / n) for i in range(n)]
 S = math.sin
@@ -248,6 +284,14 @@ def anims(key):
         quirk = frames(8, lambda t: (lambda k: pose(t=t, arm=(((56, 44), (58 + 8 * k, 36)), ((52, 47), (55, 42))), tape=(55, 41, 58 + 8 * k, 35), look=0, blink=.4 < t < .6))(S(min(1, t * 1.2) * math.pi)))
         # taunt: tips the hat and bows
         taunt = frames(8, lambda t: (lambda k: pose(t=t, y=round(4 * k), lean=8 * k, blink=k > .5, hat=9 * k, arm=(((57 + 4 * k, 36 - 4 * k), (54 + 8 * k, 28 - 16 * k)), ((36, 46), (40, 50)))))(S(t * math.pi)))
+    elif key == "Blood":
+        idle = frames(6, lambda t: pose(t=t, y=round(S(t * TAU) * .8 + .8), legs=((6, 0), (-5, 0)), blink=t > .8))
+        run = frames(8, lambda t: pose(t=t, y=round(1.5 - abs(S(t * TAU)) * 2.5), lean=5, x=1, fx=12, legs=(stride(t, 13, 8), stride(t + .5, 13, 8))))  # long low stalk
+        dash = [pose(t=k * .4, y=-4, lean=9, x=5, fx=25, legs=((9, 10), (-10, 8))) for k in range(2)]  # the coat opens into wings
+        # quirk: a small glass of something red
+        quirk = frames(8, lambda t: (lambda k: pose(t=t, legs=((6, 0), (-5, 0)), blink=k > .7, arm=(((55, 41), (59 - 2 * k, 38 - 8 * k)), ((34, 43), (36, 47))), glass=(60 - 2 * k, 36 - 8 * k)))(S(t * math.pi)))
+        # taunt: spins a revolver on one finger
+        taunt = frames(8, lambda t: pose(t=t, y=1, lean=1, legs=((8, 0), (-6, 0)), arm=(((56, 38), (62, 31)), ((33, 42), (34, 47))), gun=(62, 28, t * TAU * 2)))
     else:
         idle = frames(6, lambda t: pose(t=t, y=round(S(t * TAU) * .7 + .7), legs=((0, 0), (0, 0)), blink=t > .85))
         run = frames(8, lambda t: pose(t=t, y=round(1 - abs(S(t * TAU)) * 3), lean=round(5 * S(t * TAU)), fx=5, legs=(stride(t, 6, 7), stride(t + .5, 6, 7))))  # side to side stomp
@@ -264,13 +308,13 @@ def fallen(s):  # on their back, resting on the same floor line
     floor = n // 2 + FEET + (8 if s.h > 72 + PAD * 2 else 0) - (s.h - PAD * 2) // 2 + 2; r = Fine(n, pad=0); r.im.paste(o, (0, floor - o.getchannel("A").getbbox()[3])); r.p = r.im.load(); return r
 
 
-HEROES = dict(Fire=cinder, Storm=volt, Frost=mortician, Steel=tetanus)
+HEROES = dict(Fire=cinder, Storm=volt, Frost=mortician, Steel=tetanus, Blood=nocturne)
 for key, draw in HEROES.items():
     for name, poses in anims(key).items(): add(f"{key}_{name}", *[draw(p).edge() for p in poses])
     add(key + "_down", fallen(draw(pose(blink="x"))).edge())
 
 # Portraits: the head from the standing pose.
-for key, (cx, cy) in dict(Fire=(40, 18), Storm=(43, 21), Frost=(43, 20), Steel=(53, 18)).items():
+for key, (cx, cy) in dict(Fire=(40, 18), Storm=(43, 21), Frost=(43, 20), Steel=(53, 18), Blood=(43, 20)).items():
     if key in HEROES: f = SHEET[key + "_idle"][0]; add("face_" + key, f.crop((cx + PAD - 31, cy + PAD - 26, cx + PAD + 31, cy + PAD + 30)))
 
 

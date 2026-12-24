@@ -27,7 +27,7 @@ end
 
 function Bullets.enemy(list: { any })
 	for _, b in list do
-		enemyShots[b[1]] = { x = b[2], z = b[3], vx = b[4], vz = b[5], life = b[6], r = b[7], at = Clock.now() }
+		enemyShots[b[1]] = { x = b[2], z = b[3], vx = b[4], vz = b[5], life = b[6], r = b[7], look = b[8], at = Clock.now() }
 	end
 end
 
@@ -140,6 +140,10 @@ function Bullets.draw(l: any)
 			else
 				Fx.glow(l, x, y, 15, Fx.color("enemy"), 0.45, 1583)
 				l:sprite("orb", x, y, 1585, { frame = math.floor(now * 10) % 2 + 1 })
+				if b.look == "card" or b.look == "petal" or b.look == "chip" then
+					-- Drawn over the orb, so it always reads as a bullet first.
+					l:sprite(b.look, x, y, 1586, { frame = math.floor(now * 8 + id) % 2 + 1, rot = now * 400 + id * 40 })
+				end
 			end
 		end
 	end

@@ -214,8 +214,31 @@ def core_steel(f):  # pressure gauge, needle from cold to redline
     return s
 
 
-for k, d, n in (("Fire", hud_fire, 5), ("Storm", hud_storm, 5), ("Frost", hud_frost, 5), ("Steel", hud_steel, 7)): add("hud_" + k, *[d(i).thick() for i in range(n)])
-for k, d, n in (("Fire", core_fire, 4), ("Storm", core_storm, 4), ("Frost", core_frost, 4), ("Steel", core_steel, 7)):
+def revolver(s, x, y, dark, f):  # long barreled, engraved, grip like a coffin
+    A, L, K = ("#4a4458", "#8a84a0", "#262032") if dark else ("#7a7490", "#efeaff", "#363044"); GO, go = ("#8a6420", "#5a3c10") if dark else ("#ffc93c", "#a8700f"); BO, bo = ("#5a3428", "#33180f") if dark else ("#9a4a32", "#5a2418")
+    for k in range(17): s.rect(x + 2 - k // 3 + (2 if k > 13 else 0), y + 17 + k, 11 - k // 9, 1, BO); s.px(x + 2 - k // 3 + (2 if k > 13 else 0), y + 17 + k, bo); s.px(x + 4 - k // 3, y + 17 + k, mix(BO, "#ffffff", .25))
+    s.oval(x + 5, y + 26, 2, 2, GO); s.line(x + 1, y + 7, x - 3, y + 3, K, 3); s.px(x - 4, y + 2, L)  # hammer
+    s.box(x, y + 5, 34, 15, A, L, K); s.rect(x + 2, y + 17, 30, 1, K); s.line(x + 14, y + 21, x + 24, y + 21, K, 2); s.line(x + 14, y + 20, x + 14, y + 24, K, 2); s.line(x + 24, y + 20, x + 22, y + 26, K, 2); s.line(x + 14, y + 25, x + 21, y + 27, K, 2); s.rect(x + 17, y + 20, 2, 4, GO)
+    if f in (2, 3, 4) and not dark:  # cylinder swung out
+        d = 6 if f == 3 else 3; s.box(x + 9, y + 9 + d, 18, 15, A, L, K); [s.rect(x + 12 + k * 5, y + 11 + d, 3, 11, INK if f != 4 else GO) for k in range(3)]
+        if f != 4: [s.rect(x + 6 + k * 7, y + 27 + k * 2 + f, 5, 3, GO) for k in range(2)]
+    else: s.box(x + 9, y + 3, 18, 17, A, L, K); [s.rect(x + 11, y + 6 + k * 5, 14, 2, K) for k in range(3)]
+    s.box(x + 34, y + 5, 40, 8, A, L, K); s.rect(x + 34, y + 13, 33, 3, K); s.rect(x + 34, y + 13, 33, 1, A); s.rect(x + 36, y + 8, 30, 1, GO); [s.px(x + 39 + k * 5, y + 7 + k % 2 * 2, go) for k in range(6)]; s.rect(x + 70, y + 2, 3, 3, GO); s.box(x + 71, y + 4, 4, 10, K, L)
+def hud_blood(f):
+    s = Spr(W, H); revolver(s, 18, 0, True, f); revolver(s, 9, 10, False, f)
+    s.box(8, 33, 11, 9, "#d9cfe2", "#ffffff", "#9a8cae"); s.rect(6, 40, 11, 6, "#2c2036"); s.rect(6, 40, 11, 1, "#d01c3c")
+    if f == 1: flash(s, 87, 18, "#ff3a5a", 9)
+    return s.outline()
+def core_blood(f):  # a vial of blood set in the cylinder, beating like a heart
+    s = Spr(W, H); r = (0, 1, 2, 1)[f]; s.oval(26.5, 21.5, 8, 8, "#1a1018"); s.oval(26.5, 21.5, 7, 7, "#ffd0d8"); s.oval(26.5, 21.5, 6, 6, "#4a0818")
+    c = ("#c8142e", "#e02040", "#ff3a5a", "#e02040")[f]; s.oval(24.5, 20.5, 2.6 + r * .3, 2.6 + r * .3, c); s.oval(28.5, 20.5, 2.6 + r * .3, 2.6 + r * .3, c)
+    for k in range(6): s.rect(22 - r // 2 + k, 22 + k, max(1, 10 + r // 2 * 2 - k * 2), 1, c)
+    s.rect(23, 19, 2, 1, "#ffc0cc"); s.px(23, 20, "#ffffff"); s.line(34, 21, 42, 19, "#c8142e"); s.line(42, 19, 80, 19, "#8a1028"); s.rect(46 + f * 9, 19, 5, 1, "#ff6a80"); y = 32 + f * 3; s.rect(26, y, 2, 3, "#e02040")
+    return s
+
+
+for k, d, n in (("Fire", hud_fire, 5), ("Storm", hud_storm, 5), ("Frost", hud_frost, 5), ("Steel", hud_steel, 7), ("Blood", hud_blood, 5)): add("hud_" + k, *[d(i).thick() for i in range(n)])
+for k, d, n in (("Fire", core_fire, 4), ("Storm", core_storm, 4), ("Frost", core_frost, 4), ("Steel", core_steel, 7), ("Blood", core_blood, 4)):
     fr = []
     for i in range(n):
         t = Spr(W + 4, H + 4); t.paste(d(i), 2, 2); fr.append(t)
@@ -223,8 +246,8 @@ for k, d, n in (("Fire", core_fire, 4), ("Storm", core_storm, 4), ("Frost", core
 
 if __name__ == "__main__":
     preview(["gun_Fire", "gun_Storm", "gun_Frost", "gun_Steel"], "/tmp/guns.png", 5, 8)
-    for k in ("Fire", "Storm", "Frost", "Steel"):
+    for k in ("Fire", "Storm", "Frost", "Steel", "Blood"):
         SHEET["both_" + k] = []
         for i, b in enumerate(SHEET["hud_" + k]):
             c = b.copy(); c.alpha_composite(SHEET["core_" + k][i % len(SHEET["core_" + k])]); SHEET["both_" + k].append(c)
-    preview(["both_Fire", "both_Storm", "both_Frost", "both_Steel"], "/tmp/hud.png", 4, 5)
+    preview(["both_Fire", "both_Storm", "both_Frost", "both_Steel", "both_Blood"], "/tmp/hud.png", 4, 5)

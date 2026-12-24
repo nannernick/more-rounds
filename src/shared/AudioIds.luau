@@ -9,4 +9,8 @@ return {
 	foundry = 0, -- audio/foundry.ogg
 	cold = 0, -- audio/cold.ogg
 	neon = 0, -- audio/neon.ogg
+	sewer = 0, -- audio/sewer.ogg
+	casino = 0, -- audio/casino.ogg
+	greenhouse = 0, -- audio/greenhouse.ogg
+	station = 0, -- audio/station.ogg
 } :: { [string]: number }

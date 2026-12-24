@@ -88,7 +88,10 @@ def ab_frost(s): s.rect(8, 1, 4, 17, "#8fe6ff"); s.rect(4, 5, 12, 4, "#8fe6ff");
 def ab_steel(s): s.rect(8, 5, 4, 12, M); s.rect(8, 5, 1, 12, ml); s.oval(9.5, 3.5, 3, 3, M); s.oval(9.5, 3.5, 1.2, 1.2, INK); s.rect(5, 7, 10, 2, "#e0913f"); s.line(3, 11, 5, 16, M, 2); s.line(16, 11, 14, 16, M, 2); s.rect(5, 16, 10, 2, M); s.px(2, 10, ml); s.px(17, 10, ml)
 
 
-for n, f in dict(ab_Fire=ab_fire, ab_Storm=ab_storm, ab_Frost=ab_frost, ab_Steel=ab_steel).items():
+def ab_blood(s): s.oval(9.5, 12, 6, 6, "#ff3a5a"); [s.rect(9.5 - k * .6, 1 + k, 1 + k * 1.2, 1, "#ff3a5a") for k in range(8)]; s.rect(6, 10, 2, 5, "#ffc0cc"); s.rect(9, 11, 2, 3, "#ffffff"); s.rect(13, 11, 2, 3, "#ffffff"); s.px(9, 14, "#ffffff"); s.px(14, 14, "#ffffff"); s.px(3, 4, "#ff3a5a"); s.px(16, 5, "#ff3a5a")
+
+
+for n, f in dict(ab_Blood=ab_blood, ab_Fire=ab_fire, ab_Storm=ab_storm, ab_Frost=ab_frost, ab_Steel=ab_steel).items():
     icon(n, f)
 s = Spr(13, 16); s.grid(1, 1, ["W..........", "WW.........", "WWW........", "WWWW.......", "WWWWW......", "WWWWWW.....", "WWWWWWW....", "WWWWWWWW...", "WWWWWWWWW..", "WWWWWWsss..", "WWsWWW.....", "Ws.sWWW....", "s...sWWW...", ".....sWs..."], {"W": "#ffffff", "s": "#ffc93c"}); add("pointer", s.outline())
 

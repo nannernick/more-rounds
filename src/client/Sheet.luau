@@ -1,13 +1,13 @@
 --!native
--- Turns the pixel data in ArtSheet1-4 into images at startup, so nothing needs uploading to Roblox.
+-- Turns the pixel data in ArtSheet1-6 into images at startup, so nothing needs uploading to Roblox.
 -- In a published game this needs "Enable Mesh / Image APIs" (Creator Dashboard > Configure > Settings).
--- Prefer uploaded images? Upload the eight PNG sheets in art/ and list their ids here, in this order:
--- sheet.png, sheet_white.png, sheet2.png, sheet2_white.png, sheet3.png, ... sheet4_white.png
+-- Prefer uploaded images? Upload the twelve PNG sheets in art/ and list their ids here, in this order:
+-- sheet.png, sheet_white.png, sheet2.png, sheet2_white.png, sheet3.png, ... sheet6_white.png
 local IDS: { string } = {} -- e.g. { "rbxassetid://1", "rbxassetid://2", ... }
 
 local AssetService = game:GetService("AssetService")
 local Art = require(script.Parent.Art)
-local SHEETS: { any } = { require(script.Parent.ArtSheet1), require(script.Parent.ArtSheet2), require(script.Parent.ArtSheet3), require(script.Parent.ArtSheet4) }
+local SHEETS: { any } = { require(script.Parent.ArtSheet1), require(script.Parent.ArtSheet2), require(script.Parent.ArtSheet3), require(script.Parent.ArtSheet4), require(script.Parent.ArtSheet5), require(script.Parent.ArtSheet6) }
 local Skins = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Skins"))
 local Sheet = { color = {} :: { any }, white = {} :: { any }, failed = false }
 
@@ -67,18 +67,27 @@ if #IDS == #SHEETS * 2 then
 		Sheet.color[i], Sheet.white[i] = Content.fromUri(IDS[i * 2 - 1]), Content.fromUri(IDS[i * 2])
 	end
 else
+	local whites = {}
+	local function make(i: number, pixels: buffer): any
+		local size = Vector2.new(Art.Width, SHEETS[i].Height)
+		local image = AssetService:CreateEditableImage({ Size = size })
+		image:WritePixelsBuffer(Vector2.zero, size, pixels)
+		return Content.fromObject(image)
+	end
 	local ok, err = pcall(function()
 		for i, sheet in SHEETS do
-			local size = Vector2.new(Art.Width, sheet.Height)
-			local color, white = decode(sheet)
-			local function make(pixels: buffer): any
-				local image = AssetService:CreateEditableImage({ Size = size })
-				image:WritePixelsBuffer(Vector2.zero, size, pixels)
-				return Content.fromObject(image)
-			end
-			Sheet.color[i], Sheet.white[i] = make(color), make(white)
+			local color
+			color, whites[i] = decode(sheet)
+			Sheet.color[i] = make(i, color)
 		end
 	end)
+	-- The white copies (hit flashes, outlines) come second: a weak device that runs out of image memory loses those, not the game.
+	if ok then
+		for i in SHEETS do
+			local fine, white = pcall(make, i, whites[i])
+			Sheet.white[i] = if fine then white else Sheet.color[i]
+		end
+	end
 	if not ok then
 		Sheet.failed = true
 		warn("MORE ROUNDS! could not create its art. Turn on 'Allow Mesh / Image APIs' in the game settings. " .. tostring(err))

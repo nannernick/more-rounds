@@ -3,7 +3,7 @@ u_<Id>_back (behind the character), u_<Id>_body (in front), u_<Id>_hud (on the g
 import characters
 from kit import *
 
-OWNER = dict(Dragon="Fire", Phoenix="Fire", Meteor="Fire", Railgun="Storm", Tesla="Storm", Blink="Storm", Avalanche="Frost", Casket="Frost", Winter="Frost", Twin="Steel", Meltdown="Steel", RedHot="Steel")
+OWNER = dict(Dragon="Fire", Phoenix="Fire", Meteor="Fire", Railgun="Storm", Tesla="Storm", Blink="Storm", Avalanche="Frost", Casket="Frost", Winter="Frost", Twin="Steel", Meltdown="Steel", RedHot="Steel", Vein="Blood", Colony="Blood", Noon="Blood")
 
 ML, MET, MD = "#d3d9e6", "#7d8494", "#474c5c"
 
@@ -109,7 +109,28 @@ def redhot_body(s, f):  # glowing plates, chimney fire
     s.rect(21, 9, 4, 3, "#ff3d2b"); s.px(22, 9, "#ffffff"); s.rect(9, 16, 2, 4, "#ff6a1c")
 
 
-for n, w, h, fb, fk in (("Dragon", 32, 32, dragon_body, dragon_back), ("Phoenix", 32, 32, phoenix_body, phoenix_back), ("Meteor", 32, 32, meteor_body, None),
+# ------------------------------------------------------------------ Nocturne, 44x36
+def vein_body(s, f):  # lit veins over the coat, eyes streaming red
+    c = "#ff3a5a" if f else "#c8142e"
+    for a in (((21, 20), (18, 24), (16, 29)), ((21, 20), (24, 24), (25, 28)), ((21, 20), (17, 17)), ((21, 20), (25, 17))): [s.line(*a[i], *a[i + 1], c) for i in range(len(a) - 1)]
+    s.oval(21.5, 20, 2, 2, "#ff6a84"); s.px(21, 19, "#ffffff"); s.rect(26, 12, 4 + f * 2, 1, "#ff3a5a"); s.rect(24, 14, 1, 3 + f, "#ff3a5a")
+def vein_back(s, f):  # blood rising in ribbons
+    for i, (x, h) in enumerate(((8, 13), (13, 18), (31, 16), (35, 11))):
+        for y in range(h): s.rect(x + math.sin(y * .5 + i + f * 1.5) * 2, 31 - y, 2, 1, "#8a1028" if y < h * .4 else "#d8183c" if y < h * .8 else "#ff6a84")
+def colony_back(s, f):  # great bat wings
+    k = f * 3
+    for m in (-1, 1):
+        X = 21 + m * 2; tri(s, "#2f1a40", (X, 19), (X + m * 9, 8 + k), (X + m * 19, 9 + k), (X + m * 17, 21 + k), (X + m * 12, 19 + k), (X + m * 9, 26), (X + m * 5, 22), (X, 27)); tri(s, "#7a0f26", (X + m * 2, 19), (X + m * 9, 11 + k), (X + m * 16, 11 + k), (X + m * 14, 17 + k), (X + m * 7, 20)); s.line(X, 18, X + m * 17, 9 + k, "#6a4a84")
+def colony_body(s, f):  # two of them ride along
+    for x, y in ((8 + f, 4 + f), (36 - f, 6)): s.oval(x, y, 1.5, 1.5, "#5a3470"); s.line(x - 4, y - 2 + f * 2, x, y, "#5a3470", 2); s.line(x + 4, y - 2 + f * 2, x, y, "#5a3470", 2); s.px(x, y, "#ff3a5a")
+def noon_back(s, f):  # an eclipse behind the hat
+    s.oval(21, 10, 13, 10 - .1, "#ff8a2b"); s.oval(21, 10, 11.4, 8.6, "#ffc93c"); s.oval(21, 10, 9, 7, "#2a0a18"); [s.line(21 + math.cos(a * .785 + f * .39) * 13, 10 + math.sin(a * .785 + f * .39) * 9, 21 + math.cos(a * .785 + f * .39) * 16, 10 + math.sin(a * .785 + f * .39) * 11, "#ffe27a") for a in range(8)]
+def noon_body(s, f):  # striped poncho and a star
+    tri(s, "#a8401c", (15, 17), (27, 17), (30, 24), (22, 27), (12, 24)); s.line(14, 21, 29, 21, "#ffc93c"); s.line(13, 23, 28, 24, "#f4ecd6"); star(s, 24, 19, 2, "#ffe27a"); s.px(24 + f, 18, "#ffffff")
+
+
+for n, w, h, fb, fk in (("Vein", 44, 36, vein_body, vein_back), ("Colony", 44, 36, colony_body, colony_back), ("Noon", 44, 36, noon_body, noon_back),
+                        ("Dragon", 32, 32, dragon_body, dragon_back), ("Phoenix", 32, 32, phoenix_body, phoenix_back), ("Meteor", 32, 32, meteor_body, None),
                         ("Railgun", 32, 32, railgun_body, railgun_back), ("Tesla", 32, 32, tesla_body, None), ("Blink", 32, 32, blink_body, blink_back),
                         ("Avalanche", 32, 36, avalanche_body, None), ("Casket", 32, 36, casket_body, casket_back), ("Winter", 32, 36, winter_body, winter_back),
                         ("Twin", 36, 36, twin_body, None), ("Meltdown", 36, 36, meltdown_body, None), ("RedHot", 36, 36, redhot_body, None)):
@@ -168,6 +189,21 @@ def redhot_hud(s, f):
     for i in range(5): y = 9 + i * 6; s.rect(46, y, 44, 4, "#ff4a1c" if (i + f) % 2 else "#ff7a1c"); s.rect(46, y, 44, 1, "#ffe27a")
     s.box(85, 7, 7, 32, "#ffc14d", "#fff6d0", "#ff6a1c"); s.box(62, 7, 4, 32, "#c43a1c", "#ffa52b")
     for i, x in enumerate((4, 9, 14, 24, 29)): n = 5 + (i + f) % 2 * 3; s.rect(x, 36 - n, 3, n, "#ff5a1c"); s.rect(x, 36 - n // 2, 3, n // 2, "#ffd23c")
+
+
+def vein_hud(s, f):  # glass tubes from the core to the muzzle
+    c = "#ff3a5a" if f else "#d8183c"
+    for y, d in ((14, 1), (25, -1)): x0 = 34; [s.line(x0 + k * 8, y + (k % 2) * 2 * d, x0 + 8 + k * 8, y + ((k + 1) % 2) * 2 * d, c, 2) for k in range(5)]
+    for k in range(3): x = 48 + k * 12; s.rect(x, 27, 2, 4 + (k + f) % 3 * 2, c); s.oval(x + .5, 32 + (k + f) % 3 * 2, 1.6, 2, "#ff6a84")
+    tri(s, "#ffe0e6", (82, 12), (92, 14), (84, 17)); tri(s, "#ffe0e6", (82, 26), (92, 24), (84, 21))
+def colony_hud(s, f):  # wings for sights
+    k = f * 2
+    for x in (44, 66): tri(s, "#2f1a40", (x, 14), (x - 4, 2 + k), (x + 4, 6 + k), (x + 10, 1 + k), (x + 14, 7 + k), (x + 20, 5 + k), (x + 14, 14)); s.line(x, 13, x + 10, 2 + k, "#d8183c"); s.line(x + 4, 13, x + 19, 6 + k, "#d8183c")
+    s.oval(86, 19, 6, 6, "#5a3470"); tri(s, "#5a3470", (82, 15), (81, 8), (86, 13)); tri(s, "#5a3470", (90, 15), (92, 8), (87, 13)); s.rect(84, 18, 2, 2, "#ff3a5a"); s.rect(88, 18, 2, 2, "#ff3a5a"); s.rect(84, 23, 1, 3, "#ffffff"); s.rect(88, 23, 1, 3, "#ffffff")
+def noon_hud(s, f):  # gold plated, a sun on the muzzle
+    s.box(44, 14, 34, 9, "#ffc93c", "#fff3b8", "#a8700f"); [s.line(48 + k * 7, 21, 51 + k * 7, 16, "#a8700f") for k in range(4)]
+    for a in range(8): t = a * .785 + f * .39; s.line(86 + math.cos(t) * 5, 18 + math.sin(t) * 5, 86 + math.cos(t) * 10, 18 + math.sin(t) * 10, "#ff8a2b", 2)
+    s.oval(86, 18, 6, 6, "#ffe27a"); s.oval(86, 18, 3.6, 3.6, "#2a0a18")
 
 
 G = globals()

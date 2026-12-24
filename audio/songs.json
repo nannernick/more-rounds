@@ -23,6 +23,30 @@
   "length": 44.65116,
   "bpm": 172
  },
+ "sewer": {
+  "calm": 0.4,
+  "combat": 46.57646,
+  "length": 45.17646,
+  "bpm": 170
+ },
+ "casino": {
+  "calm": 0.4,
+  "combat": 45.53794,
+  "length": 44.13794,
+  "bpm": 174
+ },
+ "greenhouse": {
+  "calm": 0.4,
+  "combat": 46.57646,
+  "length": 45.17646,
+  "bpm": 170
+ },
+ "station": {
+  "calm": 0.4,
+  "combat": 45.53794,
+  "length": 44.13794,
+  "bpm": 174
+ },
  "shop": {
   "calm": 0.4,
   "combat": 32.87542,

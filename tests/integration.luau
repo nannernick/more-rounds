@@ -424,15 +424,18 @@ local function once(name: string, when: boolean)
 	end
 end
 local labels = 0
-local CORES = { "Fire", "Storm", "Frost", "Steel", "Fire" }
-local SPOT = { Fire = { -178, 88 }, Storm = { 178, 88 }, Frost = { -178, 192 }, Steel = { 178, 192 } }
+-- Runs 1-4 exercise the menus, then one run per later chapter. The last one is allowed to die.
+local CORES = { "Fire", "Storm", "Frost", "Steel", "Blood", "Blood", "Fire", "Storm", "Blood", "Steel", "Fire" }
+local CHAPTER = { 1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 7 }
+local RUNS = #CORES
+local SPOT = { Fire = { -178, 88 }, Storm = { 178, 88 }, Frost = { -178, 192 }, Steel = { 178, 192 }, Blood = { 0, 192 } }
 local arcadeAt = clock
 local lastScreen = ""
 local dark, stepped, rack = false, false, 0
 local resting, tauntAt, tauntedOn = -9, -9, {} :: { [string]: boolean }
 local gots, gotAt, partCount, partAt = 0, -9, 0, -99
 local pauseFrames, frozenAt, bench = 0, 0, 0
-while runs < 5 and frames < 60 * 60 * 60 do
+while runs < RUNS and frames < 60 * 60 * 200 do
 	frames += 1
 	clock += DT
 	while queue[1] and queue[1].at <= clock do
@@ -517,7 +520,13 @@ while runs < 5 and frames < 60 * 60 * 60 do
 							end
 						end
 					else
-						once("menu_" .. core, since > 0.9)
+						if CHAPTER[runs + 1] > 1 then
+							local mine = Server.players[me].progress
+							mine.best = math.max(mine.best, CHAPTER[runs + 1] - 1)
+							Game.progress.best = mine.best
+							Menu.chapterUnlocked(CHAPTER[runs + 1])
+						end
+						once("menu_" .. core .. CHAPTER[runs + 1], since > 0.9)
 						if since > 1 then
 							clickMouse(true)
 							lastClick = clock
@@ -665,7 +674,7 @@ while runs < 5 and frames < 60 * 60 * 60 do
 				once("results_" .. runs, true)
 				runs = sent.results
 				point(Draw.width / 2, 238)
-				if runs < 5 then
+				if runs < RUNS then
 					clickMouse(true)
 				end
 			elseif screen == "choice" then
@@ -690,7 +699,7 @@ while runs < 5 and frames < 60 * 60 * 60 do
 		if pauseFrames == 0 and info.floor == 2 and clock - Game.phaseAt > -1e9 and #s.items > 0 then
 			press("P")
 		end
-		mortal = runs >= 4 or info.floor >= 5
+		mortal = runs >= RUNS - 1 or info.floor >= 5
 		local best, bestD = nil, 1e9
 		for _, e in World.enemies do
 			local d = math.sqrt((e.x - pos.X) ^ 2 + (e.z - pos.Z) ^ 2)
@@ -726,6 +735,11 @@ while runs < 5 and frames < 60 * 60 * 60 do
 			end
 			once(`fight_{core}`, count >= 7 and clock - Game.phaseAt > 2.4 and s.core == core)
 			once("turret", core == "Steel" and Game.left(s.lock) > 2 and Game.left(s.lock) < 3.4)
+			once(`zone_{Game.zone().id}`, count >= 7 and clock - Game.phaseAt > 2.6)
+			assert(Game.zone(CHAPTER[runs + 1]).id == Game.zone().id, "playing the wrong chapter")
+			for _, foe in World.enemies do
+				seen["fought " .. foe.kind] = 1
+			end
 			once(`floor{info.floor}`, count >= 6 and clock - Game.phaseAt > 2.2)
 			if World.boss then
 				once("boss_" .. info.boss, clock - Game.phaseAt > 7)
@@ -825,13 +839,13 @@ while runs < 5 and frames < 60 * 60 * 60 do
 		Input.stick, Input.stickFrom = nil, nil
 	end
 end
-assert(runs == 5, `only finished {runs} runs, stuck in {Menu.current()} {Game.phase.phase}/{Game.phase.kind} floor {Game.phase.floor}`)
+assert(runs == RUNS, `only finished {runs} runs, stuck in {Menu.current()} {Game.phase.phase}/{Game.phase.kind} floor {Game.phase.floor}`)
 local names = {}
 for k, n in sent do
 	table.insert(names, `{k}={n}`)
 end
 table.sort(names)
-print(`5 runs in {math.round((clock - 100) / 60)} simulated minutes, damage taken {math.floor(damageTaken)}, most labels created {labels}`)
+print(`{RUNS} runs in {math.round((clock - 100) / 60)} simulated minutes, damage taken {math.floor(damageTaken)}, most labels created {labels}`)
 assert(next(saved), "nothing was saved")
 for _, data in saved do
 	local count = 0

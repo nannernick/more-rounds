@@ -399,6 +399,138 @@ sim:chill(bomb, 200, p)
 wait(sim, 0.1)
 check("freezing cancels the explosion", #sim.strikes == 0)
 
+-- Nocturne
+local blood = defs.Cores.Blood.blood
+sim, p = setup("Blood")
+e = dummy(sim, 12, 0)
+sim:fire(1, 1, 0, 0, 0)
+check("Nocturne's shots cost health and hit harder", math.abs(p.maxHp - blood.cost - p.hp) < 1e-6 and math.abs(p.shots[1].bonus - 1 - blood.bonus) < 1e-6)
+p.hp, p.fireTokens = p.maxHp * blood.floor, 2
+sim:fire(1, 2, 0, 0, 0)
+check("she stops paying when she is low, and hits normally", p.hp == p.maxHp * blood.floor and p.shots[2].bonus == 1)
+sim.phase, p.hp, p.fireTokens = "clear", p.maxHp, 2
+sim:fire(1, 3, 0, 0, 0)
+check("shooting in a cleared room is free", p.hp == p.maxHp)
+sim.phase, p.hp = "combat", 50
+sim:kill(sim:spawn("Chaser", false, 5, 0), p)
+check("kills give blood back", p.hp == 50 + blood.drink)
+p.hp = 50
+sim:ability(1)
+check("Last Call hurts and heals", e.hp < 5000 and p.hp == 50 + defs.Cores.Blood.ability.heal)
+sim, p = setup("Blood", nil, "Vein")
+p.hp = 1.2
+sim:fire(1, 1, 0, 0, 0)
+check("Open Vein never kills you and pays best near death", p.hp == 1.2 and p.shots[1].bonus > 2.1)
+p.hp, p.fireTokens = 20, 2
+sim:fire(1, 2, 0, 0, 0)
+check("Open Vein keeps paying below the floor", p.hp == 20 - blood.cost)
+sim, p = setup("Blood", nil, "Colony")
+e = dummy(sim, 12, 0)
+p.hp = 50
+for _ = 1, 5 do
+	sim:bulletHit(p, e, 1, 12, p.stats)
+end
+wait(sim, 0.6)
+check("every fifth hit sends a bat", e.hp <= 5000 - 5 - 45 and p.hp == 51)
+sim, p = setup("Blood", nil, "Noon")
+e = dummy(sim, 30, 0)
+sim:ability(1)
+wait(sim, 1.5)
+check("High Noon shoots past the drain's reach", math.abs(e.hp - (5000 - 12 * 42)) < 1e-6)
+
+-- The new enemies
+sim, p = setup("Storm")
+p.safeUntil = math.huge
+sim:kill(sim:spawn("Sludge", false, 20, 0), p)
+wait(sim, 0.3)
+local minis = {}
+for _, o in sim.enemies do
+	table.insert(minis, o)
+end
+check("Sludge splits in two smaller ones", #minis == 2 and minis[1].mini and minis[1].radius < defs.Enemies.Sludge.radius and minis[1].drop == 0)
+sim:kill(minis[1], p)
+sim:kill(minis[2], p)
+wait(sim, 0.3)
+check("and those do not split again", sim.enemyCount == 0)
+local function fight(kind: string, seconds: number, x: number): (any, any, { [string]: number }, number, number)
+	local events: { [string]: number } = {}
+	local s, q = setup("Storm")
+	s.emit = function(name: string)
+		events[name] = (events[name] or 0) + 1
+	end
+	q.safeUntil = math.huge
+	local foe = s:spawn(kind, false, x, 0)
+	foe.hp, foe.maxHp = 1e6, 1e6
+	local strikes, bullets = 0, 0
+	for _ = 1, seconds * 30 do
+		s:step(1 / 30)
+		strikes, bullets = math.max(strikes, #s.strikes), math.max(bullets, #s.bullets)
+	end
+	return foe, s, events, strikes, bullets
+end
+local foe, _, ev, strikes, bullets = fight("Spitter", 6, 22)
+check("rats lob over cover", ev.goo and ev.goo >= 2 and strikes >= 1 and bullets == 0)
+foe, _, ev, strikes, bullets = fight("Dealer", 4, 20)
+check("dealers throw three cards", bullets >= 3)
+foe, _, ev = fight("Roller", 5, 20)
+check("dice charge three times in a row", ev.line >= 3)
+foe, _, ev, strikes = fight("Thorn", 5, 20)
+check("flytraps never move but reach you", foe.x == 20 and foe.z == 0 and strikes >= 3)
+foe, _, ev = fight("Buzzer", 5, 30)
+check("hornets dart in", ev.line >= 2)
+foe, _, ev, strikes, bullets = fight("Drifter", 5, 30)
+check("drifters blink next to you and let go of a ring", ev.warp >= 1 and bullets >= 5)
+foe, sim, ev, strikes = fight("Orbiter", 5, 25)
+check("watchers fire a beam", ev.line >= 1 and strikes == 1)
+sim.boxes = {}
+for _ = 1, 300 do
+	if foe.state == "windup" then
+		break
+	end
+	sim:step(1 / 30)
+end
+sim:chill(foe, 200, sim.players[1])
+sim:step(1 / 30)
+check("freezing a watcher cancels its beam", #sim.strikes == 0)
+for _, id in defs.Run.Bosses do
+	local used = {}
+	for _, pattern in defs.Enemies[id].patterns do
+		for _, attack in pattern do
+			used[attack] = true
+		end
+	end
+	local boss, world = setup("Storm"), nil
+	boss.pendingSpawns = 1
+	for _, q in boss.players do
+		q.safeUntil = math.huge
+	end
+	world = boss:spawn(id, false, 0, -10)
+	boss.floor = 5
+	for phase = 1, 3 do
+		world.hp = world.maxHp * (1.05 - phase / 3)
+		world.small = false
+		for _ = 1, 30 * 25 do
+			boss:step(1 / 30)
+		end
+		assert(world.bossPhase == phase, `{id} did not reach phase {phase}`)
+	end
+	check(id .. " gets through all three phases", next(used) ~= nil and defs.Enemies[defs.Enemies[id].minion] ~= nil)
+end
+
+-- Every zone points at things that exist.
+local artText = require("@lune/fs").readFile("src/client/Art.luau")
+local ids, sounds = require("../src/shared/AudioIds") :: any, (require("../src/shared/Sounds") :: any).Songs
+for _, zone in defs.Zones do
+	check(zone.id .. " has its boss, song and room art", defs.Enemies[zone.boss].boss and ids[zone.song] ~= nil and sounds[zone.song] and artText:find(`floor{zone.art} =`, 1, true) and artText:find(`cover{zone.art} =`, 1, true))
+	for _, s in zone.spawns do
+		check(`{zone.id} spawns {s[1]}`, defs.Enemies[s[1]].hp and artText:find(`{s[1]}_move =`, 1, true) and artText:find(`{s[1]}_wind =`, 1, true))
+	end
+	check(zone.id .. " starts with something to fight", zone.spawns[1][2] == 0)
+end
+for _, id in defs.Cores.Order do
+	check(id .. " has skins, parts and art", #defs.Skins.of(id) == 4 and #defs.Parts.Cores[id] == 3 and artText:find(`{id}_run =`, 1, true) and artText:find(`hud_{id} =`, 1, true) and artText:find(`coin_{id} =`, 1, true) and artText:find(`shot_{id} =`, 1, true))
+end
+
 -- Every item and core part must be used by game code and have an icon, so no card does nothing.
 local fs = require("@lune/fs")
 local code = fs.readFile("src/server/Players.luau") .. fs.readFile("src/server/Combat.luau")

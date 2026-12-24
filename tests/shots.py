@@ -2,7 +2,7 @@
 import sys, glob, os
 from PIL import Image, ImageChops
 here = os.path.dirname(os.path.abspath(__file__))
-SHEETS = {k: Image.open(f"{here}/../art/{f}.png").convert("RGBA") for k, f in dict(color1="sheet", white1="sheet_white", color2="sheet2", white2="sheet2_white", color3="sheet3", white3="sheet3_white", color4="sheet4", white4="sheet4_white").items()}
+SHEETS = {k: Image.open(f"{here}/../art/{f}.png").convert("RGBA") for k, f in dict(color1="sheet", white1="sheet_white", color2="sheet2", white2="sheet2_white", color3="sheet3", white3="sheet3_white", color4="sheet4", white4="sheet4_white", color5="sheet5", white5="sheet5_white", color6="sheet6", white6="sheet6_white").items()}
 
 # Skins are recolored in the game; do the same here (see painter in Sheet.luau).
 import re, colorsys

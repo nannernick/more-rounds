@@ -32,6 +32,11 @@ local Skins = {
 		{ id = "Tractor", core = "Steel", name = "TRACTOR", rarity = 1, swap = { { 4, 40, 118, 0.85, 0.85 } } },
 		{ id = "Arcade", core = "Steel", name = "OUT OF ORDER", rarity = 2, swap = { { 4, 40, 318, 0.95, 1.1 }, { 215, 240, 190, 1.6, 1 } }, aura = "#ff5ad0" },
 		{ id = "Chrome", core = "Steel", name = "CHROME", rarity = 3, all = { 215, 0.14, 1.02 }, aura = "#e8f0ff" },
+
+		{ id = "BlueBlood", core = "Blood", name = "BLUE BLOOD", rarity = 1, swap = { { 335, 360, 212, 1, 1.1, 0.4 }, { 0, 8, 212, 1, 1.1, 0.4 } } },
+		{ id = "Daywalker", core = "Blood", name = "DAYWALKER", rarity = 1, swap = { { 255, 330, 32, 1.1, 1.9 }, { 335, 360, 24, 0.95, 1, 0.4 } } },
+		{ id = "Absinthe", core = "Blood", name = "ABSINTHE", rarity = 2, swap = { { 335, 360, 96, 0.95, 1.1, 0.4 }, { 0, 8, 96, 0.95, 1.1, 0.4 }, { 255, 330, 160, 1.1, 1 } }, aura = "#b4ff4a" },
+		{ id = "BloodMoon", core = "Blood", name = "BLOOD MOON", rarity = 3, all = { 352, 0.86, 1.15 }, aura = "#ff2a4a" },
 	} :: { any },
 	robux = {} :: { [string]: number }, -- skin id = game pass id, for example Gilded = 123456
 }

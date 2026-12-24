@@ -30,22 +30,23 @@ return function(Sim: any)
 		end)
 	end
 
-	function Sim:spawn(kind: string, elite: boolean?, x: number, z: number): any
+	-- mini: the smaller half of something that split
+	function Sim:spawn(kind: string, elite: boolean?, x: number, z: number, mini: boolean?): any
 		local d, run = self.defs.Enemies[kind], self.defs.Run
 		local el = if elite then self.defs.Enemies.Elite else nil
 		local coop = 1 + run.HpPerPlayer * (math.max(1, self:playerCount()) - 1)
 		local dark = if self.nightmare then run.Nightmare else nil
 		local small = d.boss and self.floor < run.Stages
 		local hp = d.hp * coop * self:chapterHp() * (1 + (if d.boss then run.BossHpPerFloor else run.HpPerFloor) * (self.floor - 1)) * (dark and dark.hp or 1)
-			* (if small then run.SmallBossHp elseif d.boss then run.BigBossHp else 1 + run.HpPerRoom * self.cleared) * (el and el.hp or 1)
+			* (if small then run.SmallBossHp elseif d.boss then run.BigBossHp else 1 + run.HpPerRoom * self.cleared) * (el and el.hp or 1) * (if mini then 0.35 else 1)
 		local e = {
 			id = self:id(), kind = kind, def = d, boss = d.boss, elite = elite or false,
 			x = x, z = z, face = 0, hp = hp, maxHp = hp,
-			radius = d.radius * (el and el.scale or 1), dmg = d.damage * (el and el.damage or 1) * (1 + run.DamagePerFloor * (self.floor - 1) + run.DamagePerChapter * (self.chapter - 1)) * (dark and dark.damage or 1),
-			speed = d.speed * (dark and dark.speed or 1), small = small,
+			radius = d.radius * (el and el.scale or 1) * (if mini then 0.7 else 1), dmg = d.damage * (el and el.damage or 1) * (if mini then 0.7 else 1) * (1 + run.DamagePerFloor * (self.floor - 1) + run.DamagePerChapter * (self.chapter - 1)) * (dark and dark.damage or 1),
+			speed = d.speed * (dark and dark.speed or 1) * (if mini then 1.5 else 1), small = small, mini = mini,
 			scrap = d.scrap * (el and el.scrap or 1), 
 			-- Helpers a boss calls in drop nothing, or stalling the fight would pay.
-			drop = if d.boss then 1 elseif self.room.kind == "boss" then 0 elseif elite then 1 else d.drop,
+			drop = if d.boss then 1 elseif self.room.kind == "boss" or mini then 0 elseif elite then 1 else d.drop,
 			burn = 0, burnUntil = 0, burnTick = 0, chill = 0, frozenUntil = 0, shieldUntil = 0,
 			state = "move", stateEnd = 0, nextAttack = self.time + 0.6 + self:rand() * 1.2,
 			history = {}, side = self:rand() < 0.5 and 1 or -1,
@@ -61,7 +62,7 @@ return function(Sim: any)
 	end
 
 	function Sim:enemyInfo(e: any): any
-		return { id = e.id, kind = e.kind, x = e.x, z = e.z, elite = e.elite, small = e.small }
+		return { id = e.id, kind = e.kind, x = e.x, z = e.z, elite = e.elite, small = e.small, mini = e.mini }
 	end
 
 	------------------------------------------------------------ attacks
@@ -75,10 +76,12 @@ return function(Sim: any)
 	end
 
 	-- A straight laser. `w` is its full width.
-	function Sim:laser(x: number, z: number, a: number, len: number, w: number, delay: number, dmg: number)
+	function Sim:laser(x: number, z: number, a: number, len: number, w: number, delay: number, dmg: number, color: string?): any
 		local dx, dz = math.cos(a), math.sin(a)
-		table.insert(self.strikes, { id = self:id(), x = x, z = z, x2 = x + dx * len, z2 = z + dz * len, r = w / 2, at = self.time + delay, dmg = dmg, done = {} })
-		self.emit("line", { x = x, z = z, dx = dx, dz = dz, len = len, w = w, time = delay, beam = true })
+		local s = { id = self:id(), x = x, z = z, x2 = x + dx * len, z2 = z + dz * len, r = w / 2, at = self.time + delay, dmg = dmg, done = {} }
+		table.insert(self.strikes, s)
+		self.emit("line", { id = s.id, x = x, z = z, dx = dx, dz = dz, len = len, w = w, time = delay, beam = true, color = color })
+		return s
 	end
 
 	-- Killing or freezing an enemy mid wind-up cancels its attack.
@@ -101,13 +104,14 @@ return function(Sim: any)
 		e.state, e.nextAttack = "move", math.max(self.time, e.frozenUntil) + 0.5
 	end
 
-	function Sim:shoot(x: number, z: number, a: number, speed: number, dmg: number, r: number)
+	-- look: sprite for the bullet, if it is not the usual orb
+	function Sim:shoot(x: number, z: number, a: number, speed: number, dmg: number, r: number, look: string?)
 		local vx, vz = math.cos(a) * speed, math.sin(a) * speed
 		local far = 130
 		local t = self.Geo.cast(x, z, x + math.cos(a) * far, z + math.sin(a) * far, self.boxes, 0, self.T.Half) or 1
 		local b = { id = self:id(), x = x, z = z, vx = vx, vz = vz, at = self.time, life = t * far / speed, r = r, dmg = dmg }
 		table.insert(self.bullets, b)
-		table.insert(self.bulletLog, { b.id, x, z, vx, vz, b.life, r })
+		table.insert(self.bulletLog, { b.id, x, z, vx, vz, b.life, r, look })
 	end
 
 	function Sim:stepAttacks(dt: number)
@@ -308,13 +312,29 @@ return function(Sim: any)
 		end
 	end
 
+	-- Walks into range, backs off when crowded and circles in between.
+	local function keepAway(self: any, e: any, p: any, d: number, clear: boolean, keep: number, dt: number)
+		d = math.max(d, 0.1)
+		if not clear or d > keep + 4 then
+			local dx, dz = self:steer(e, p.x, p.z)
+			self:move(e, dx, dz, e.speed, dt)
+		elseif d < keep - 6 then
+			self:move(e, (e.x - p.x) / d, (e.z - p.z) / d, e.speed, dt)
+		else
+			self:move(e, -(p.z - e.z) / d * e.side, (p.x - e.x) / d * e.side, e.speed * 0.6, dt)
+		end
+	end
+
 	function AI.ranged(self: any, e: any, p: any, d: number, dt: number)
 		local clear = not self.Geo.cast(e.x, e.z, p.x, p.z, self.boxes, 0.6, self.T.Open)
 		if e.state == "windup" then
 			if self.time >= e.stateEnd then
 				e.state = "move"
 				e.nextAttack = self.time + e.def.interval * (0.8 + self:rand() * 0.4)
-				self:shoot(e.x, e.z, math.atan2(p.z - e.z, p.x - e.x), e.def.shotSpeed, e.dmg, 0.8)
+				local n = e.def.shots or 1
+				for i = 1, n do
+					self:shoot(e.x, e.z, math.atan2(p.z - e.z, p.x - e.x) + math.rad((e.def.fan or 0) * (i - (n + 1) / 2)), e.def.shotSpeed, e.dmg, 0.8, e.def.shot)
+				end
 			end
 			return
 		end
@@ -322,14 +342,95 @@ return function(Sim: any)
 			e.state, e.stateEnd = "windup", self.time + 0.45
 			return
 		end
-		if not clear or d > e.def.keep + 4 then
+		keepAway(self, e, p, d, clear, e.def.keep, dt)
+	end
+
+	-- Throws something over cover, onto where you are standing.
+	function AI.lob(self: any, e: any, p: any, d: number, dt: number)
+		if e.state == "windup" then
+			if self.time >= e.stateEnd then
+				e.state = "move"
+				e.nextAttack = self.time + e.def.interval * (0.8 + self:rand() * 0.4)
+				local a, off = self:rand() * math.pi * 2, self:rand() * 3
+				local x, z = self.Geo.resolve(p.x + math.cos(a) * off, p.z + math.sin(a) * off, 0.5, {}, self.T.Half)
+				self.emit("goo", { x1 = e.x, z1 = e.z, x2 = x, z2 = z, time = 0.95, r = e.def.blast })
+				self:strike(x, z, e.def.blast, 0.95, e.dmg)
+			end
+			return
+		end
+		if d < 48 and self.time >= e.nextAttack then
+			e.state, e.stateEnd = "windup", self.time + 0.45
+			return
+		end
+		keepAway(self, e, p, d, true, e.def.keep, dt)
+	end
+
+	-- Never moves. Sends a row of thorns up through the floor towards you.
+	function AI.root(self: any, e: any, p: any, d: number, dt: number)
+		if e.state == "windup" then
+			if self.time >= e.stateEnd then
+				e.state = "move"
+				e.nextAttack = self.time + e.def.interval * (0.8 + self:rand() * 0.4)
+				local a = math.atan2(p.z - e.z, p.x - e.x)
+				for i = 1, 7 do
+					local x, z = e.x + math.cos(a) * (2 + i * 5), e.z + math.sin(a) * (2 + i * 5)
+					if math.abs(x) < self.T.Half.x and math.abs(z) < self.T.Half.z then
+						self:after(i * 0.07, function()
+							if not e.dead then
+								self:strike(x, z, 2.8, 0.7, e.dmg)
+							end
+						end)
+					end
+				end
+			end
+		elseif d < 40 and self.time >= e.nextAttack then
+			e.state, e.stateEnd = "windup", self.time + 0.4
+		end
+	end
+
+	-- Drifts, then folds space: appears somewhere near you and lets go of a ring of bullets.
+	function AI.warp(self: any, e: any, p: any, d: number, dt: number)
+		if e.state == "windup" then
+			if self.time >= e.stateEnd then
+				e.state = "move"
+				e.nextAttack = self.time + e.def.interval * (0.8 + self:rand() * 0.4)
+				self.emit("ring", { x = e.x, z = e.z, r = 3, style = "shock" })
+				e.x, e.z, e.history = e.tx, e.tz, {}
+				self.emit("warp", { id = e.id })
+				local start = self:rand() * math.pi
+				for i = 1, e.def.ring do
+					self:shoot(e.x, e.z, start + i / e.def.ring * math.pi * 2, e.def.shotSpeed, e.dmg, 0.8)
+				end
+			end
+		elseif self.time >= e.nextAttack then
+			local a = self:rand() * math.pi * 2
+			e.tx, e.tz = self.Geo.resolve(p.x + math.cos(a) * 14, p.z + math.sin(a) * 14, e.radius, self.boxes, self.T.Half)
+			e.state, e.stateEnd = "windup", self.time + 0.75
+			self.emit("warn", { x = e.tx, z = e.tz, time = 0.75, r = e.radius + 1.5 })
+		else
 			local dx, dz = self:steer(e, p.x, p.z)
 			self:move(e, dx, dz, e.speed, dt)
-		elseif d < e.def.keep - 6 then
-			self:move(e, (e.x - p.x) / d, (e.z - p.z) / d, e.speed, dt)
-		else
-			self:move(e, -(p.z - e.z) / d * e.side, (p.x - e.x) / d * e.side, e.speed * 0.6, dt)
 		end
+	end
+
+	-- Locks a beam onto where you are now. Step out of the line.
+	function AI.laser(self: any, e: any, p: any, d: number, dt: number)
+		local clear = not self.Geo.cast(e.x, e.z, p.x, p.z, self.boxes, 0.6, self.T.Open)
+		if e.state == "windup" then
+			if self.time >= e.stateEnd then
+				e.state, e.strike = "move", nil
+				e.nextAttack = self.time + e.def.interval * (0.8 + self:rand() * 0.4)
+			end
+			return
+		end
+		if clear and d < 45 and self.time >= e.nextAttack then
+			e.state, e.stateEnd = "windup", self.time + e.def.windup
+			local a = math.atan2(p.z - e.z, p.x - e.x)
+			local t = self.Geo.cast(e.x, e.z, e.x + math.cos(a) * 110, e.z + math.sin(a) * 110, self.boxes, 0, self.T.Half) or 1
+			e.strike = self:laser(e.x, e.z, a, 110 * t, 2, e.def.windup, e.dmg, e.def.color)
+			return
+		end
+		keepAway(self, e, p, d, clear, e.def.keep, dt)
 	end
 
 	local function startCharge(self: any, e: any, p: any, windup: number, reach: number)
@@ -360,7 +461,14 @@ return function(Sim: any)
 		elseif e.state == "charge" then
 			stepCharge(self, e, e.def.chargeSpeed, dt)
 			if self.time >= e.stateEnd then
-				e.state, e.stateEnd = "rest", self.time + e.def.rest
+				if (e.chained or 0) < (e.def.again or 0) then
+					-- Bounces straight into another one.
+					e.chained = (e.chained or 0) + 1
+					startCharge(self, e, p, 0.35, e.def.chargeSpeed * e.def.chargeTime)
+				else
+					e.chained = 0
+					e.state, e.stateEnd = "rest", self.time + e.def.rest
+				end
 			end
 		elseif e.state == "rest" then
 			if self.time >= e.stateEnd then
@@ -368,6 +476,8 @@ return function(Sim: any)
 			end
 		elseif d < 30 and self.time >= e.nextAttack and not self.Geo.cast(e.x, e.z, p.x, p.z, self.boxes, e.radius, self.T.Open) then
 			startCharge(self, e, p, e.def.windup, e.def.chargeSpeed * e.def.chargeTime)
+		elseif e.def.orbit then
+			keepAway(self, e, p, d, d < e.def.orbit + 10, e.def.orbit, dt)
 		else
 			local dx, dz = self:steer(e, p.x, p.z)
 			self:move(e, dx, dz, e.speed, dt)
@@ -538,6 +648,150 @@ return function(Sim: any)
 			end)
 		end
 		return 3.2
+	end
+
+	-- Rat King: a wall of sewage crosses the room. One gap.
+	function Boss.flood(self: any, e: any)
+		local side = if self:rand() < 0.5 then 1 else -1
+		for wave = 0, e.bossPhase - 1 do
+			self:after(wave * 1.5, function()
+				local gap = math.floor(self:rand() * 5)
+				for col = 0, 8 do
+					self:after(col * 0.16, function()
+						if e.dead then
+							return
+						end
+						for row = 0, 4 do
+							if row ~= gap and row ~= gap + 1 then
+								self:strike((col - 4) * 10.6 * side, (row - 2) * 11.2, 5.2, 0.95, e.dmg * 1.3)
+							end
+						end
+					end)
+				end
+			end)
+		end
+		return 2.4 + 1.5 * (e.bossPhase - 1)
+	end
+
+	-- Lady Luck: two hands of cards that sweep past each other.
+	function Boss.cards(self: any, e: any, p: any)
+		local a = math.atan2(p.z - e.z, p.x - e.x)
+		local count = 9 + e.bossPhase * 3
+		for i = 0, count do
+			self:after(i * 0.09, function()
+				if not e.dead then
+					local sweep = math.rad(-75 + 150 * i / count)
+					for _, dir in { 1, -1 } do
+						self:shoot(e.x, e.z, a + sweep * dir, 30, e.dmg, 0.9, "card")
+					end
+				end
+			end)
+		end
+		return 1.2 + count * 0.09
+	end
+
+	-- Throws a die: the spots land in the pattern it shows.
+	local PIPS = { { { 0, 0 } }, { { -1, -1 }, { 1, 1 } }, { { -1, -1 }, { 0, 0 }, { 1, 1 } }, { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } }, { { -1, -1 }, { 1, -1 }, { 0, 0 }, { -1, 1 }, { 1, 1 } }, { { -1, -1 }, { 1, -1 }, { -1, 0 }, { 1, 0 }, { -1, 1 }, { 1, 1 } } }
+	function Boss.dice(self: any, e: any)
+		for n = 0, e.bossPhase do
+			self:after(n * 0.6, function()
+				local target = self:nearestPlayer(e.x, e.z)
+				if target and not e.dead then
+					local x, z = target.x, target.z
+					for _, pip in PIPS[self:randInt(3, 6)] do
+						self:strike(x + pip[1] * 8, z + pip[2] * 7, 4, 0.85, e.dmg * 1.4)
+					end
+				end
+			end)
+		end
+		return 1.3 + 0.6 * e.bossPhase
+	end
+
+	-- The reels stop on a number: that many rings of coins, each with a gap to stand in.
+	function Boss.jackpot(self: any, e: any)
+		local reel = self:randInt(1, 1 + e.bossPhase)
+		self.emit("jackpot", { id = e.id, n = reel })
+		for ring = 1, reel do
+			self:after(0.5 + ring * 0.55, function()
+				if not e.dead then
+					local gap = self:randInt(0, 25)
+					for i = 0, 25 do
+						if (i - gap) % 26 > 3 then
+							self:shoot(e.x, e.z, i / 26 * math.pi * 2, 21, e.dmg, 0.9, "chip")
+						end
+					end
+				end
+			end)
+		end
+		return 1.6 + 0.55 * reel
+	end
+
+	-- Mother Thorn: bullets open like a flower.
+	function Boss.petals(self: any, e: any)
+		for burst = 0, e.bossPhase - 1 do
+			self:after(burst * 0.7, function()
+				if not e.dead then
+					local turn = self:rand() * math.pi
+					for i = 0, 34 do
+						local a = i / 35 * math.pi * 2
+						self:shoot(e.x, e.z, a + turn, 15 + 12 * math.abs(math.sin(a * 2.5)), e.dmg, 0.8, "petal")
+					end
+				end
+			end)
+		end
+		return 1.4 + 0.7 * (e.bossPhase - 1)
+	end
+
+	-- Thorns race along the floor towards everyone.
+	function Boss.roots(self: any, e: any)
+		for n = 0, e.bossPhase do
+			self:after(n * 0.55, function()
+				if e.dead then
+					return
+				end
+				for _, target in self.players do
+					if target.core and not target.down then
+						local a = math.atan2(target.z - e.z, target.x - e.x)
+						for i = 1, 11 do
+							self:after(i * 0.05, function()
+								local x, z = e.x + math.cos(a) * (3 + i * 5), e.z + math.sin(a) * (3 + i * 5)
+								if not e.dead and math.abs(x) < self.T.Half.x and math.abs(z) < self.T.Half.z then
+									self:strike(x, z, 3.2, 0.75, e.dmg * 1.3)
+								end
+							end)
+						end
+					end
+				end
+			end)
+		end
+		return 1.6 + 0.55 * e.bossPhase
+	end
+
+	-- The Stowaway: a ring of bullets closes in around you. Slip out through the gap.
+	function Boss.collapse(self: any, e: any)
+		for burst = 0, e.bossPhase - 1 do
+			self:after(burst * 1.1, function()
+				local target = self:nearestPlayer(e.x, e.z)
+				if not target or e.dead then
+					return
+				end
+				local x, z, gap = target.x, target.z, self:rand() * math.pi * 2
+				self.emit("warn", { x = x, z = z, time = 0.7, r = 20 })
+				self:after(0.7, function()
+					if e.dead then
+						return
+					end
+					for i = 0, 19 do
+						local a = i / 20 * math.pi * 2
+						local bx, bz = x + math.cos(a) * 20, z + math.sin(a) * 20
+						if math.cos(a - gap) < 0.7 and math.abs(bx) < self.T.Half.x and math.abs(bz) < self.T.Half.z then
+							self:shoot(bx, bz, a + math.pi, 15, e.dmg, 0.9)
+						end
+					end
+				end)
+			end)
+		end
+		return 1.9 + 1.1 * (e.bossPhase - 1)
 	end
 
 	function Boss.charge(self: any, e: any, p: any)

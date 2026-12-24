@@ -137,10 +137,25 @@ def redhot(s):
     for x, y in ((9, 8), (20, 1), (31, 7), (36, 12), (2, 11)): s.line(x, y, x + 1, y - 3, "#ff9a2b", 2)
 
 
+def vein(s):  # an open hand, veins lit up
+    P, p = "#d9cfe2", "#9a8cae"; s.rect(9, 17, 21, 14, P); [s.rect(x, y, 4, 34 - y - 14, P) for x, y in ((9, 7), (14, 3), (19, 2), (24, 5))]; poly(s, P, (28, 18), (36, 11), (38, 15), (30, 28)); s.rect(12, 30, 15, 8, P); s.rect(12, 34, 15, 4, "#2c2036"); s.rect(12, 34, 15, 1, R)
+    for pts in (((19, 34), (19, 24), (14, 16), (11, 9)), ((19, 24), (20, 5)), ((19, 26), (26, 16), (26, 8)), ((18, 28), (30, 22), (35, 14)), ((16, 5), (15, 18))): [s.line(*pts[i], *pts[i + 1], "#d8183c", 2) for i in range(len(pts) - 1)]
+    s.oval(19, 24, 3.4, 3.4, "#ff3a5a"); s.px(18, 23, W); [s.oval(x, y, 1.4, 2, "#ff3a5a") for x, y in ((6, 30), (33, 32), (36, 25))]
+def colony(s):  # one big bat and its small friends
+    c, d = "#5a3470", "#2f1a40"
+    for m in (-1, 1): poly(s, d, (20, 14), (20 + m * 8, 6), (20 + m * 19, 5), (20 + m * 17, 20), (20 + m * 13, 17), (20 + m * 10, 24), (20 + m * 6, 20), (20 + m * 2, 27)); poly(s, c, (20, 15), (20 + m * 8, 8), (20 + m * 17, 7), (20 + m * 15, 16), (20 + m * 9, 16), (20 + m * 4, 22)); s.line(20 + m * 3, 14, 20 + m * 16, 7, "#d8183c")
+    s.ball(20, 19, 7, 8, c); poly(s, c, (14, 14), (14, 5), (19, 12)); poly(s, c, (26, 14), (26, 5), (21, 12)); s.rect(15, 16, 4, 3, "#ff3a5a"); s.rect(22, 16, 4, 3, "#ff3a5a"); s.px(16, 16, W); s.px(23, 16, W); s.rect(17, 23, 2, 4, W); s.rect(22, 23, 2, 4, W)
+    for x, y in ((7, 31), (32, 32), (20, 36)): s.oval(x, y, 2, 2, c); s.line(x - 5, y - 2, x, y, c, 2); s.line(x + 5, y - 2, x, y, c, 2); s.px(x, y, "#ff3a5a")
+def noon(s):  # black sun over a sheriff's star
+    s.oval(20, 18, 17, 17, "#ff8a2b"); s.oval(20, 18, 15, 15, "#ffc93c"); s.oval(20, 18, 12, 12, "#2a0a18"); [s.line(20 + math.cos(a * .785) * 13, 18 + math.sin(a * .785) * 13, 20 + math.cos(a * .785) * 19, 18 + math.sin(a * .785) * 19, gl, 2) for a in range(8)]
+    pts = [(20 + math.cos(-1.57 + k * math.pi / 5) * (11 if k % 2 == 0 else 5), 19 + math.sin(-1.57 + k * math.pi / 5) * (11 if k % 2 == 0 else 5)) for k in range(10)]; poly(s, G, *pts); [s.oval(*pts[k], 1.6, 1.6, gl) for k in range(0, 10, 2)]; s.oval(20, 19, 3, 3, "#d8183c"); s.px(19, 18, W); poly(s, "#3a1c28", (0, 39), (6, 33), (34, 33), (39, 39))
+
+
 F = globals()
 import icons
-for name in list(COLORS) + ["Dragon", "Phoenix", "Meteor", "Railgun", "Tesla", "Blink", "Avalanche", "Casket", "Winter", "Twin", "Meltdown", "RedHot"]:
+for name in list(COLORS) + ["Dragon", "Phoenix", "Meteor", "Railgun", "Tesla", "Blink", "Avalanche", "Casket", "Winter", "Twin", "Meltdown", "RedHot", "Vein", "Colony", "Noon"]:
     s = Spr(40); F[name.lower()](s); add("big_" + name, s.outline().thick())
+    if name in ("Vein", "Colony", "Noon"): t = Spr(20); t.im = s.im.resize((20, 20), 0); t.p = t.im.load(); add("icon_" + name, t.outline())
 
 # ---------------------------------------------------------------- gun parts: card icon and attachment on the big gun in one
 def p_heavy(s):  # fat muzzle brake

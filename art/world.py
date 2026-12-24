@@ -1,4 +1,4 @@
-"""Floors, walls, doors, cover and room objects. One tile is 16x16. Three looks: Scrapyard, Lab, Reactor."""
+"""Floors, walls, doors, cover and room objects. One tile is 16x16. One look per zone, see THEMES."""
 import random
 from kit import *
 
@@ -6,6 +6,10 @@ THEMES = {
     1: dict(floor="#4a3f3a", alt="#544740", line="#372e2c", wall="#7a5238", top="#a0724c", dark="#2a1f1f", glow="#ff9a3d", crate="#8f5f38"),
     2: dict(floor="#2f4650", alt="#36505b", line="#233640", wall="#4f7f8a", top="#86bcc4", dark="#152228", glow="#5fe6ff", crate="#4a7a88"),
     3: dict(floor="#3a2d4a", alt="#433555", line="#2a2038", wall="#6b3f78", top="#a065a8", dark="#1a1224", glow="#ff4d8a", crate="#6a4a8a"),
+    4: dict(floor="#38432f", alt="#404c35", line="#262f21", wall="#5b6b4a", top="#8a9e6a", dark="#171d14", glow="#a6ff3d", crate="#5a6a4a"),  # sewer
+    5: dict(floor="#37192a", alt="#3f2031", line="#241019", wall="#8a2440", top="#e0a83a", dark="#240a14", glow="#ffd23c", crate="#1f7a4a"),  # casino
+    6: dict(floor="#4a3a2a", alt="#3f5230", line="#2c2419", wall="#5f8f7a", top="#dfe8d8", dark="#16241a", glow="#ffd0f0", crate="#a85a34"),  # greenhouse
+    7: dict(floor="#3a4156", alt="#424a62", line="#272c3e", wall="#c0c8dc", top="#f0f4ff", dark="#0a0c18", glow="#7a8cff", crate="#8a94b4"),  # station
 }
 
 
@@ -29,9 +33,26 @@ def floor(t, seed):
                 px, py = x + rng.randint(3, 7), y + 2
                 for _ in range(9):
                     s.px(px, py, mix(c["glow"], base, .35)); s.px(px + 1, py, c["line"]); px += rng.choice((-1, 0, 1)); py += 1
-            for _ in range(4):
+            elif t == 4 and k < .16:  # grate over glowing water
+                s.rect(x + 2, y + 2, 11, 11, "#141a10"); [s.rect(x + 3 + i * 3, y + 3, 1, 9, "#6f8456") for i in range(4)]; s.rect(x + 2, y + 9, 11, 2, "#5a8a22"); [s.rect(x + 3 + i * 3, y + 9, 1, 2, "#6f8456") for i in range(4)]
+            elif t == 4 and k < .4:  # slime between the bricks
+                s.rect(x, y + 7, 15, 1, c["line"]); s.rect(x + 7, y, 1, 7, c["line"]); s.rect(x + rng.randint(1, 8), y + 7, 4, 2, "#6a9a2c")
+            elif t == 5:  # carpet: a diamond in every tile
+                q = (tx + ty) % 2; s.rect(x, y, 16, 16, c["alt"] if q else c["floor"]); d = "#6a4a2e" if q else "#542239"
+                for i in range(5): s.px(x + 7 - i, y + 3 + i, d); s.px(x + 7 + i, y + 3 + i, d); s.px(x + 7 - i, y + 11 - i, d); s.px(x + 7 + i, y + 11 - i, d)
+                s.rect(x + 6, y + 6, 3, 3, "#8a6636" if q else "#6a2c46"); s.px(x + 15, y + 15, "#6a4a2e")
+            elif t == 6 and k < .45:  # grass pushing through
+                for _ in range(7): gx, gy, h = x + rng.randint(1, 13), y + rng.randint(4, 14), rng.randint(2, 4); s.rect(gx, gy - h, 1, h, rng.choice(("#5a8a3a", "#76a848", "#48702f"))); s.px(gx + 1, gy - h, "#8cc05a")
+                if k < .1: fx, fy = x + 7, y + 7; [s.px(fx + a, fy + b, "#ff9ad0") for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))]; s.px(fx, fy, "#ffe27a")
+            elif t == 7 and k < .2:  # light strips and hatches
+                s.rect(x + 2, y + 7, 12, 2, "#5a68c8"); s.rect(x + 2, y + 7, 12, 1, "#a8b4ff")
+            elif t == 7 and k < .4:
+                s.box(x + 3, y + 3, 9, 9, base); s.px(x + 5, y + 5, "#8a94b4"); s.px(x + 9, y + 9, "#8a94b4")
+            for _ in range(4 if t != 5 else 0):
                 s.px(x + rng.randint(1, 14), y + rng.randint(1, 14), mix(base, rng.choice((INK, "#ffffff")), .12))
-    if seed == 3:
+    if seed == 3 and t == 4:
+        s.oval(30, 34, 15, 8, "#2a3c1c"); s.oval(30, 34, 13, 6.6, "#47691f"); s.oval(27, 32, 8, 3, "#5f8a2a"); [s.oval(a, b, 1.6, 1.4, "#8fb84a") for a, b in ((22, 34), (35, 36), (31, 31))]
+    elif seed == 3 and t != 5:
         s.oval(30, 34, 11, 6, mix(c["floor"], INK, .28)); s.oval(27, 32, 4, 2, mix(c["floor"], "#ffffff", .1))
     return s
 
@@ -50,6 +71,27 @@ def wall_n(t, seed):
         s.rect(15, 16, 1, 20, mix(c["wall"], INK, .3)); s.rect(0, 25, 32, 1, mix(c["wall"], INK, .3)); s.rect(0, 17, 32, 1, mix(c["wall"], "#ffffff", .2))
         if seed == 1: s.box(6, 18, 20, 13, "#16262e", "#86bcc4"); s.line(8, 27, 13, 22, c["glow"]); s.line(13, 22, 17, 26, c["glow"]); s.line(17, 26, 23, 20, c["glow"])
         if seed == 2: s.box(9, 17, 13, 17, "#2f6fa8", "#c8f4ff"); s.oval(15, 24, 3, 4, "#8fe6ff"); s.rect(9, 33, 13, 2, "#dfe5f0")
+    elif t == 4:  # wet brick, pipes, an outflow
+        for j in range(5): y = 16 + j * 4; s.rect(0, y + 3, 32, 1, mix(c["wall"], INK, .35)); [s.rect((x + j % 2 * 4) % 32, y, 1, 3, mix(c["wall"], INK, .35)) for x in range(0, 32, 8)]
+        if seed == 1: s.oval(15.5, 25, 9, 9, "#7a8a92"); s.oval(15.5, 25, 7, 7, "#0f140c"); s.rect(11, 27, 9, 12, "#7fc93a"); s.rect(12, 27, 2, 12, "#c8f58a"); s.oval(15.5, 38, 8, 2, "#7fc93a")
+        if seed == 2: s.box(0, 19, 32, 5, "#7a8a6a", "#b8cc98"); s.box(7, 17, 5, 9, "#8a9a78"); s.box(22, 17, 5, 9, "#8a9a78"); s.rect(16, 24, 2, 7, "#8fd03a"); s.px(16, 33, "#8fd03a")
+    elif t == 5:  # padded red velvet and gold
+        for j in range(5):
+            for x in range(-4, 36, 8): X, y = x + j % 2 * 4, 18 + j * 4; s.px(X, y, "#ffd23c"); s.px(X + 1, y - 1, mix(c["wall"], "#ffffff", .25)); s.px(X + 2, y + 2, mix(c["wall"], INK, .35)); s.px(X - 2, y + 2, mix(c["wall"], INK, .35))
+        s.rect(0, 34, 32, 2, "#e0a83a"); s.rect(0, 34, 32, 1, "#ffe9a0")
+        if seed == 1: s.box(5, 17, 22, 15, "#1a0f24", "#ffd23c", "#a8700f"); [s.rect(7 + k * 6, 20, 5, 9, "#fffaf0") for k in range(3)]; [s.rect(8 + k * 6, 22, 3, 4, q) for k, q in enumerate(("#e0244a", "#1f9b4a", "#e0244a"))]
+        if seed == 2: s.grid(12, 19, ["...XX...", "..XXXX..", ".XXXXXX.", "XXXXXXXX", "XXXXXXXX", "XX.XX.XX", "...XX...", "..XXXX.."], {"X": "#ffd23c"})
+    elif t == 6:  # glass panes and vines
+        for x in range(0, 32, 11): s.rect(x, 14, 2, 24, c["top"])
+        s.rect(0, 25, 32, 2, c["top"]); [s.line(x + 3, 23, x + 7, 17, "#a8d8c8") for x in (0, 11, 22)]; s.rect(0, 34, 32, 4, "#8a5a3a")
+        if seed: 
+            for i in range(20): x = (8 if seed == 1 else 23) + round(math.sin(i * .6 + seed) * 3); s.rect(x, 12 + i, 2, 1, "#2f7a3a"); (s.oval(x + (3 if i % 4 else -3), 12 + i, 2.4, 1.6, "#4fb050") if i % 2 == 0 else None)
+            s.oval(9 if seed == 1 else 24, 22, 2.4, 2.4, "#ff7ac0"); s.px(9 if seed == 1 else 24, 22, "#ffe27a")
+    elif t == 7:  # white hull, windows on the stars
+        for x in (0, 16): s.rect(x, 16, 1, 20, mix(c["wall"], INK, .3))
+        s.rect(0, 31, 32, 2, "#5a68c8"); s.rect(0, 31, 32, 1, "#a8b4ff")
+        if seed == 1: s.box(3, 17, 26, 12, "#0a0c1c", "#8a94b4", "#ffffff"); [s.px(x, y, q) for x, y, q in ((6, 20, "#ffffff"), (11, 25, "#a8b4ff"), (15, 19, "#ffffff"), (9, 22, "#ffd0f0"), (25, 26, "#ffffff"))]; s.oval(21, 23, 4, 4, "#d8708a"); s.oval(20, 22, 2, 2, "#ffa8b8"); s.line(15, 25, 27, 21, "#ffe0c0")
+        if seed == 2: s.box(8, 18, 16, 11, "#2a3048", "#ffffff"); [s.rect(10 + k * 3, 20 + (k * 5) % 4, 2, 2, ("#5affc8", "#ff5a6e", "#ffd23c")[k % 3]) for k in range(4)]; s.rect(10, 26, 11, 1, "#7a8cff")
     else:
         for x in range(3, 32, 10): s.rect(x, 16, 4, 20, mix(c["wall"], INK, .3)); s.rect(x, 16, 1, 20, mix(c["wall"], "#ffffff", .2))
         if seed == 1: s.rect(0, 23, 32, 3, c["glow"]); s.rect(0, 24, 32, 1, "#ffd0e0")
@@ -72,6 +114,19 @@ def cover(t, seed):
         s.line(2, 2, 13, 13, mix(k, INK, .3), 2) if seed == 0 else s.box(3, 3, 10, 10, k); s.rect(3, 18, 2, 4, k); s.rect(11, 18, 2, 4, k)
     elif t == 2:
         s.box(3, 3, 10, 10, "#16262e"); s.rect(5, 5, 6, 2 + seed * 3, c["glow"]); s.rect(3, 19, 4, 1, c["glow"]); s.rect(9, 19, 2, 1, "#ff5a6e")
+    elif t == 4:  # barrel of something
+        s.oval(7.5, 7.5, 7, 6.6, "#4a5a3a"); s.oval(7.5, 7.5, 5.6, 5.2, "#8fd03a" if seed else "#7a8a62"); s.oval(6, 6, 2.4, 1.6, "#d0ff8a" if seed else "#a8bc88"); s.rect(1, 18, 14, 1, "#a6ff3d" if seed else "#8a9e6a"); s.rect(6, 19, 3, 3, "#ffc93c")
+    elif t == 5:  # card table felt or a stack of chips
+        s.box(0, 0, 16, 16, "#1f7a4a", "#e0a83a", "#a8700f"); s.rect(0, 16, 16, 7, "#5a2a18")
+        if seed: [(s.oval(x, y, 3, 2.6, q), s.oval(x, y, 1.4, 1.2, "#fffaf0")) for x, y, q in ((5, 5, "#e0244a"), (11, 7, "#3a5ad0"), (6, 11, "#2a2030"))]
+        else: s.rect(3, 4, 5, 7, "#fffaf0"); s.px(5, 7, "#e0244a"); s.rect(9, 5, 5, 7, "#fffaf0"); s.px(11, 8, INK)
+    elif t == 6:  # planter box
+        s.rect(2, 2, 12, 12, "#4a3020")
+        for x, y in ((4, 5), (9, 4), (12, 9), (5, 11), (9, 10)): s.oval(x, y, 2.6, 2.2, "#4fb050"); s.px(x - 1, y - 1, "#a8e87a"); 
+        if seed: [(s.oval(x, y, 1.6, 1.6, "#ff7ac0"), s.px(x, y, "#ffe27a")) for x, y in ((5, 6), (11, 7), (7, 11))]
+    elif t == 7:  # cargo crate or console
+        s.box(2, 2, 12, 12, "#e8ecf6"); s.rect(4, 7, 8, 2, "#7a8cff"); s.rect(3, 19, 10, 2, "#7a8cff")
+        if seed: s.box(3, 3, 10, 9, "#1a2038", "#ffffff"); s.rect(5, 5, 4, 1, "#5affc8"); s.rect(5, 7, 6, 1, "#ff5a6e"); s.rect(5, 9, 3, 1, "#ffd23c")
     else:
         s.box(2, 2, 12, 12, k); s.oval(7.5, 7.5, 3 + seed, 3 + seed, c["glow"]); s.oval(7.5, 7.5, 1.5, 1.5, "#ffffff"); s.rect(2, 19, 12, 2, mix(c["glow"], INK, .3))
     return s
@@ -183,7 +238,7 @@ add("ray", s)
 add("chest", chest(False), chest(True)); add("keeper", keeper(0), keeper(1)); add("hatch", hatch(0), hatch(1))
 
 if __name__ == "__main__":
-    room = Image.new("RGBA", (448, 160 * 3))
+    room = Image.new("RGBA", (448, 160 * len(THEMES)))
     for t in THEMES:
         y0 = (t - 1) * 160
         for i in range(7):
@@ -191,7 +246,7 @@ if __name__ == "__main__":
         for i in range(14): room.alpha_composite(SHEET[f"wall{t}"][(i * 5 // 3) % 3], (i * 32, y0))
         for i in range(28): room.alpha_composite(SHEET[f"edge{t}"][0], (i * 16, y0 + 144))
         for i in range(4): room.alpha_composite(SHEET[f"cover{t}"][i % 2], (96 + i * 16, y0 + 84))
-        k = ("combat", "boss", "item")[t - 1]
+        k = ("combat", "boss", "item")[(t - 1) % 3]
         room.alpha_composite(SHEET["door_" + k][0], (200, y0)); room.alpha_composite(SHEET["door_shop"][1], (300, y0)); room.alpha_composite(SHEET["gate_" + k][t % 2], (200, y0 + 144))
-        room.alpha_composite(SHEET[("chest", "keeper", "hatch")[t - 1]][0], (260, y0 + 80)); room.alpha_composite(SHEET[("chest", "keeper", "hatch")[t - 1]][1], (340, y0 + 80))
-    room.resize((448 * 3, 480 * 3), 0).convert("RGB").save("/tmp/world.png")
+        room.alpha_composite(SHEET[("chest", "keeper", "hatch")[(t - 1) % 3]][0], (260, y0 + 80)); room.alpha_composite(SHEET[("chest", "keeper", "hatch")[(t - 1) % 3]][1], (340, y0 + 80))
+    room.resize((448 * 2, 160 * 2 * len(THEMES)), 0).convert("RGB").save("/tmp/world.png")

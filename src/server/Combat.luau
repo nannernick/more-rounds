@@ -79,7 +79,11 @@ return function(Sim: any)
 			return
 		end
 		self:cancelAttack(e)
+		self:splitUp(e)
 		p.kills += 1
+		if p.core == "Blood" then
+			self:heal(p, self.defs.Cores.Blood.blood.drink)
+		end
 		if self:has(p, "Tags") > 0 then
 			p.abilityAt -= 0.4 * self:has(p, "Tags")
 		end
@@ -106,6 +110,35 @@ return function(Sim: any)
 				self:ghost(x, z, p)
 			end
 		end
+	end
+
+	-- Some enemies fall apart into smaller ones.
+	function Sim:splitUp(e: any)
+		if not e.def.split or e.mini then
+			return
+		end
+		for i = 1, e.def.split do
+			local a = i / e.def.split * math.pi * 2 + e.x
+			if self.enemyCount + self.pendingSpawns < self.T.MaxEnemies then
+				local x, z = self.Geo.resolve(e.x + math.cos(a) * 2.5, e.z + math.sin(a) * 2.5, 1.4, self.boxes, self.T.Half)
+				self.pendingSpawns += 1 -- keeps the room from counting as cleared
+				self:after(0.12, function()
+					self.pendingSpawns -= 1
+					self:spawn(e.kind, e.elite, x, z, true)
+				end)
+			end
+		end
+	end
+
+	-- A bat leaves the gun, bites someone and comes home with a little blood.
+	function Sim:bat(p: any, target: any)
+		self.emit("bat", { key = p.key, x = p.x, z = p.z, id = target.id, time = 0.45 })
+		self:after(0.45, function()
+			if not target.dead then
+				self:damage(target, 45, p, "Blood")
+				self:heal(p, 1)
+			end
+		end)
 	end
 
 	-- A ghost flies to a random nearby enemy and hits it.
@@ -196,6 +229,9 @@ return function(Sim: any)
 			self:chain(e, 1, 9 * power, p, "shock")
 		elseif p.core == "Steel" then
 			self:damage(e, 10 * power, p, "hit") -- no element, just more bullets
+		elseif p.core == "Blood" then
+			self:damage(e, 8 * power, p, "Blood")
+			self:heal(p, 0.4 * power)
 		end
 	end
 
@@ -247,6 +283,9 @@ return function(Sim: any)
 				self:startReload(p)
 			end
 		end
+		if p.core == "Blood" then
+			bonus *= self:payBlood(p)
+		end
 		p.lastShot = self.time
 		p.fireTokens -= 1
 		p.shots[shotId] = { x = x, z = z, aim = aim, at = self.time, stats = s, hits = {}, bonus = bonus }
@@ -256,6 +295,20 @@ return function(Sim: any)
 				p.shots[id] = nil
 			end
 		end
+	end
+
+	-- Nocturne's price for a shot. Returns the damage multiplier it bought.
+	function Sim:payBlood(p: any): number
+		local b = self.defs.Cores.Blood.blood
+		local vein = p.unique == "Vein"
+		local mul = if vein then 1 + 1.2 * (1 - p.hp / p.maxHp) else 1
+		local least = if vein then 1 else p.maxHp * b.floor
+		if self.phase == "combat" and p.hp - b.cost >= least then
+			p.hp -= b.cost
+			p.dirty = true
+			mul *= 1 + b.bonus
+		end
+		return mul
 	end
 
 	-- The client reports this the moment its own gauge fills, so both sides stay in step.
@@ -341,6 +394,13 @@ return function(Sim: any)
 				self:chain(e, self.defs.Cores.Storm.chainTargets, dmg * (if p.unique == "Railgun" then 0.4 else 1.2), p, "shock")
 			end
 		end
+		if p.unique == "Colony" then
+			p.hitCount += 1
+			if p.hitCount >= 5 then
+				p.hitCount = 0
+				self:bat(p, e)
+			end
+		end
 		if self:has(p, "Fork") > 0 then
 			self:chain(e, self:has(p, "Fork"), dmg * 0.4, p, "hit")
 		end
@@ -424,6 +484,35 @@ return function(Sim: any)
 			p.overcharge = self.time + a.duration
 			p.rateUntil, p.rateMul = p.overcharge, 1.25
 			self.emit("buff", { key = key, time = a.duration, kind = "overcharge" })
+		elseif p.core == "Blood" then
+			local near = self:enemiesNear(p.x, p.z, a.radius)
+			local drained = 0
+			for _, e in near do
+				drained += if e.boss then 4 else 1
+				self.emit("drain", { key = key, x = e.x, z = e.z })
+				self:damage(e, a.damage, p, "Blood")
+			end
+			self:heal(p, math.min(a.max, a.heal * drained))
+			if p.unique == "Noon" then
+				for i = 1, 12 do
+					self:after(0.25 + i * 0.06, function()
+						if p.down then
+							return
+						end
+						local seen = {}
+						for _, e in self:enemiesNear(p.x, p.z, 55) do
+							if not self.Geo.cast(p.x, p.z, e.x, e.z, self.boxes, 0, self.T.Half) then
+								table.insert(seen, e)
+							end
+						end
+						if #seen > 0 then
+							local e = seen[(i - 1) % #seen + 1]
+							self.emit("noon", { key = key, x = e.x, z = e.z })
+							self:damage(e, 42, p, "Blood")
+						end
+					end)
+				end
+			end
 		elseif p.core == "Steel" then
 			p.lockUntil = self.time + a.duration
 			p.rateUntil, p.rateMul = p.lockUntil, 1.8

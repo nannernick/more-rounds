@@ -1,6 +1,16 @@
 # Push notes
 
-**Latest: chapters, nightmare and skins (update 2 of 3)**
+**Latest: Nocturne and four new zones (update 3 of 3)**
+- New character: Nocturne, a vampire gunslinger whose shots cost health and hit harder for it. Own run, winged dash, fidget, taunt, 3 core parts and 4 skins
+- New zones: Toxic Sewer, Haunted Casino, Overgrown Greenhouse, Space Station. The game now has 7 chapters before they repeat
+- 4 new bosses: The Rat King, Lady Luck, Mother Thorn, The Stowaway. All 7 bosses can also show up as the smaller bosses on floors 1-4
+- 8 new enemies
+- Every older enemy and boss redrawn at twice the detail to match the players
+- 4 new songs. **Needs 4 more uploads**, 11 in total
+- **Chapter order changed.** Sewer is now chapter 2, so Cold Storage moved to 3 and The Strip to 5. Your unlocked chapter number carries over
+- Fixed: an enemy standing exactly on top of you could break its own position
+
+**Chapters, nightmare and skins (update 2 of 3)**
 - Runs are now chapters of 5 floors in one zone. Beating one unlocks starting from the next, with up to 8 item picks to catch up. This replaces normal and endless
 - Difficulty retuned: steadier within a chapter, much gentler between chapters
 - Nightmare mode for every chapter you have beaten

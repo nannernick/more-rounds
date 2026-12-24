@@ -1,10 +1,23 @@
 -- scrap: size of the pile it can drop, drop: how often it does (1 for elites and bosses; Run.luau lowers it on later floors).
--- `ai` picks the behavior in server/Enemies.luau. Sprites are named after the key in art/.
+-- `ai` picks the behavior in server/Enemies.luau. feet: pixels from the center down to the feet, float: hovers.
+-- shot: how its bullets look (sprite name in art/effects.py). Sprites are named after the key in art/.
 return {
 	Chaser = { ai = "melee", name = "SCUTTLER", hp = 38, speed = 15, radius = 1.7, damage = 8, reach = 4.5, windup = 0.4, scrap = 1, drop = 0.35, color = "#d8455f" },
 	Shooter = { ai = "ranged", name = "GUNNER", hp = 34, speed = 10, radius = 1.7, damage = 7, keep = 25, interval = 2.3, shotSpeed = 27, scrap = 1, drop = 0.5, color = "#e0a83a" },
 	Charger = { ai = "charge", name = "RAMMER", hp = 95, speed = 9, radius = 2.4, damage = 16, windup = 0.75, chargeSpeed = 58, chargeTime = 0.6, rest = 1.5, scrap = 2, drop = 0.7, color = "#8f5be0" },
 	Exploder = { ai = "bomb", name = "VOLATILE", hp = 26, speed = 17, radius = 1.6, damage = 18, trigger = 6, fuse = 0.75, blast = 9, scrap = 1, drop = 0.4, color = "#4fd06b" },
+	-- sewer
+	Sludge = { ai = "melee", name = "SLUDGE", hp = 74, speed = 12, radius = 2, damage = 9, reach = 4.5, windup = 0.5, split = 2, scrap = 1, drop = 0.4, color = "#7fc93a" },
+	Spitter = { ai = "lob", name = "SEWER RAT", hp = 38, speed = 13, radius = 1.7, damage = 13, keep = 24, interval = 2.2, blast = 5.5, scrap = 1, drop = 0.5, color = "#b4ff4a" },
+	-- casino
+	Dealer = { ai = "ranged", name = "DEALER", hp = 40, speed = 12, radius = 1.8, damage = 7, keep = 22, interval = 2.4, shotSpeed = 30, shots = 3, fan = 15, shot = "card", scrap = 1, drop = 0.5, color = "#e0244a" },
+	Roller = { ai = "charge", name = "BAD ROLL", hp = 70, speed = 11, radius = 2, damage = 13, windup = 0.6, chargeSpeed = 56, chargeTime = 0.38, rest = 1.3, again = 2, scrap = 2, drop = 0.6, color = "#ff4d6a" },
+	-- greenhouse
+	Thorn = { ai = "root", name = "FLYTRAP", hp = 85, speed = 0, radius = 2, damage = 12, interval = 2.4, scrap = 1, drop = 0.6, color = "#4fc05a" },
+	Buzzer = { ai = "charge", name = "HORNET", hp = 24, speed = 21, radius = 1.4, damage = 8, windup = 0.45, chargeSpeed = 64, chargeTime = 0.32, rest = 0.7, orbit = 15, float = true, scrap = 1, drop = 0.3, color = "#ffc62e" },
+	-- space station
+	Drifter = { ai = "warp", name = "DRIFTER", hp = 52, speed = 9, radius = 1.8, damage = 8, interval = 3.4, shotSpeed = 21, ring = 7, float = true, scrap = 1, drop = 0.5, color = "#c05af0" },
+	Orbiter = { ai = "laser", name = "WATCHER", hp = 58, speed = 11, radius = 2, damage = 13, keep = 27, interval = 3, windup = 0.95, float = true, scrap = 2, drop = 0.6, color = "#ffb03b" },
 	Elite = { hp = 2.6, damage = 1.35, scale = 1.35, scrap = 3 },
 
 	-- Each boss has an attack list for each of its 3 phases. Attacks live in server/Enemies.luau.
@@ -22,5 +35,25 @@ return {
 		ai = "boss", boss = true, name = "MOTHERBOARD", hp = 3300, speed = 5, radius = 5, damage = 9, scrap = 8, color = "#4dffb0", chargeSpeed = 0,
 		patterns = { { "lasers", "ring", "blink", "rain" }, { "spiral", "blink", "lasers", "summon", "rain" }, { "lasers", "blink", "spiral", "rain", "blink", "ring", "summon" } },
 		minion = "Shooter",
+	},
+	RatKing = {
+		ai = "boss", boss = true, name = "THE RAT KING", hp = 3600, speed = 9, radius = 5, damage = 10, scrap = 8, color = "#b4ff4a", chargeSpeed = 60,
+		patterns = { { "flood", "fan", "slam" }, { "flood", "summon", "charge", "slam", "fan" }, { "flood", "charge", "charge", "slam", "summon", "flood" } },
+		minion = "Sludge",
+	},
+	LadyLuck = {
+		ai = "boss", boss = true, name = "LADY LUCK", hp = 3500, speed = 6, radius = 5, damage = 9, scrap = 8, color = "#ffc93c", chargeSpeed = 0, shot = "card",
+		patterns = { { "cards", "dice", "jackpot" }, { "jackpot", "dice", "summon", "cards" }, { "jackpot", "cards", "dice", "jackpot", "summon", "spiral" } },
+		minion = "Dealer",
+	},
+	MotherThorn = {
+		ai = "boss", boss = true, name = "MOTHER THORN", hp = 3900, speed = 3, radius = 5, damage = 10, scrap = 8, color = "#ff6aa0", chargeSpeed = 0,
+		patterns = { { "petals", "roots", "rain" }, { "roots", "petals", "summon", "rain" }, { "petals", "roots", "rain", "petals", "summon", "roots" } },
+		minion = "Buzzer",
+	},
+	Stowaway = {
+		ai = "boss", boss = true, name = "THE STOWAWAY", hp = 3200, speed = 7, radius = 5, damage = 10, scrap = 8, color = "#c05ae8", chargeSpeed = 0, float = true,
+		patterns = { { "collapse", "lasers", "blink" }, { "collapse", "blink", "spiral", "lasers", "summon" }, { "blink", "collapse", "lasers", "blink", "spiral", "collapse", "summon" } },
+		minion = "Drifter",
 	},
 }

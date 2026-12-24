@@ -51,6 +51,7 @@ local Parts = {
 		Storm = { "Railgun", "Tesla", "Blink" },
 		Frost = { "Avalanche", "Casket", "Winter" },
 		Steel = { "Twin", "Meltdown", "RedHot" },
+		Blood = { "Vein", "Colony", "Noon" },
 	} :: { [string]: { string } },
 	Dragon = { name = "DRAGON THROAT", desc = "Your shotgun becomes a flamethrower", text = { "+460% FIRE RATE", "+2 PIERCE", "45 AMMO", "!-64% BULLET DAMAGE", "!3 BULLETS PER SHOT" } },
 	Phoenix = { name = "PHOENIX HEART", desc = "Come back from the dead in a blast of fire", text = { "REVIVE AT 50% HEALTH", "ONCE PER FLOOR", "150 BLAST DAMAGE", "BURNING KILLS SPREAD FIRE" } },
@@ -64,6 +65,9 @@ local Parts = {
 	Twin = { name = "SECOND REGRET", desc = "A second minigun", text = { "+1 BULLET PER SHOT", "!+30% HEAT" } },
 	Meltdown = { name = "MELTDOWN", desc = "Overheating explodes instead of locking your gun", text = { "160 BLAST DAMAGE", "NEVER LOCKS UP" } },
 	RedHot = { name = "RED HOT ROUNDS", desc = "The hotter your gun, the harder it hits", text = { "+2 PIERCE", "UP TO +100% DAMAGE" } },
+	Vein = { name = "OPEN VEIN", desc = "The closer to death, the harder you hit", text = { "UP TO +120% DAMAGE", "!SHOTS CAN TAKE YOU TO 1 HEALTH" } },
+	Colony = { name = "BAT COLONY", desc = "Bats pour out of the barrels", text = { "A BAT EVERY 5TH HIT", "45 DAMAGE EACH", "EACH BRINGS BACK 1 HEALTH" } },
+	Noon = { name = "HIGH NOON", desc = "Last Call also empties both guns at everyone in sight", text = { "+12 AIMED SHOTS", "42 DAMAGE EACH", "COSTS NO HEALTH" } },
 }
 
 local slotOf: { [string]: any } = {}

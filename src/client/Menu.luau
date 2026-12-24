@@ -1005,13 +1005,14 @@ local function partsPage(l: any)
 		return
 	end
 	for i, id in Game.Cores.Order do
-		local x = cx - 228 + (i - 1) * 115
-		local over, click = button("tab" .. id, x, 38, 111, 32)
+		local tw = 460 / #Game.Cores.Order
+		local x = cx - 228 + (i - 1) * tw
+		local over, click = button("tab" .. id, x, 38, tw - 4, 32)
 		local on, color = id == partsCore, Game.color(id)
-		l:panel(x, 38, 111, 32, 160, if on then color elseif over then WHITE else hex("#4a3f6b"), if on then color:Lerp(INK, 0.75) else nil)
+		l:panel(x, 38, tw - 4, 32, 160, if on then color elseif over then WHITE else hex("#4a3f6b"), if on then color:Lerp(INK, 0.75) else nil)
 		l:sprite("face_" .. id, x + 17, 54, 166, { scale = 0.8, skin = Game.skin(id) })
-		l:text(Game.Cores[id].name, x + 36, 45, 168, if on then color else DIM)
-		l:text(`LEVEL {(P.level(data.xp[id]))}`, x + 36, 57, 168, if on then TEXT else DIM)
+		l:text(Game.Cores[id].name, x + 32, 45, 168, if on then color else DIM)
+		l:text(`LEVEL {(P.level(data.xp[id]))}`, x + 32, 57, 168, if on then TEXT else DIM)
 		if click then
 			partsCore = id
 		end

@@ -138,7 +138,7 @@ function Draw:sprite(name: string, x: number, y: number, z: number, o: any?)
 		label.ImageRectOffset = Vector2.new(if flip then fx + w else fx, fy)
 		label.ImageRectSize = Vector2.new(if flip then -w else w, h)
 	end
-	-- Sheets 3 and up hold the players at double resolution.
+	-- Sheets 3 and up hold players and enemies at double resolution.
 	local scale = (opt.scale or 1) * (if art[1] >= 3 then 0.5 else 1)
 	self:place(item, x, y, w * scale * (opt.sx or 1), h * scale * (opt.sy or 1), z, opt.rot or 0, opt.tint or WHITE, opt.alpha or 1, "ImageLabel")
 end

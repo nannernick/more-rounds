@@ -82,5 +82,9 @@ return {
 		neon = { calm = 0.4, combat = 46.05116, length = 44.65116 },
 		shop = { calm = 0.4, combat = 32.87542, length = 31.47542 },
 		boss = { calm = 0.4, combat = 45.03637, length = 43.63637 },
+		sewer = { calm = 0.4, combat = 46.57646, length = 45.17646 },
+		casino = { calm = 0.4, combat = 45.53794, length = 44.13794 },
+		greenhouse = { calm = 0.4, combat = 46.57646, length = 45.17646 },
+		station = { calm = 0.4, combat = 45.53794, length = 44.13794 },
 	} :: { [string]: any },
 }

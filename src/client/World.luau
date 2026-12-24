@@ -163,9 +163,10 @@ World.actor = actor
 local GUN: any = {
 	Fire = { feet = 10, hand = 3, out = 9, kick = 4, size = 32, reach = 18 }, Storm = { feet = 10, hand = 3, out = 10, kick = 2, size = 32, reach = 21 },
 	Frost = { feet = 10, hand = 2, out = 9, kick = 5, size = 36, reach = 22 }, Steel = { feet = 10, hand = 0, out = 11, kick = 2, size = 36, reach = 17 },
+	Blood = { feet = 10, hand = 3, out = 9, kick = 4, size = 36, reach = 19 },
 }
 
-local HAS_BACK: { [string]: boolean } = { Dragon = true, Phoenix = true, Railgun = true, Blink = true, Casket = true, Winter = true }
+local HAS_BACK: { [string]: boolean } = { Dragon = true, Phoenix = true, Railgun = true, Blink = true, Casket = true, Winter = true, Vein = true, Colony = true, Noon = true }
 
 -- One character frame with their core part's outfit. o: skin, scale, alpha, flip, white, tint, flash (0-1, in their color)
 function World.body(l: any, core: string, anim: string, frame: number, unique: string?, x: number, y: number, z: number, o: any)
@@ -347,8 +348,8 @@ end
 function World.add(info: any)
 	local def = Game.Enemies[info.kind]
 	local e: any = {
-		id = info.id, kind = info.kind, def = def, elite = info.elite, radius = def.radius * (if info.elite then Game.Enemies.Elite.scale else 1),
-		small = info.small, x = info.x, z = info.z, face = 0, facing = 1, hp = 1, flags = 0, status = 0, samples = {}, flashUntil = 0, born = Clock.now(), seed = math.random() * 10, moved = 0,
+		id = info.id, kind = info.kind, def = def, elite = info.elite, radius = def.radius * (if info.elite then Game.Enemies.Elite.scale else 1) * (if info.mini then 0.7 else 1),
+		small = info.small, mini = info.mini, x = info.x, z = info.z, face = 0, facing = 1, hp = 1, flags = 0, status = 0, samples = {}, flashUntil = 0, born = Clock.now(), seed = math.random() * 10, moved = 0,
 	}
 	World.enemies[info.id] = e
 	if def.boss then
@@ -367,13 +368,18 @@ function World.add(info: any)
 	Fx.puff(info.x, info.z, color, if def.boss then 4 else 1.2)
 end
 
+-- How large an enemy is drawn.
+local function bulk(e: any): number
+	return (if e.elite then 1.5 else 1) * (if e.mini then 0.68 else 1)
+end
+
 -- Knocked off their feet: they tumble away from you, flash white and burst.
 function World.corpse(e: any, x: number, z: number)
 	local dx, dz = x - Game.pos.X, z - Game.pos.Z
 	local d = math.max(1, math.sqrt(dx * dx + dz * dz))
 	local throw, spin = 7 + math.random() * 5, (if dx >= 0 then 1 else -1) * (220 + math.random() * 260)
 	local vx, vz = dx / d * throw, dz / d * throw
-	local scale, flip = if e.elite then 1.5 else 1, e.facing < 0
+	local scale, flip = bulk(e), e.facing < 0
 	Fx.run(0.38, function(l, t)
 		local k = 1 - (1 - t) ^ 2
 		local sx, sy = View.screen(x + vx * k, z + vz * k)
@@ -440,8 +446,8 @@ function World.flash(e: any)
 	end
 end
 
--- Where each enemy's feet sit below its center, in pixels.
-local FEET: { [string]: number } = { Chaser = 8, Shooter = 10, Charger = 11, Exploder = 10, Warden = 24, Grinder = 24, Motherboard = 26 }
+-- Where feet sit below the center on the ground, and how far below the middle of the sprite they are drawn.
+local FEET, BOSS_FEET, DROP, BOSS_DROP = 10, 25, 13, 35
 
 function World.stepEnemies()
 	local at = Clock.now() - Game.Tuning.ViewDelay
@@ -475,13 +481,15 @@ function World.drawEnemies(l: any)
 		if not frozen and math.abs(math.cos(e.face)) > 0.12 then
 			e.facing = if math.cos(e.face) >= 0 then 1 else -1
 		end
-		local scale = if e.elite then 1.5 else 1
+		local scale = bulk(e)
 		local boss = e.def.boss
 		local name = e.kind .. (if wind or charging then "_wind" else "_move")
-		local art = if boss then 80 elseif e.kind == "Charger" then 34 elseif e.kind == "Chaser" then 28 else 30
+		local feet = if boss then BOSS_FEET else FEET
+		local art = if boss then BOSS_DROP * 2 else DROP * 2
 		local frame = if frozen then 1 elseif wind or charging then math.floor(now * 14) % 2 + 1 elseif boss then math.floor(now * 7) % 4 + 1 else math.floor(e.moved * 1.1 + now * 2 + e.seed) % 4 + 1
-		local float = if e.kind == "Motherboard" then math.sin(now * 2) * 3 - 5 else 0
-		local cy = y + FEET[e.kind] * scale - art * scale / 2 + float
+		local hover = e.def.float or e.kind == "Motherboard"
+		local float = if not hover then 0 elseif boss then math.sin(now * 2) * 3 - 5 else math.sin(now * 3 + e.seed) * 2 - 6
+		local cy = y + feet * scale - art * scale / 2 + float
 		local cx = x + (if wind and not frozen then math.floor(math.sin(now * 60) + 0.5) else 0)
 		local z = depth(e.z)
 		-- Pop up out of the floor on spawn.
@@ -507,8 +515,8 @@ function World.drawEnemies(l: any)
 				e.lungeAt = now
 			end
 			local lunge = math.max(0, 1 - (now - (e.lungeAt or -9)) / 0.18)
-			lean = math.sin(e.moved * 1.1 + e.seed) * 7
-			cy -= math.abs(math.sin(e.moved * 1.1 + e.seed)) * 2
+			lean = if e.def.ai == "root" then 0 else math.sin(e.moved * 1.1 + e.seed) * 7
+			cy -= if hover then 0 else math.abs(math.sin(e.moved * 1.1 + e.seed)) * 2
 			if wind then
 				lean = -13 * e.facing
 				cx -= 2 * e.facing
@@ -524,8 +532,10 @@ function World.drawEnemies(l: any)
 		if wind and not e.wasWind and not frozen then
 			if e.kind == "Exploder" then
 				Sfx.play("fuse")
-			elseif e.kind == "Charger" then
-				Sfx.play("charge", 0.6)
+			elseif e.def.ai == "charge" then
+				Sfx.play("charge", if e.def.orbit then 0.25 else 0.6)
+			elseif e.def.ai == "laser" then
+				Sfx.play("laser", 0.5)
 			end
 		elseif boss and charging and not e.wasCharging then
 			Sfx.play("charge")
@@ -535,7 +545,7 @@ function World.drawEnemies(l: any)
 		end
 		e.wasWind, e.wasCharging, e.wasBurning = wind, charging, burning
 		cy += art * scale * sq * 0.4
-		l:sprite("shadow", x, y + FEET[e.kind] * scale, 10, { scale = e.radius / 1.9 * (if boss then 1 else 0.95), alpha = 0.4 })
+		l:sprite("shadow", x, y + feet * scale, 10, { scale = e.radius / 1.9 * (if boss then 1 else 0.95), alpha = 0.4 })
 		local o = { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean }
 		if e.elite then
 			-- Gold outline: the silhouette drawn one pixel out on each side.
@@ -578,7 +588,7 @@ function World.drawEnemies(l: any)
 		end
 		if frozen then -- a shell of ice shards around the feet
 			for i = -1, 1 do
-				l:sprite("spike", x + i * e.radius * 3.4, y + FEET[e.kind] * scale - 11 * (if boss then 1.6 else 1), z + 3 + math.abs(i), { frame = if i == 0 then 1 else 2, flip = i < 0, scale = if boss then 1.6 else 0.9 })
+				l:sprite("spike", x + i * e.radius * 3.4, y + feet * scale - 11 * (if boss then 1.6 else 1), z + 3 + math.abs(i), { frame = if i == 0 then 1 else 2, flip = i < 0, scale = if boss then 1.6 else 0.9 })
 			end
 			Fx.glow(l, cx, cy, e.radius * 11, hex("#8fe6ff"), 0.35, 1575)
 		end

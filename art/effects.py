@@ -4,7 +4,7 @@ from kit import *
 
 STYLES = {
     "Fire": ("#fff6c0", "#ffc14d", "#ff6a2b", "#8a2a18"), "Frost": ("#ffffff", "#b8f0ff", "#5fc4f0", "#2f6fa8"),
-    "shock": ("#ffffff", "#e2c8ff", "#a86bff", "#4a2299"), "boom": ("#ffffff", "#ffe27a", "#ff9a2b", "#5a4a50"),
+    "Blood": ("#ffe0e6", "#ff6a84", "#d8183c", "#5a0a1c"), "Toxic": ("#f4ffd0", "#c8f56a", "#7fc93a", "#2f5a18"), "shock": ("#ffffff", "#e2c8ff", "#a86bff", "#4a2299"), "boom": ("#ffffff", "#ffe27a", "#ff9a2b", "#5a4a50"),
     "enemy": ("#ffffff", "#ffb0b8", "#ff3d55", "#7a1a30"),
 }
 
@@ -34,11 +34,12 @@ def bullet(kind, f):
     if kind == "Fire": s.oval(12, 4.5, 4, 3, "#ff6a2b"); s.oval(13, 4.5, 2.6, 2, "#ffc14d"); s.rect(13, 4, 2, 1, "#ffffff"); s.rect(3 + f, 4, 5, 2, "#ff6a2b"); s.px(1 + f * 2, 3, "#ff9a2b")
     elif kind == "Storm": s.rect(4, 4, 13, 2, "#ffffff"); s.rect(2, 3 + f, 6, 1, "#c79bff"); s.rect(8, 5 + f, 7, 1, "#c79bff"); s.rect(10, 3, 6, 1, "#c79bff")
     elif kind == "Frost": s.grid(2, 2, ["....bbbbbWW.....", ".bbbbWWWWWWWWb..", "bbWWWWWWWWWWWWWb", ".bbbbbWWWWWWbb..", "....bbbbbbb....."], {"b": "#5fc4f0", "W": "#e9fbff"})
+    elif kind == "Blood": s.rect(7, 3, 8, 4, "#d8183c"); s.rect(15, 4, 2, 2, "#ff8aa0"); s.rect(8, 3, 7, 1, "#ffb0c0"); s.rect(2 + f, 4, 6, 2, "#8a1028"); s.px(4 - f * 2, 6 + f, "#d8183c"); s.px(1 + f, 3, "#d8183c")
     else: s.rect(8, 3, 7, 4, "#ffc93c"); s.rect(15, 4, 2, 2, "#fff6c0"); s.rect(8, 3, 7, 1, "#fff0b0"); s.rect(3 + f, 4, 5, 1, "#ff9a2b")
     return s
 
 
-for k in ("Fire", "Storm", "Frost", "Steel"): add("shot_" + k, bullet(k, 0), bullet(k, 1))
+for k in ("Fire", "Storm", "Frost", "Steel", "Blood"): add("shot_" + k, bullet(k, 0), bullet(k, 1))
 f0 = Spr(12); f0.oval(5.5, 5.5, 5, 5, "#7a1a30"); f0.oval(5.5, 5.5, 4.2, 4.2, "#ff3d55"); f0.oval(5.5, 5.5, 2.4, 2.4, "#ffd0d6"); f1 = Spr(12); f1.oval(5.5, 5.5, 5, 5, "#7a1a30"); f1.oval(5.5, 5.5, 4.2, 4.2, "#ff6a7e"); f1.oval(5.5, 5.5, 3, 3, "#ffffff")
 add("orb", f0, f1)
 
@@ -91,6 +92,23 @@ def ghost(f):
 
 
 add("ghost", ghost(0), ghost(1))
+
+
+def bat(f):
+    s = Spr(26, 18); c, d, k = "#4a2a5c", "#2a1638", 0 if f else 5
+    for x, m in ((12, -1), (13, 1)): [s.line(x + m * 2, 8, x + m * (4 + i * 3), 3 + k + abs(i - 1) * 3, d if i % 2 else c, 3) for i in range(3)]; s.rect(x + m * 9, 5 + k, 2, 3, "#d8183c")
+    s.oval(12.5, 9, 4, 4, c); s.rect(9, 3, 2, 4, c); s.rect(15, 3, 2, 4, c); s.rect(10, 8, 2, 2, "#ff3a5a"); s.rect(14, 8, 2, 2, "#ff3a5a"); s.px(11, 11, "#ffffff"); s.px(14, 11, "#ffffff")
+    return s.outline()
+
+
+add("bat", bat(0), bat(1))
+t = Spr(16); t.ball(7.5, 7.5, 6, 6, "#7fc93a"); t.oval(5, 5, 1.6, 1.2, "#f4ffd0"); t.oval(10, 10, 1.4, 1.4, "#3a661c"); add("goo", t.outline())
+def card(f): s = Spr(12, 14); w = (8, 3)[f]; s.rect(6 - w // 2, 1, w, 11, "#fffaf0"); s.rect(6 - w // 4, 4, max(1, w // 2), 4, "#ff3d55"); return s.outline("#7a1a30")
+add("card", card(0), card(1))
+def chip(f): s = Spr(13); s.oval(6, 6, 5, 5, "#fffaf0"); [s.rect(6 + math.cos(a * 1.05 + f * .5) * 4.4 - .5, 6 + math.sin(a * 1.05 + f * .5) * 4.4 - .5, 2, 2, "#ff3d55") for a in range(6)]; s.oval(6, 6, 2.4, 2.4, "#ff3d55"); return s.outline("#7a1a30")
+add("chip", chip(0), chip(1))
+def petal(f): s = Spr(12, 9); s.oval(5.5, 4, 4.6, 3 - f * .6, "#ff8ac0"); s.oval(4.5, 3.4, 2, 1.2, "#ffe0f0"); s.rect(8, 4, 3, 1, "#ff3d85"); return s.outline("#7a1a50")
+add("petal", petal(0), petal(1))
 
 
 def drone(f):

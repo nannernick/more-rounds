@@ -8,7 +8,7 @@ Pixel-art top-down roguelite shooter for Roblox, 1-4 players. Insert a character
 **Developer way:** install [Rojo](https://rojo.space) and its Studio plugin, run `rojo serve`, then connect from the plugin. Rebuild the place file with `rojo build -o MoreRounds.rbxl`.
 
 **Before publishing**
-- Turn on **Allow Mesh / Image APIs** (Studio: Experience Settings > Security). The art is built from code, and without this setting published games show an error screen instead. To avoid the setting, upload the eight `art/sheet*.png` images and list their ids in `src/client/Sheet.luau`.
+- Turn on **Allow Mesh / Image APIs** (Studio: Experience Settings > Security). The art is built from code, and without this setting published games show an error screen instead. To avoid the setting, upload the twelve `art/sheet*.png` images and list their ids in `src/client/Sheet.luau`.
 - Set max players per server to **4**.
 - Saves use DataStores, which only work once the game is published. To test them in Studio, also turn on **Enable Studio Access to API Services**. Without it everything works but resets each time.
 
@@ -17,7 +17,7 @@ To test co-op, use Studio's Test tab with 2-4 players and a local server.
 ## Sound and music
 Roblox only plays audio you have uploaded, so this is a one-time job:
 1. Go to create.roblox.com > Creations > Development Items > Audio > Upload Asset.
-2. Upload the `.ogg` files from `audio/`.
+2. Upload the 11 `.ogg` files from `audio/`.
 3. Copy each asset id into `src/shared/AudioIds.luau`.
 
 Upload from the same account or group that owns the game, or the sounds will not be allowed to play in it. Until then effects use Roblox's built-in sounds and there is no music.
@@ -48,6 +48,20 @@ Playing alone, pausing freezes the game. In co-op the menu opens but the fight g
 | **Volt** | Arc Rifle, chains every 4th hit | Overcharge | Rail Spine, Tesla Heart, Blink Drive |
 | **Mortician** | Cold Slab, piercing and freezing | Last Rites | Avalanche, Open Casket, Dead Winter |
 | **Tetanus** | Big Regret, minigun that overheats | Lockdown (turns into a turret until it runs out or the room is cleared) | Second Regret, Meltdown, Red Hot Rounds |
+| **Nocturne** | Dead Ringers, twin revolvers | Last Call, drains everyone nearby | Open Vein, Bat Colony, High Noon |
+
+**Nocturne** pays half a health point per shot and that shot does 60% more damage. Below 30% health she stops paying and hits normally. Kills and Last Call give health back. Shooting in a cleared room is free.
+
+## Zones
+| Chapter | Zone | Boss | New enemies |
+|---|---|---|---|
+| 1 | The Foundry | The Grinder | Scuttler, Gunner, Volatile, Rammer |
+| 2 | Toxic Sewer | The Rat King | Sludge (splits in two), Sewer Rat (lobs over cover) |
+| 3 | Cold Storage | Motherboard | |
+| 4 | Haunted Casino | Lady Luck | Dealer (three cards), Bad Roll (charges three times) |
+| 5 | The Strip | The Warden | |
+| 6 | Overgrown Greenhouse | Mother Thorn | Flytrap (rooted, thorns through the floor), Hornet |
+| 7 | Space Station | The Stowaway | Drifter (blinks next to you), Watcher (beam) |
 
 ## A run
 - Enemies drop scrap piles. Walk over them; the whole team gets the scrap. Spend it in the shop (prices 6-15).
@@ -101,7 +115,7 @@ src/server/
   Arena         Invisible walls
 src/client/
   Main.client   Frame loop, aiming, server events
-  Draw, Sheet   Sprite renderer and art loading      Art, ArtSheet1-4   Generated, do not edit
+  Draw, Sheet   Sprite renderer and art loading      Art, ArtSheet1-6   Generated, do not edit
   World, Bullets, Fx, View                           Everything in the room
   Gun, GunArt   Ammo, reload and heat prediction; drawing guns with their parts
   Music, Sfx    Song choice and mixing, sound effects
@@ -113,7 +127,7 @@ The client shows shots instantly and reports hits. The server checks ammo, heat,
 
 ## Common changes
 - **Difficulty:** `Run.luau`. `CountBase` and `HpPerFloor` within a chapter, `HpPerChapter` between them, and `Nightmare`
-- **New chapter:** add a zone to `Zones.luau`
+- **New chapter:** add a zone to `Zones.luau`, its look to `THEMES` in `art/world.py` and its boss to `Bosses` in `Run.luau`
 - **Gun feel:** `Cores.luau`. Reload window: `PerfectFrom` and `PerfectTo` in `Tuning.luau`
 - **Part strength and drop odds:** `Parts.luau`
 - **New room:** add boxes to `Rooms.luau` (edges on multiples of 4)
@@ -123,6 +137,6 @@ Needs [Lune](https://github.com/lune-org/lune).
 ```
 lune run tests/rules.luau          # cheating is rejected; reload, heat, items, parts and drop odds work
 lune run tests/run.luau 30         # bots play full runs and print win rates
-lune run tests/integration.luau    # real client + server scripts through 5 shortened runs, saves frames
+lune run tests/integration.luau    # real client + server scripts through 11 shortened runs covering every chapter (about 4 minutes), saves frames
 python3 tests/shots.py shots       # turns those frames into PNG screenshots
 ```

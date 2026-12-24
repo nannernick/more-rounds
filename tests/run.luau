@@ -122,7 +122,7 @@ local function play(cores: { string }, seed: number, skill: number, o: any)
 						best, bestD = e, d
 					end
 					local safe = if e.boss then 20 else (if bot.core == "Fire" then 9 else 15)
-					if d < safe and sim.phaseTime % 14 < 11 then -- stop kiting now and then so bots cannot circle a pillar forever
+					if d > 0.01 and d < safe and sim.phaseTime % 14 < 11 then -- stop kiting now and then so bots cannot circle a pillar forever
 						gx += (p.x - e.x) / d * (safe - d)
 						gz += (p.z - e.z) / d * (safe - d)
 					end
@@ -147,7 +147,7 @@ local function play(cores: { string }, seed: number, skill: number, o: any)
 				end
 				if best then
 					local want = if bot.core == "Fire" then 13 else 26
-					if bestD > want then
+					if bestD > want or best.def.speed == 0 and Geo.cast(p.x, p.z, best.x, best.z, sim.boxes, 0.6, T.Half) then
 						local dx, dz = sim:steer({ x = p.x, z = p.z, radius = 1.4 }, best.x, best.z)
 						gx += dx * 6
 						gz += dz * 6
@@ -286,16 +286,23 @@ local function report(label: string, cores: { string }, skill: number, options: 
 	print(`{label}: won {wins}/{RUNS}, avg floor {string.format("%.1f", floors / RUNS)}, best {maxFloor}, winning time {wins > 0 and math.round(winTime / wins) or 0}s, max enemies {maxE}, floor secs {table.concat(times, " ")}, scrap per floor {table.concat(scrap, " ")}`)
 end
 
-for _, skill in { 0.35, 0.9 } do
-	for _, core in defs.Cores.Order do
-		report(`{core} solo, bot skill {skill}`, { core }, skill)
+local only = process.args[2] -- lune run tests/run.luau 12 zones | cores
+if only ~= "zones" then
+	for _, skill in { 0.35, 0.9 } do
+		for _, core in defs.Cores.Order do
+			report(`{core} solo, bot skill {skill}`, { core }, skill)
+		end
 	end
+	report("4-player, bot skill 0.6", { "Fire", "Frost", "Storm", "Steel" }, 0.6)
+	report("4-player with Blood, bot skill 0.6", { "Blood", "Frost", "Storm", "Blood" }, 0.6)
 end
-report("4-player, bot skill 0.6", { "Fire", "Frost", "Storm", "Steel" }, 0.6)
-report("Fire, chapter 2, rare parts, bot skill 0.9", { "Fire" }, 0.9, { chapter = 2, parts = 2 })
-report("Storm, chapter 3, epic parts, bot skill 0.9", { "Storm" }, 0.9, { chapter = 3, parts = 3 })
-report("Frost, chapter 5, legendary parts, bot skill 0.9", { "Frost" }, 0.9, { chapter = 5, parts = 4 })
-report("Steel, chapter 9, legendary parts, bot skill 0.9", { "Steel" }, 0.9, { chapter = 9, parts = 4 })
-report("Fire, nightmare 1, epic parts, bot skill 0.9", { "Fire" }, 0.9, { nightmare = true, parts = 3 })
-report("Steel, nightmare 3, legendary parts, bot skill 0.9", { "Steel" }, 0.9, { chapter = 3, nightmare = true, parts = 4 })
+if only ~= "cores" then
+	-- every zone, geared the way a player who got there would be
+	for chapter, core in { "Storm", "Fire", "Storm", "Blood", "Frost", "Steel", "Blood" } do
+		report(`{core}, chapter {chapter} {defs.Zones[chapter].short}, bot skill 0.9`, { core }, 0.9, { chapter = chapter, parts = math.clamp(chapter, 1, 4) })
+	end
+	report("Steel, chapter 9, legendary parts, bot skill 0.9", { "Steel" }, 0.9, { chapter = 9, parts = 4 })
+	report("Fire, nightmare 1, epic parts, bot skill 0.9", { "Fire" }, 0.9, { nightmare = true, parts = 3 })
+	report("Steel, nightmare 3, legendary parts, bot skill 0.9", { "Steel" }, 0.9, { chapter = 3, nightmare = true, parts = 4 })
+end
 print("all runs finished cleanly")

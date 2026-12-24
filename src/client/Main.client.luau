@@ -464,6 +464,66 @@ function on.ghost(d: any)
 	end)
 end
 
+function on.bat(d: any)
+	local home = World.actor(d.key)
+	local x, z, side = d.x, d.z, if math.random() < 0.5 then 1 else -1
+	local ex, ez = x, z
+	Fx.run(d.time * 1.9, function(l, t)
+		local e = World.enemies[d.id]
+		if e then
+			ex, ez = e.x, e.z
+		end
+		local s = t * 1.9
+		local px, pz
+		if s < 1 then
+			px, pz = x + (ex - x) * s, z + (ez - z) * s
+		else
+			px, pz = ex + (home.x - ex) * (s - 1) / 0.9, ez + (home.z - ez) * (s - 1) / 0.9
+		end
+		local sx, sy = View.screen(px, pz)
+		l:sprite("bat", sx + math.sin(s * math.pi) * 9 * side, sy - 8 + math.sin(s * 12) * 4, 1594, { frame = math.floor(s * 9) % 2 + 1, flip = if s < 1 then ex < x else home.x < ex, alpha = math.min(1, (1.9 - s) * 5) })
+	end)
+end
+
+function on.drain(d: any)
+	local a = World.actor(d.key)
+	Fx.drain(d.x, d.z, function()
+		return a.x, a.z
+	end)
+end
+
+-- High Noon: one aimed shot.
+function on.noon(d: any)
+	local a = World.actor(d.key)
+	a.aim, a.shotAt = math.atan2(d.z - a.z, d.x - a.x), Clock.now()
+	Fx.arc({ a.x, a.z - 1, d.x, d.z }, "Blood")
+	Fx.burst(d.x, d.z, hex("#ff3a5a"), 3, 14)
+	Sfx.play("shot_Blood", if d.key == me then 0.9 else 0.4)
+end
+
+function on.goo(d: any)
+	Fx.goo(d)
+	Sfx.play("enemy_shot")
+end
+
+-- Lady Luck's reels stop: the number of rings that are coming.
+function on.jackpot(d: any)
+	local at = Clock.now()
+	Sfx.play("rattle")
+	Fx.run(1.1, function(l, t)
+		local e = World.enemies[d.id]
+		if e then
+			local x, y = View.screen(e.x, e.z)
+			local spinning = Clock.now() - at < 0.45
+			for i = 1, 3 do
+				local n = if spinning then math.random(1, 7) else d.n
+				l:panel(math.floor(x) - 32 + (i - 1) * 22, math.floor(y) - 72, 20, 20, 1710, hex("#ffc93c"), hex("#fffaf0"))
+				l:text(tostring(n), math.floor(x) - 22 + (i - 1) * 22, math.floor(y) - 69, 1716, hex("#e0244a"), { align = "c", size = 2, alpha = math.min(1, (1 - t) * 4) })
+			end
+		end
+	end)
+end
+
 function on.ring(d: any)
 	Fx.ring(d)
 	Sfx.play(if d.style == "Frost" then "ice" else "boom", if d.r and d.r < 7 then 0.5 else 1)
@@ -646,7 +706,7 @@ end
 
 function on.cast(d: any)
 	Fx.cast(d)
-	Sfx.play(({ Fire = "boom", Frost = "ice", Storm = "overcharge" })[d.core] or "lockdown")
+	Sfx.play(({ Fire = "boom", Frost = "ice", Storm = "overcharge", Blood = "heal" })[d.core] or "lockdown")
 	World.actor(d.key).castAt = Clock.now()
 end
 

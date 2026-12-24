@@ -17,6 +17,14 @@ SONGS = dict(
               lead=[(0, 11, 6), (8, 9, 4), (14, 8, 2), (16, 7, 10), (32, 9, 6), (40, 11, 4), (46, 13, 2), (48, 14, 6), (56, 11, 8)], flavor="glass"),
     neon=dict(bpm=172, key=52, scale=[0, 1, 3, 5, 7, 8, 10], chords=[(0, 3, 7, 10), (1, 5, 8, 12), (0, 3, 7, 10), (-2, 1, 5, 8)], arp=[0, 0, 7, 0, 5, 0, 8, 7],
               lead=[(0, 7, 1), (2, 7, 1), (4, 8, 2), (7, 7, 3), (12, 5, 4), (18, 7, 2), (22, 10, 2), (26, 8, 6), (32, 7, 1), (34, 7, 1), (36, 11, 2), (39, 10, 3), (44, 8, 4), (50, 7, 4), (56, 4, 8)], flavor="acid"),
+    sewer=dict(bpm=170, key=48, scale=[0, 1, 3, 5, 7, 8, 10], chords=[(0, 3, 7, 10), (0, 3, 7, 10), (1, 5, 8, 12), (3, 7, 10, 13)], arp=[0, 7, 2, 7, 4, 9, 7, 5],
+               lead=[(0, 7, 3), (4, 8, 1), (6, 7, 2), (10, 5, 4), (16, 4, 6), (26, 5, 2), (28, 7, 4), (32, 8, 3), (36, 10, 1), (38, 8, 4), (44, 7, 3), (48, 5, 4), (54, 4, 8)], flavor="drip"),
+    casino=dict(bpm=174, key=53, scale=[0, 2, 3, 5, 7, 9, 10], chords=[(0, 3, 7, 10, 14), (5, 9, 12, 15, 19), (10, 14, 17, 21, 24), (7, 11, 14, 17, 20)], arp=[0, 2, 4, 7, 9, 7, 4, 2],
+                lead=[(0, 9, 2), (3, 10, 1), (4, 11, 3), (8, 9, 2), (11, 7, 4), (18, 8, 2), (21, 9, 1), (22, 7, 6), (32, 11, 2), (35, 12, 1), (36, 13, 3), (40, 11, 2), (43, 9, 4), (50, 10, 2), (53, 8, 1), (54, 7, 8)], flavor="swing"),
+    greenhouse=dict(bpm=170, key=50, scale=[0, 2, 3, 5, 7, 9, 10], chords=[(0, 3, 7, 10, 14), (3, 7, 10, 14, 17), (5, 9, 12, 15, 19), (10, 14, 17, 19, 22)], arp=[0, 4, 7, 9, 11, 9, 7, 4],
+                    lead=[(0, 7, 4), (6, 9, 2), (8, 10, 6), (16, 11, 4), (22, 9, 2), (24, 8, 6), (32, 7, 4), (38, 11, 2), (40, 13, 6), (48, 12, 4), (54, 9, 8)], flavor="bloom"),
+    station=dict(bpm=174, key=49, scale=MIN, chords=[(0, 7, 10, 14, 19), (0, 7, 10, 15, 19), (8, 12, 15, 19, 22), (5, 8, 12, 15, 19)], arp=[0, 7, 11, 14, 11, 7, 9, 4],
+                 lead=[(0, 11, 10), (12, 12, 4), (16, 9, 12), (32, 11, 6), (38, 13, 4), (42, 14, 6), (48, 16, 8), (58, 14, 6)], flavor="space"),
     shop=dict(bpm=122, key=51, scale=MIN, house=True, chords=[(0, 3, 7, 10, 14), (5, 8, 12, 15, 19), (10, 14, 17, 20, 24), (3, 7, 10, 14, 17)], arp=[0, 4, 2, 7, 4, 9, 7, 4],
               lead=[(2, 9, 2), (5, 8, 1), (6, 7, 4), (14, 4, 2), (18, 7, 2), (22, 8, 6), (34, 11, 2), (37, 9, 1), (38, 8, 4), (46, 7, 2), (50, 9, 8)], flavor="lounge", bars=16),
     boss=dict(bpm=176, key=54, scale=[0, 1, 3, 5, 7, 8, 11], chords=[(0, 3, 7), (0, 3, 7), (1, 5, 8), (-1, 3, 7)], arp=[0, 7, 3, 7, 0, 8, 3, 7],
@@ -60,13 +68,20 @@ def build(name, combat):
             for k in (4, 12): s.add("drums", rim(), at + k, .28 if sec else .14, -.2)
         if flavor == "metal":
             for k in ((3, 11), (6,), (3, 14), (6, 10, 13))[bar % 4]: s.add("drums", clang(62 + (bar * 5 + k) % 9), at + k, .3 if full else .14, .5 if k % 2 else -.5)
+        if flavor == "drip":  # water in the pipes, and someone hitting one
+            for k in ((3, 13), (7,), (5, 11), (2, 9, 14))[bar % 4]: m = s.dur(1.2); f0 = 700 + 130 * ((bar * 7 + k * 3) % 8); s.add("fx", sine(f0 * (1 + 1.1 * np.linspace(0, 1, m) ** 2), m) * decay(m, 20), at + k, .3, .6 if k % 2 else -.6)
+            if bar % 4 == 2: s.add("drums", clang(50 + bar % 5), at + 6, .2, -.5)
+        if flavor == "swing" and bar % 4 == 3:  # a payout
+            for i, d in enumerate((7, 9, 11, 14, 11, 14, 16, 18)): m = s.dur(1.5); s.add("fx", fm(hz(key + 24 + deg(c["scale"], d - 7)), m, 3.5, 1.2, 14) * decay(m, 10), at + 8 + i, .3, .5 * (-1) ** i)
+        if flavor == "space" and bar % 4 == 0:  # a ping from far away
+            m = s.dur(14); s.add("fx", sine(hz(key + 48), m) * decay(m, 2.2) * (.6 + .4 * np.sin(2 * np.pi * 6 * np.arange(m) / SR)), at + 6, .2, .6 if bar % 8 else -.6)
         # ---- bass
         low = root - 12 if root >= 50 else root
         while low > 45: low -= 12
         if house:
             for k in (2, 6, 10, 14) if not combat else (2, 3, 6, 10, 11, 14): s.add("bass", bass_note(low, s.dur(1.6), "sub") * adsr(s.dur(1.6), .003, .05, .7, .02), at + k, .75)
         elif full:
-            kind = "growl" if flavor in ("boss", "metal") and sec % 2 else "reese"
+            kind = "growl" if flavor in ("boss", "metal", "drip") and sec % 2 else "reese"
             for k, ln, up in (((0, 6, 0), (6, 4, 0), (10, 6, 0)), ((0, 3, 0), (3, 3, 12), (6, 4, 0), (10, 4, 7), (14, 2, 12)))[(bar + sec) % 2]:
                 n = s.dur(ln * .94); s.add("bass", bass_note(low + up, n, kind) * adsr(n, .004, .1, .85, .015), at + k, .62)
         elif sec: n = s.dur(15); s.add("bass", bass_note(low, n, "sub") * adsr(n, .02, .2, .8, .1), at, .55)
@@ -84,10 +99,12 @@ def build(name, combat):
                 d = c["arp"][(k + bar) % 8 if full else k // 2 % 8]; v = key + 24 + deg(c["scale"], d + c["scale"].index(ch[0] % 12)); n = s.dur(1.1)
                 while v > key + 43: v -= 12
                 if flavor == "glass": x = fm(hz(v + 12), s.dur(3), 3.01, 1.6, 10) * decay(s.dur(3), 7) * .9
+                elif flavor == "bloom": m = s.dur(2.4); x = (sine(hz(v), m) * .8 + fm(hz(v), m, 5.4, .9, 30) * .4) * decay(m, 9)  # kalimba
+                elif flavor == "space": m = s.dur(3); x = (pulse(hz(v), m, .5) * .3 + tri(hz(v) * 1.004, m) * .7) * decay(m, 5) * .7
                 elif flavor == "acid":
                     m = s.dur(1); x = acid(saw(hz(v - 24), m) * .5, sweep(500 + 2600 * (.5 + .5 * np.sin((bar + k / 16) / 8 * 2 * np.pi)), 260, m, 16)) * adsr(m, .002, .05, .8, .01) * 1.1
                 else: x = pulse(hz(v), n, .125 if (bar // 2) % 2 else .25) * decay(n, 11) * .62
-                s.add("arp", fade(x), at + k, (.3 if full else .26) * (1.2 if k % 4 == 0 else .85), .45 * (-1) ** (k // 2))
+                s.add("arp", fade(x), at + k + (.32 if flavor == "swing" and k % 2 else 0), (.3 if full else .26) * (1.2 if k % 4 == 0 else .85), .45 * (-1) ** (k // 2))
         # ---- lead
         if (full and sec in ((3,) if flavor == "boss" and not combat else (1, 2, 3) if flavor == "boss" else (1, 3))) or (not full and sec == 3) or (house and sec in (1, 3)):
             for k, d, ln in c["lead"]:
@@ -101,7 +118,7 @@ def build(name, combat):
     if "arp" in s.bus: s.bus["arp"] = np.stack([filt(x, 180 if flavor == "acid" else 300, 7500 if full else 5200, 2) for x in s.bus["arp"]])
     if "lead" in s.bus: s.bus["lead"] = np.stack([filt(x, 200, 6500, 2) for x in s.bus["lead"]])
     if not full and "drums" in s.bus: s.bus["drums"] = np.stack([filt(x, None, 9000, 2) for x in s.bus["drums"]])
-    return s.mix(dict(pad=.5, stab=.35, arp=.35 if flavor != "glass" else .7, lead=.3, drums=.06, fx=.3), ("bass", "pad", "stab", "arp"), .185 if full else .125), s.n
+    return s.mix(dict(pad=.5, stab=.35, arp=.7 if flavor in ("glass", "space", "bloom") else .35, lead=.3, drums=.06, fx=.3), ("bass", "pad", "stab", "arp"), .185 if full else .125), s.n
 
 
 if __name__ == "__main__":

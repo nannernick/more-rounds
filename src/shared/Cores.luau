@@ -1,6 +1,6 @@
 -- The playable characters. Keys are the element; `heat` guns overheat instead of reloading.
 return {
-	Order = { "Fire", "Storm", "Frost", "Steel" },
+	Order = { "Fire", "Storm", "Frost", "Steel", "Blood" },
 	Fire = {
 		name = "CINDER", color = "#ff7a2b", tagline = "Pyromaniac. Shirt optional.",
 		gun = "SCORCHER", gunDesc = "Close range burn shotgun",
@@ -32,5 +32,15 @@ return {
 		damage = 10, interval = 0.075, pellets = 1, spread = 0, jitter = 7, range = 48, speed = 120, pierce = 0,
 		heat = 1.6,
 		ability = { name = "LOCKDOWN", desc = "Become a turret: huge fire rate, no heat, half damage", cooldown = 13, duration = 4 },
+	},
+	Blood = {
+		name = "NOCTURNE", color = "#ff3a5a", tagline = "Pays in blood.",
+		gun = "DEAD RINGERS", gunDesc = "Twin revolvers. Spends health to hit harder",
+		hp = 95, walk = 21,
+		damage = 13.5, interval = 0.17, pellets = 1, spread = 0, jitter = 2, range = 50, speed = 130, pierce = 0,
+		mag = 12, reload = 1.25,
+		-- Each shot costs this much health and hits harder for it, until you are down to `floor` of your maximum. Kills give some back.
+		blood = { cost = 0.5, bonus = 0.6, floor = 0.3, drink = 1.2 },
+		ability = { name = "LAST CALL", desc = "Drain everyone near you", cooldown = 10, radius = 16, damage = 45, heal = 4, max = 30 },
 	},
 }

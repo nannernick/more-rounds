@@ -10,6 +10,7 @@ GunArt.anchor = {
 	Storm = { core = { -13, -11 }, barrel = { 41, 0 }, mag = { -9, 15 }, grip = { -30, 14 } },
 	Frost = { core = { -13, -3 }, barrel = { 41, -4 }, mag = { 8, 14 }, grip = { -28, 14 } },
 	Steel = { core = { -29, -4 }, barrel = { 41, -3 }, mag = { -24, 15 }, grip = { 4, 16 } },
+	Blood = { core = { -22, -3 }, barrel = { 40, -2 }, mag = { -4, 14 }, grip = { -34, 16 } },
 }
 
 -- The big gun with its parts on. Uses z to z + 4.

@@ -4,7 +4,7 @@ return {
 	RoomsBase = 6,
 	RoomsPerFloor = 0.6,
 	RoomsMax = 9,
-	Bosses = { "Warden", "Grinder", "Motherboard" },
+	Bosses = { "Warden", "Grinder", "Motherboard", "RatKing", "LadyLuck", "MotherThorn", "Stowaway" },
 	SmallBossHp = 0.65, -- floors before the last get a random boss with less health that never reaches its final phase
 	BigBossHp = 0.85,
 

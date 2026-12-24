@@ -13,7 +13,7 @@ local numbers: { any } = {}
 local WHITE = Color3.new(1, 1, 1)
 local COLORS: { [string]: string } = {
 	Fire = "#ff6a2b", Frost = "#67d8ff", Storm = "#b78bff", Steel = "#ffc93c", ice = "#8fe6ff", shock = "#c79bff", burn = "#ff9a2b",
-	boom = "#ffe27a", enemy = "#ff3d55", hit = "#ffffff", crit = "#ffc93c",
+	boom = "#ffe27a", enemy = "#ff3d55", hit = "#ffffff", crit = "#ffc93c", Blood = "#ff3a5a", Toxic = "#b4ff4a",
 }
 function Fx.color(name: string): Color3
 	return hex(COLORS[name] or "#ffffff")
@@ -23,7 +23,7 @@ function Fx.run(time: number, draw: (any, number) -> (), id: number?)
 	table.insert(active, { at = Clock.now(), time = time, draw = draw, id = id })
 end
 
-local BOOM: { [string]: string } = { Fire = "Fire", Frost = "Frost", ice = "Frost", shock = "shock", boom = "boom", enemy = "enemy", Storm = "shock", Steel = "boom" }
+local BOOM: { [string]: string } = { Fire = "Fire", Frost = "Frost", ice = "Frost", shock = "shock", boom = "boom", enemy = "enemy", Storm = "shock", Steel = "boom", Blood = "Blood", Toxic = "Toxic" }
 
 -- Soft light. Skipped when "lighting and effects" is off.
 function Fx.glow(l: any, x: number, y: number, radius: number, color: Color3, alpha: number, z: number?)
@@ -128,6 +128,26 @@ function Fx.cast(d: any)
 			end)
 			Fx.mark("splat", x, z, hex("#140c22"), 0.8, 0.5)
 		end
+	elseif core == "Blood" then
+		-- everything red runs inward, then a cloud of bats goes up
+		for i = 1, 22 do
+			local a, wait = i / 22 * 6.283, (i % 4) * 0.03
+			Fx.run(0.42 + wait, function(l, t)
+				local s = math.max(0, t * (0.42 + wait) - wait) / 0.42
+				local k = 1 - s * s
+				local x, y = View.screen(d.x + math.cos(a + s * 0.9) * r * k, d.z + math.sin(a + s * 0.9) * r * k)
+				local x2, y2 = View.screen(d.x + math.cos(a + s * 0.9 - 0.12) * r * math.min(1, k + 0.16), d.z + math.sin(a + s * 0.9 - 0.12) * r * math.min(1, k + 0.16))
+				l:line(x, y, x2, y2, 4 * (1 - s * 0.5), hex(if i % 3 == 0 then "#ff8aa0" else "#d8183c"), 1598, 0.9)
+			end)
+		end
+		for i = 1, 9 do
+			local a, v = i / 9 * 6.283 + math.random(), 60 + math.random() * 50
+			Fx.run(0.75 + math.random() * 0.3, function(l, t)
+				local x, y = View.screen(d.x, d.z)
+				l:sprite("bat", x + math.cos(a) * v * t, y - 6 - v * t * (0.5 + 0.4 * math.sin(a)) + math.sin(t * 20 + i) * 3, 1599, { frame = math.floor(t * 14 + i) % 2 + 1, flip = math.cos(a) < 0, alpha = math.min(1, (1 - t) * 3), scale = 0.8 })
+			end)
+		end
+		Fx.mark("splat", d.x, d.z, hex("#4a0614"), 2.6, 0.5)
 	else
 		-- slam: cracks of dust racing outward
 		for i = 1, 16 do
@@ -237,7 +257,7 @@ function Fx.line(d: any)
 			if t > 0 then
 				local x1, y1 = View.screen(d.x, d.z)
 				local x2, y2 = View.screen(d.x + d.dx * d.len, d.z + d.dz * d.len)
-				l:line(x1, y1, x2, y2, d.w * 4 * (1 - t), hex("#4dffb0"), 1602)
+				l:line(x1, y1, x2, y2, d.w * 4 * (1 - t), hex(d.color or "#4dffb0"), 1602)
 				l:line(x1, y1, x2, y2, d.w * 2 * (1 - t), WHITE, 1603)
 			end
 		end)
@@ -287,6 +307,39 @@ function Fx.lob(d: any)
 		l:sprite("shadow", x, y, 10, { scale = 0.4, alpha = 0.4 })
 		l:sprite("nade", x, y - 110 * t * (1 - t), 1597, { rot = t * 720 })
 	end)
+end
+
+-- A lump of sewage in a high arc. The red circle on the floor comes from the server's own warning.
+function Fx.goo(d: any)
+	local popped = false
+	Fx.run(d.time + 0.3, function(l, t)
+		local s = t * (d.time + 0.3) / d.time
+		local x, y = View.screen(d.x1 + (d.x2 - d.x1) * math.min(1, s), d.z1 + (d.z2 - d.z1) * math.min(1, s))
+		if s < 1 then
+			l:sprite("shadow", x, y, 10, { scale = 0.5, alpha = 0.4 })
+			l:sprite("goo", x, y - 6 - 170 * s * (1 - s), 1597, { rot = s * 500, sx = 1 + 0.15 * math.sin(s * 30), sy = 1 - 0.15 * math.sin(s * 30) })
+		else
+			if not popped then
+				popped = true
+				Fx.mark("splat", d.x2, d.z2, hex("#5c9422"), d.r / 4, 0.6)
+				Fx.burst(d.x2, d.z2, hex("#b4ff4a"), 8, 16)
+			end
+			l:sprite("boom_Toxic", x, y, 1601, { frame = math.min(6, (s - 1) * d.time / 0.3 * 6 + 1), scale = d.r * 8 / 62 })
+		end
+	end)
+end
+
+-- Red drops running from (x, z) to whoever `target` returns.
+function Fx.drain(x: number, z: number, target: () -> (number, number))
+	for i = 1, 6 do
+		local ox, oz = (math.random() - 0.5) * 4, (math.random() - 0.5) * 4
+		Fx.run(0.3 + i * 0.05, function(l, t)
+			local tx, tz = target()
+			local k = t * t
+			local sx, sy = View.screen(x + ox * (1 - k) + (tx - x) * k, z + oz * (1 - k) + (tz - z) * k)
+			l:rect(math.floor(sx) - 1, math.floor(sy - math.sin(t * math.pi) * 10) - 1, 3, 3, hex(if i % 2 == 0 then "#ff8aa0" else "#ff3a5a"), 1600)
+		end)
+	end
 end
 
 function Fx.meteor(d: any)
