@@ -625,7 +625,7 @@ return function(Sim: any)
 					rear(self, e, 0.4)
 					local a = math.atan2(p.z - e.z, p.x - e.x)
 					for i = -2, 2 do
-						self:shoot(e.x, e.z, a + math.rad(13) * i, 29, e.dmg, 0.9)
+						self:shoot(e.x, e.z, a + math.rad(13) * i, 31, e.dmg, 0.9)
 					end
 				end
 			end)
@@ -685,7 +685,7 @@ return function(Sim: any)
 				end
 			end)
 		end
-		return 1.1 * e.bossPhase + 1, 1.1 * e.bossPhase + 0.7
+		return 1.1 * e.bossPhase + 0.8, 1.1 * e.bossPhase + 0.4
 	end
 
 	-- Walls of bars cross the room. Each has one open door, never far from the last one.
@@ -967,7 +967,7 @@ return function(Sim: any)
 		for _, lane in lanes do
 			local z, x = -24 + lane * 8, -dir * (half.x - 1)
 			self.emit("line", { id = self:id(), x = x, z = z, dx = dir, dz = 0, len = half.x * 2 - 2, w = 3.4, time = 0.9 })
-			for i = 0, 4 do
+			for i = 0, 5 do
 				cue(self, e, 0.9 + i * 0.14, function()
 					self:shoot(x, z, if dir > 0 then 0 else math.pi, 34, e.dmg, 0.9, "rat")
 				end)
@@ -979,7 +979,7 @@ return function(Sim: any)
 		for n = 0, e.bossPhase - 1 do
 			cue(self, e, n * 1.2, function()
 				rear(self, e, 0.9)
-				rats(self, e, self:randInt(0, 5), 3 + math.min(1, e.bossPhase - 1), if (n + e.id) % 2 == 0 then 1 else -1)
+				rats(self, e, self:randInt(0, 5), 4 + math.min(1, e.bossPhase - 1), if (n + e.id) % 2 == 0 then 1 else -1)
 			end)
 		end
 		return 1.8 + 1.2 * (e.bossPhase - 1), 1.2 * e.bossPhase
@@ -1016,13 +1016,11 @@ return function(Sim: any)
 		self:strike(e.x + math.cos(a) * reach, e.z + math.sin(a) * reach, 11, 0.95 + reach / e.def.chargeSpeed, e.dmg * 1.7)
 		rush(self, e, p.x, p.z, 0.95, reach, function()
 			self.emit("crash", { x = e.x, z = e.z, r = 11 })
-			if e.bossPhase > 1 then
-				local count = 8 + e.bossPhase * 2
-				for i = 1, count do
-					self:shoot(e.x, e.z, i / count * math.pi * 2, 19, e.dmg, 0.9)
-				end
+			local count = 9 + e.bossPhase * 3
+			for i = 1, count do
+				self:shoot(e.x, e.z, i / count * math.pi * 2, 21, e.dmg, 0.9)
 			end
-			daze(self, e, 1.2)
+			daze(self, e, 1)
 		end)
 		return 1
 	end
@@ -1110,7 +1108,7 @@ return function(Sim: any)
 
 	-- Bullets open like a flower, with five clear valleys between the petals.
 	function Boss.petals(self: any, e: any)
-		for burst = 0, e.bossPhase - 1 do
+		for burst = 0, e.bossPhase do
 			cue(self, e, math.max(0, burst * 0.8 - 0.35), function()
 				rear(self, e, 0.4)
 			end)
@@ -1125,7 +1123,7 @@ return function(Sim: any)
 				end
 			end)
 		end
-		return 1.4 + 0.8 * (e.bossPhase - 1)
+		return 1.3 + 0.8 * e.bossPhase
 	end
 
 	-- Thorns race along the floor towards everyone.
@@ -1151,7 +1149,7 @@ return function(Sim: any)
 
 	-- Throws seed pods. They land, sit for a moment and burst into six petals.
 	function Boss.pods(self: any, e: any)
-		for i = 0, 1 + e.bossPhase do
+		for i = 0, 2 + e.bossPhase do
 			cue(self, e, i * 0.3, function()
 				local p = target(self, e)
 				if not p then
@@ -1163,7 +1161,7 @@ return function(Sim: any)
 				self.emit("goo", { x1 = e.x, z1 = e.z - 9, x2 = x, z2 = z, time = 1, r = 4.5 })
 				self:strike(x, z, 4.5, 1, e.dmg * 1.3)
 				cue(self, e, 1, function()
-					self.emit("warn", { x = x, z = z, time = 0.6, r = 2.5 })
+					self.emit("warn", { x = x, z = z, time = 0.6, r = 3, danger = true })
 				end)
 				cue(self, e, 1.6, function()
 					local turn = self:rand() * math.pi
@@ -1173,7 +1171,7 @@ return function(Sim: any)
 				end)
 			end)
 		end
-		return 2.2 + 0.3 * e.bossPhase, 1.5 + 0.3 * e.bossPhase
+		return 2.1 + 0.3 * e.bossPhase, 1.4 + 0.3 * e.bossPhase
 	end
 
 	-- Six huge petals of thorns open across the whole floor, then six more in between them.
@@ -1259,14 +1257,14 @@ return function(Sim: any)
 					rear(self, e, 0.5)
 				end)
 				cue(self, e, 1, function()
-					local count, turn = 10 + e.bossPhase * 2, self:rand() * math.pi
+					local count, turn = 12 + e.bossPhase * 2, self:rand() * math.pi
 					for i = 1, count do
 						self:shoot(e.x, e.z, turn + i / count * math.pi * 2, 22, e.dmg, 0.9)
 					end
 				end)
 			end)
 		end
-		return 1.35 * e.bossPhase + 0.8, 1.35 * e.bossPhase
+		return 1.35 * e.bossPhase + 0.5, 1.35 * e.bossPhase
 	end
 
 	-- A black hole in the middle of the room. Everything falls towards it, also what comes from the walls behind you.
@@ -1480,14 +1478,14 @@ return function(Sim: any)
 			local pattern = e.def.patterns[e.bossPhase]
 			if e.step == #pattern and not e.rested then -- every boss stops for breath at least once per round
 				e.step = 0
-				daze(self, e, 1.5)
+				daze(self, e, 1.3)
 				return
 			end
 			e.step = e.step % #pattern + 1
 			if e.step == 1 then
 				e.rested = false
 			end
-			e.hurry = (if e.bossPhase == 3 then 0.85 else 1) * (if self.nightmare then self.defs.Run.Nightmare.bossWait else 1)
+			e.hurry = (if e.bossPhase == 3 then 0.8 else 0.9) * (if self.nightmare then self.defs.Run.Nightmare.bossWait else 1)
 			if TELL[pattern[e.step]] then
 				e.state, e.stateEnd, e.pending, e.cx = "windup", self.time + TELL_TIME, pattern[e.step], nil
 				return

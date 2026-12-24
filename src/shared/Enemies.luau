@@ -33,8 +33,8 @@ return {
 	-- Each boss has an attack list for each of its 3 phases. Attacks live in server/Enemies.luau.
 	-- Small ones never reach the third, so it opens with the attack that is only seen there. rage: what the screen says as phase 2 and 3 start.
 	Warden = {
-		ai = "boss", boss = true, name = "THE WARDEN", hp = 3500, speed = 7, radius = 5, damage = 10.5, scrap = 8, color = "#ff3d55", chargeSpeed = 62,
-		patterns = { { "volley", "cell", "ball" }, { "cell", "charge", "ball", "summon", "volley" }, { "lockdown", "charge", "cell", "ball", "summon", "volley" } },
+		ai = "boss", boss = true, name = "THE WARDEN", hp = 3500, speed = 7, radius = 5, damage = 11.5, scrap = 8, color = "#ff3d55", chargeSpeed = 62,
+		patterns = { { "volley", "cell", "volley", "ball" }, { "cell", "charge", "ball", "summon", "volley" }, { "lockdown", "charge", "cell", "ball", "summon", "volley" } },
 		rage = { "NOBODY LEAVES", "LOCKDOWN" },
 		minion = "Chaser",
 	},
@@ -50,13 +50,13 @@ return {
 		minion = "Shooter",
 	},
 	RatKing = {
-		ai = "boss", boss = true, name = "THE RAT KING", hp = 3600, speed = 9, radius = 5, damage = 11, scrap = 8, color = "#b4ff4a", chargeSpeed = 60,
-		patterns = { { "flood", "flop", "rats" }, { "rats", "flop", "summon", "flood" }, { "stampede", "flop", "flood", "summon", "flop" } },
+		ai = "boss", boss = true, name = "THE RAT KING", hp = 3600, speed = 9, radius = 5, damage = 12, scrap = 8, color = "#b4ff4a", chargeSpeed = 60,
+		patterns = { { "flood", "flop", "rats", "flop" }, { "rats", "flop", "summon", "flood", "flop" }, { "stampede", "flop", "flood", "summon", "flop" } },
 		rage = { "HE CALLS THE COURT", "STAMPEDE" },
 		minion = "Sludge",
 	},
 	LadyLuck = {
-		ai = "boss", boss = true, name = "LADY LUCK", hp = 3500, speed = 6, radius = 5, damage = 10.5, scrap = 8, color = "#ffc93c", chargeSpeed = 0,
+		ai = "boss", boss = true, name = "LADY LUCK", hp = 3500, speed = 6, radius = 5, damage = 11.5, scrap = 8, color = "#ffc93c", chargeSpeed = 0,
 		patterns = { { "cards", "dice", "jackpot" }, { "jackpot", "dice", "summon", "cards" }, { "sevens", "cards", "dice", "jackpot", "summon" } },
 		rage = { "DOUBLE OR NOTHING", "ALL IN" },
 		minion = "Dealer",
@@ -68,8 +68,8 @@ return {
 		minion = "Buzzer",
 	},
 	Stowaway = {
-		ai = "boss", boss = true, name = "THE STOWAWAY", hp = 3200, speed = 7, radius = 5, damage = 11.5, scrap = 8, color = "#c05ae8", chargeSpeed = 0, float = true,
-		patterns = { { "collapse", "echo", "fold" }, { "fold", "echo", "summon", "collapse" }, { "hole", "echo", "fold", "collapse", "summon" } },
+		ai = "boss", boss = true, name = "THE STOWAWAY", hp = 3200, speed = 7, radius = 5, damage = 12.5, scrap = 8, color = "#c05ae8", chargeSpeed = 0, float = true,
+		patterns = { { "collapse", "echo", "fold" }, { "fold", "echo", "summon", "collapse", "fold" }, { "hole", "echo", "fold", "collapse", "summon" } },
 		rage = { "IT KNOWS WHERE YOU WERE", "HULL BREACH" },
 		minion = "Drifter",
 	},
