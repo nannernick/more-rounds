@@ -161,17 +161,33 @@ sim, p = setup("Fire")
 local baseDamage, baseHp = p.stats.damage, p.maxHp
 sim:awardXp(100)
 check("XP goes to the character you play", p.progress.xp.Fire == 100 and p.progress.xp.Storm == 0)
-check("a part drops into an empty slot mid-run", sim:givePart(1, "Heavy", 2) and p.progress.loadout.Fire.barrel == "Heavy" and p.stats.damage > baseDamage * 1.07)
-sim:givePart(1, "Meteor", 3)
-check("a core part changes how you play right away", p.unique == "Meteor")
+sim:givePart(1, "Heavy", 2)
+check("parts for a locked slot are kept, not offered", p.progress.parts.Heavy == 2 and #p.choices == 0 and p.progress.loadout.Fire.barrel == nil)
+sim:addXp(p, 700)
+check("opening the barrel slot is announced, and it had a part already", defs.Progress.level(p.progress.xp.Fire) == 2 and #p.choices == 0)
+sim.phase = "clear"
+sim:givePart(1, "Vented", 2)
+check("a new part is offered, never slotted by itself", p.choices[1].kind == "part" and p.progress.loadout.Fire.barrel == nil)
+sim:pickItem(1, 0)
+check("keeping things as they are still keeps the part", p.progress.loadout.Fire.barrel == nil and p.progress.parts.Vented == 2 and #p.choices == 0)
+sim:givePart(1, "Rusty", 4)
+sim:pickItem(1, 1)
+check("taking the offer slots it mid-run", p.progress.loadout.Fire.barrel == "Rusty" and p.stats.damage > baseDamage * 1.05)
+sim:givePart(1, "Vented", 3)
+check("a better copy of a part you know is not offered again", #p.choices == 0 and p.progress.parts.Vented == 3)
+sim:addXp(p, 1600)
+check("the core slot never opens empty", defs.Progress.level(p.progress.xp.Fire) >= 5 and p.choices[1] and defs.Parts.get(p.choices[1].options[1]).core == "Fire")
+local firstCore = p.choices[1].options[1]
+sim:pickItem(1, 1)
+check("a core part changes how you play right away", p.unique == firstCore)
 check("a worse copy never replaces a better one", not sim:givePart(1, "Heavy", 1) and p.progress.parts.Heavy == 2)
 sim:equip(1, "Fire", "barrel", nil)
-check("the gun cannot be changed during a run", p.progress.loadout.Fire.barrel == "Heavy")
+check("the gun cannot be changed during a run", p.progress.loadout.Fire.barrel == "Rusty")
 sim:leaveRun(1)
 check("leaving a solo run returns to the menu", sim.phase == "lobby" and p.core == nil)
 sim:equip(1, "Fire", "barrel", nil)
 check("parts come out between runs", p.progress.loadout.Fire.barrel == nil)
-sim:equip(1, "Fire", "barrel", "Vented")
+sim:equip(1, "Fire", "barrel", "Brake")
 check("you cannot equip a part you do not own", p.progress.loadout.Fire.barrel == nil)
 sim:givePart(1, "Stock", 4)
 sim:equip(1, "Fire", "grip", "Stock")
@@ -182,9 +198,9 @@ p.progress.xp.Fire = 1e5
 sim:equip(1, "Fire", "grip", "Stock")
 check("levels unlock slots", p.progress.loadout.Fire.grip == "Stock")
 sim:selectCore(1, "Fire")
-check("slotted parts count from the first room", p.unique == "Meteor" and p.maxHp > baseHp * 1.2 and p.hp == p.maxHp)
+check("slotted parts count from the first room", p.unique == firstCore and p.maxHp > baseHp * 1.06 and p.hp == p.maxHp)
 sim:equip(1, {}, 5, sim)
-local cheat = defs.Progress.clean({ xp = { Fire = 100 }, parts = { Heavy = 99, Vented = 0 / 0, Dragon = 1, get = 3, Order = 2 }, loadout = { Fire = { barrel = "Heavy", grip = "Stock", core = "Railgun" }, Storm = 4 } }, defs.Cores.Order)
+local cheat = defs.Progress.clean({ xp = { Fire = 700 }, parts = { Heavy = 99, Vented = 0 / 0, Dragon = 1, get = 3, Order = 2 }, loadout = { Fire = { barrel = "Heavy", grip = "Stock", core = "Railgun" }, Storm = 4 } }, defs.Cores.Order)
 check("bad save data is cleaned", cheat.parts.Heavy == #defs.Parts.Rarities and cheat.parts.Vented == nil and cheat.parts.Dragon == 3 and cheat.parts.get == nil and cheat.parts.Order == nil
 	and cheat.loadout.Fire.barrel == "Heavy" and cheat.loadout.Fire.grip == nil and cheat.loadout.Fire.core == nil)
 
@@ -195,37 +211,44 @@ local function rand(): number
 	return rng:rand()
 end
 local collection = defs.Progress.clean(nil, defs.Cores.Order)
-local firstId, firstRarity = defs.Parts.roll(collection, "Frost", 1, 0, rand)
-check("a character's first drop is one of its core parts", defs.Parts.get(firstId).core == "Frost" and firstRarity >= 3)
-collection.parts[firstId] = firstRarity
-for _ = 1, 20000 do
-	local _, r = defs.Parts.roll(collection, "Frost", 1, 0, rand)
+for _ = 1, 40000 do
+	local _, r = defs.Parts.roll(collection, 1, 0, rand)
 	rolled[r] += 1
 end
 for i, r in defs.Parts.Rarities do
-	check(`{r.name} drops about {r.weight}% of the time`, math.abs(rolled[i] / 200 - r.weight) < 1.5)
+	check(`{r.name} drops about {r.weight}% of the time`, math.abs(rolled[i] / 400 - r.weight) < 0.9)
 end
 check("the OP rarity never drops", rolled[5] == 0)
+local coreId, coreRarity = defs.Parts.rollCore(collection, "Frost", rand)
+check("core parts are epic or better and fit the character", defs.Parts.get(coreId).core == "Frost" and coreRarity >= 3)
+-- No single part, and no full set of ordinary parts, is worth more than a couple of items.
+for _, id in defs.Parts.Order do
+	for stat, values in defs.Parts[id].stats do
+		assert(#values == #defs.Parts.Rarities, id)
+		assert(defs.Parts.Text[stat], stat)
+		if not defs.Parts.Flat[stat] then
+			assert(math.abs(values[1]) <= 0.06 and math.abs(values[4]) <= 0.22, `{id} is too strong`)
+		end
+	end
+end
 local bosses = 0
-for _ = 1, 5000 do
-	local id, r = defs.Parts.roll(collection, "Frost", 2, 5, rand)
+for _ = 1, 20000 do
+	local id, r = defs.Parts.roll(collection, 5, 5, rand)
 	if id then
-		assert(r > (collection.parts[id] or 0) and (defs.Parts.get(id).core or "Frost") == "Frost", "useless drop")
+		assert(r > (collection.parts[id] or 0), "useless drop")
 		collection.parts[id] = r
 	end
 	bosses += 1
 	local left = false
-	for _, slot in defs.Parts.Slots do
-		for _, part in defs.Parts.list(slot.id, "Frost") do
-			left = left or collection.parts[part] ~= 4
-		end
+	for _, part in defs.Parts.Order do
+		left = left or collection.parts[part] ~= 4
 	end
 	if not left then
 		break
 	end
 end
-print(`every part at legendary for one character takes about {bosses} bosses`)
-check("a finished collection drops nothing useless", defs.Parts.roll(collection, "Frost", 2, 5, rand) == nil)
+print(`every ordinary part at legendary takes about {bosses} drops`)
+check("a finished collection drops nothing useless", defs.Parts.roll(collection, 2, 5, rand) == nil)
 
 -- Chapters
 sim, p = setup("Fire")
@@ -244,9 +267,7 @@ check("locked chapters fall back to chapter 1", startAt(0, 3).chapter == 1 and s
 check("beating a chapter opens the next", startAt(1, 2).chapter == 2)
 check("nightmare needs the chapter beaten first", not startAt(0, 1, true).nightmare and startAt(1, 1, true).nightmare and not startAt(1, 2, true).nightmare)
 local s2, q2 = startAt(1, 2)
-check("starting later gives an item per skipped floor", #q2.choices == defs.Run.Stages)
-s2, q2 = startAt(9, 9)
-check("up to the cap", #q2.choices == defs.Run.SkipItemsMax)
+check("starting later gives nothing extra", #q2.choices == 0 and #q2.items == 0)
 for chapter = 1, 8 do
 	s2 = startAt(20, chapter)
 	for floor = 1, defs.Run.Stages do
@@ -292,7 +313,7 @@ for _ = 1, 20000 do
 		pulls.tickets += 1
 	end
 end
-check("crate odds: 75% tickets, 20% common, 4% rare, 1% legendary", math.abs(pulls.tickets / 200 - 75) < 1.2 and math.abs(pulls[1] / 200 - 20) < 1.2 and math.abs(pulls[2] / 200 - 4) < 0.7 and math.abs(pulls[3] / 200 - 1) < 0.4)
+check("crate odds are what Skins.luau says", math.abs(pulls.tickets / 200 - defs.Skins.Crate.tickets) < 1.2 and math.abs(pulls[1] / 200 - defs.Skins.Crate.common) < 1.2 and math.abs(pulls[2] / 200 - defs.Skins.Crate.rare) < 0.7 and math.abs(pulls[3] / 200 - defs.Skins.Crate.legendary) < 0.4)
 local all = {}
 for _, skin in defs.Skins.List do
 	all[skin.id] = true
@@ -369,9 +390,20 @@ for _, kind in defs.Secondaries.Order do
 	e = dummy(sim, 5, 0)
 	p.secondary = kind
 	sim:useSecondary(1, 5, 0)
-	wait(sim, 1.2)
-	check(kind .. " deals damage", e.hp < 5000)
-	check(kind .. " applies the core's element", e.burn > 0)
+	local burned = false
+	for i = 1, 60 do
+		if kind == "Gloves" then
+			sim:fire(1, 500 + i, 0, 0, 0)
+		elseif kind == "Mines" and i == 25 and sim.mines[1] then
+			e.x, e.z = sim.mines[1].x, sim.mines[1].z
+		end
+		sim:step(1 / 30)
+		burned = burned or e.burn > 0
+	end
+	if kind ~= "Watch" then
+		check(kind .. " deals damage", e.hp < 5000)
+		check(kind .. " applies the core's element", burned)
+	end
 end
 sim, p = setup("Fire")
 p.secondary = "Wall"
@@ -967,6 +999,83 @@ check("it comes up near you", (worm.x - 10) ^ 2 + worm.z ^ 2 < 60 and worm.state
 wait(sim, 1)
 sim:damage(worm, 500, p, "hit")
 check("and can be hurt again", worm.hp < whole)
+
+-- Ronin: arcs, rage, super, cutting bullets
+sim, p = setup("Samurai")
+sim.boxes = {}
+local front, behind = dummy(sim, 7, 0), dummy(sim, -9, 0)
+sim:fire(1, 1, 0, 0, 0)
+check("a cut hits in front, not behind", front.hp < 5000 and behind.hp == 5000)
+check("hitting builds rage", p.rage > 0)
+local slow = sim:fireRate(p)
+p.rage = 90
+check("rage makes him faster", sim:fireRate(p) > slow * 1.6)
+sim.bullets = { { id = 7001, x = 6, z = 1, vx = 0, vz = 0, at = sim.time - 0.1, life = 5, r = 0.8, dmg = 5 } }
+wait(sim, 0.5)
+p.fireTokens = 2
+sim:fire(1, 2, 0, 0, 0)
+check("bullets in the arc are cut", #sim.bullets == 0)
+p.rage, p.rageAt = 99, sim.time
+sim:addRage(p, 5)
+check("a full bar starts the super by itself", p.superUntil > sim.time and sim:fireRate(p) > slow * 2)
+wait(sim, 5.2)
+check("and empties it", p.superUntil == 0 and p.rage == 0)
+p.rage, p.rageAt = 50, sim.time
+wait(sim, 5)
+check("rage drains out of a fight", p.rage < 30)
+front.x, front.z, hp = 20, 0, front.hp
+p.abilityAt = 0
+check("Last Step moves you", sim:ability(1, 1, 0) == true)
+wait(sim, 0.6)
+check("and cuts what it passes", front.hp < hp - 100)
+
+-- Modified Watch
+sim, p = setup("Storm")
+sim.boxes = {}
+e = sim:spawn("Shooter", false, 30, 0)
+sim.bullets = { { id = 7002, x = 20, z = 0, vx = -20, vz = 0, at = sim.time, life = 5, r = 0.8, dmg = 5 } }
+sim:strike(p.x, p.z, 6, 0.8, 50)
+p.secondary = "Watch"
+sim:useSecondary(1, 5, 0)
+hp = p.hp
+local ex = e.x
+wait(sim, 2.5)
+check("stopped time stops enemies, bullets and warnings", e.x == ex and p.hp == hp and #sim.bullets == 1 and #sim.strikes == 1)
+wait(sim, 1.6)
+check("then everything carries on", p.hp < hp)
+
+-- Utility items
+sim, p = setup("Fire")
+sim.boxes = {}
+e = dummy(sim, 8.5, 0)
+p.items = { { id = "Ball", level = 1 } }
+sim:refit(p)
+for _ = 1, 90 do
+	e.x, e.z = 8, 0
+	sim:step(1 / 30)
+end
+check("Spike Ball hits what it passes", e.hp < 5000)
+local walk = sim:walkSpeed(p)
+p.items = { { id = "Skates", level = 3 }, { id = "Plate", level = 2 } }
+sim:refit(p)
+check("Ice Skates are fast", sim:walkSpeed(p) > walk * 1.4)
+p.safeUntil, hp = 0, p.hp
+sim:hurt(p, 10, 0, 0)
+check("Riot Plate softens hits", math.abs(hp - p.hp - 9) < 0.01)
+p.items = { { id = "Magnet", level = 1 } }
+sim:refit(p)
+e.x, e.z = 18, 3
+table.clear(e.history)
+sim:fire(1, 900, 0, 0, 0)
+wait(sim, 0.4)
+hp = e.hp
+sim:claimHit(1, 900, 3, e.id)
+check("Magnetized Rounds may bend a little", e.hp < hp)
+e.x, e.z = 5, 18
+table.clear(e.history)
+hp = e.hp
+sim:claimHit(1, 900, 4, e.id)
+check("but not around corners", e.hp == hp)
 
 -- Leaving a barrel behind, vent kills, quitting, attacks that cancel each other
 sim, p = setup("Storm")

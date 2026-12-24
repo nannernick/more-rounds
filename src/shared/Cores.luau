@@ -38,7 +38,7 @@ return {
 		name = "NOCTURNE", color = "#ff3a5a", tagline = "Pays in blood.",
 		gun = "DEAD RINGERS", gunDesc = "Twin revolvers. Spends health to hit harder", element = "HEALS YOU A LITTLE",
 		hp = 95, walk = 21,
-		damage = 13, interval = 0.17, pellets = 1, spread = 0, jitter = 2, range = 50, speed = 130, pierce = 0,
+		damage = 15, interval = 0.17, pellets = 1, spread = 0, jitter = 2, range = 50, speed = 130, pierce = 0,
 		mag = 12, reload = 1.25,
 		-- Each shot costs this much health and hits harder for it, until you are down to `floor` of your maximum. Kills give some back.
 		blood = { cost = 0.5, bonus = 0.6, floor = 0.3, drink = 1 },
@@ -48,13 +48,13 @@ return {
 		name = "RONIN", color = "#58e08a", tagline = "Counting to ten. At seven.",
 		gun = "LAST WARNING", gunDesc = "Katana. The angrier he is, the faster it gets", element = "CUTS THEM ONCE MORE",
 		slotNames = { barrel = "BLADE", mag = "HILT", grip = "SHEATH" },
-		hp = 145, walk = 22.5,
-		damage = 36, interval = 0.44, pellets = 1, spread = 0, jitter = 0, range = 10, speed = 200, pierce = 0,
+		hp = 125, walk = 22.5,
+		damage = 27, interval = 0.44, pellets = 1, spread = 0, jitter = 0, range = 10, speed = 200, pierce = 0,
 		-- Hits everyone in the arc. Every third cut is a heavy one.
 		melee = { arc = 125, heavy = 1.7, heavyArc = 190, heavyReach = 1.25 },
 		-- 0-100. Hits and kills fill it, it drains when you stop. faster: attack speed at full rage. At 100 the super starts by itself.
-		rage = { hit = 3.2, kill = 7, cut = 1.5, wait = 1.8, drain = 11, faster = 0.9 },
-		super = { duration = 5, rate = 2.3, reach = 1.35, wave = 24, waveDamage = 0.5, heal = 0.7, healMax = 2.1 },
-		ability = { name = "LAST STEP", desc = "Draw, cross the room, sheathe. Everyone on the way is cut", cooldown = 9, radius = 9, damage = 130, range = 30, width = 4, rage = 22, time = 0.22 },
+		rage = { hit = 2.2, kill = 5, cut = 1, wait = 1.8, drain = 11, faster = 0.9 },
+		super = { duration = 5, rate = 2.3, reach = 1.35, wave = 24, waveDamage = 0.5, heal = 0.4, healMax = 1.2 },
+		ability = { name = "LAST STEP", desc = "Draw, cross the room, sheathe. Everyone on the way is cut", cooldown = 9, radius = 9, damage = 110, range = 30, width = 4, rage = 15, time = 0.22 },
 	},
 }

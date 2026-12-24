@@ -482,9 +482,9 @@ return function(Sim: any)
 		if choice.kind == "part" then
 			-- 1 puts it on the gun, 0 leaves things as they are. You own it either way.
 			local id = choice.options[1]
-			local slot = self.defs.Parts.get(id).slot
-			if i == 1 and self.defs.Progress.canEquip(p.progress, p.core, slot, id) then
-				p.progress.loadout[p.core][slot] = id
+			local at = self.defs.Parts.get(id).slot
+			if i == 1 and self.defs.Progress.canEquip(p.progress, p.core, at, id) then
+				p.progress.loadout[p.core][at] = id
 			elseif i ~= 0 then
 				return
 			end

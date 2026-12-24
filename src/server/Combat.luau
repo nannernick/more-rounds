@@ -828,7 +828,7 @@ return function(Sim: any)
 		p.combo = if self.time - p.lastShot < 1 then p.combo % 3 + 1 else 1
 		p.lastShot = self.time
 		local heavy = not gloves and p.combo == 3
-		local reach, arc, dmg, kind
+		local reach, arc, dmg
 		if gloves then
 			reach, arc, dmg = w.reach, w.arc, w.damage * self:secondaryPower(p) * (1 + 0.28 * self:has(p, "Knuckles"))
 		else
@@ -880,20 +880,19 @@ return function(Sim: any)
 				self:popBarrel(b, p)
 			end
 		end
-		local cut = self:cutBullets(p, x, z, x + ax * reach, z + az * reach, reach, function(bx, bz)
-			return inArc(bx, bz, 0.8)
-		end)
+		-- Bullets are cut by the front of the blade only.
+		local cut = self:cutBullets(p, x, z, x + ax * reach, z + az * reach, reach * 0.55)
 		if cut > 0 and not gloves then
 			self:addRage(p, cut * (core.rage.cut + (if p.unique == "Mirror" then 3 else 0)))
 		end
 		if super or heavy and p.unique == "Moon" then
-			self:wave(p, x, z, aim, if super then core.super.wave else 26, dmg * (if super then core.super.waveDamage else 0.7), hits)
+			self:bladeWave(p, x, z, aim, if super then core.super.wave else 26, dmg * (if super then core.super.waveDamage else 0.7), hits)
 		end
 		p.dirty = true
 	end
 
 	-- A cut that leaves the blade. already: enemies the blade itself hit.
-	function Sim:wave(p: any, x: number, z: number, aim: number, len: number, dmg: number, already: { any })
+	function Sim:bladeWave(p: any, x: number, z: number, aim: number, len: number, dmg: number, already: { any })
 		local dx, dz = math.cos(aim), math.sin(aim)
 		len *= self.Geo.cast(x, z, x + dx * len, z + dz * len, self:cover(), 0, self.T.Half) or 1
 		self.emit("wave_cut", { key = p.key, x = x, z = z, aim = aim, len = len })
