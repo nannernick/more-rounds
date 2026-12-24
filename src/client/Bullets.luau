@@ -149,8 +149,10 @@ function Bullets.draw(l: any)
 			else
 				Fx.glow(l, x, y, 15, Fx.color("enemy"), 0.45, 1583)
 				l:sprite("orb", x, y, 1585, { frame = math.floor(now * 10) % 2 + 1 })
-				if b.look == "needle" then
-					l:sprite("needle", x, y, 1586, { frame = math.floor(now * 8 + id) % 2 + 1, rot = math.deg(math.atan2(b.vz, b.vx)) })
+				if b.look == "bar" then
+					l:sprite("bar", x, y, 1586, { frame = math.floor(now * 8) % 2 + 1 })
+				elseif b.look == "needle" or b.look == "rat" then
+					l:sprite(b.look, x, y, 1586, { frame = math.floor(now * 8 + id) % 2 + 1, rot = math.deg(math.atan2(b.vz, b.vx)) })
 				elseif b.look then
 					-- Drawn over the orb, so it always reads as a bullet first.
 					l:sprite(b.look, x, y, 1586, { frame = math.floor(now * 8 + id) % 2 + 1, rot = now * 400 + id * 40 })

@@ -31,45 +31,52 @@ return {
 	Elite = { hp = 2.6, damage = 1.35, scale = 1.35, scrap = 3 },
 
 	-- Each boss has an attack list for each of its 3 phases. Attacks live in server/Enemies.luau.
+	-- Small ones never reach the third, so it opens with the attack that is only seen there. rage: what the screen says as phase 2 and 3 start.
 	Warden = {
-		ai = "boss", boss = true, name = "THE WARDEN", hp = 3500, speed = 7, radius = 5, damage = 9, scrap = 8, color = "#ff3d55", chargeSpeed = 62,
-		patterns = { { "fan", "slam", "fan", "ring" }, { "ring", "slam", "summon", "fan", "charge" }, { "spiral", "charge", "slam", "ring", "summon" } },
+		ai = "boss", boss = true, name = "THE WARDEN", hp = 3500, speed = 7, radius = 5, damage = 10.5, scrap = 8, color = "#ff3d55", chargeSpeed = 62,
+		patterns = { { "volley", "cell", "ball" }, { "cell", "charge", "ball", "summon", "volley" }, { "lockdown", "charge", "cell", "ball", "summon", "volley" } },
+		rage = { "NOBODY LEAVES", "LOCKDOWN" },
 		minion = "Chaser",
 	},
 	Grinder = {
-		ai = "boss", boss = true, name = "THE GRINDER", hp = 3700, speed = 11, radius = 5, damage = 10, scrap = 8, color = "#ff9a2b", chargeSpeed = 70,
-		patterns = { { "charge", "saws", "quake" }, { "charge", "charge", "quake", "saws", "fan" }, { "charge", "saws", "charge", "quake", "summon", "charge" } },
-		minion = "Exploder",
+		ai = "boss", boss = true, name = "THE GRINDER", hp = 3700, speed = 11, radius = 5, damage = 11, scrap = 8, color = "#ff9a2b", chargeSpeed = 70,
+		patterns = { { "ram", "saws", "ram", "quake" }, { "ram", "saws", "quake" }, { "press", "ram", "saws", "ram", "quake" } },
+		rage = { "OVERDRIVE", "PRESS IS RUNNING" },
 	},
 	Motherboard = {
-		ai = "boss", boss = true, name = "MOTHERBOARD", hp = 3300, speed = 5, radius = 5, damage = 9, scrap = 8, color = "#4dffb0", chargeSpeed = 0,
-		patterns = { { "lasers", "ring", "blink", "rain" }, { "spiral", "blink", "lasers", "summon", "rain" }, { "lasers", "blink", "spiral", "rain", "blink", "ring", "summon" } },
+		ai = "boss", boss = true, name = "MOTHERBOARD", hp = 3300, speed = 5, radius = 5, damage = 10.5, scrap = 8, color = "#4dffb0", chargeSpeed = 0,
+		patterns = { { "scan", "blink", "lasers", "defrag" }, { "defrag", "blink", "scan", "summon", "lasers" }, { "crash", "scan", "blink", "lasers", "defrag", "summon" } },
+		rage = { "DRIVER ERROR", "FATAL ERROR" },
 		minion = "Shooter",
 	},
 	RatKing = {
-		ai = "boss", boss = true, name = "THE RAT KING", hp = 3600, speed = 9, radius = 5, damage = 10, scrap = 8, color = "#b4ff4a", chargeSpeed = 60,
-		patterns = { { "flood", "fan", "slam" }, { "flood", "summon", "charge", "slam", "fan" }, { "flood", "charge", "charge", "slam", "summon", "flood" } },
+		ai = "boss", boss = true, name = "THE RAT KING", hp = 3600, speed = 9, radius = 5, damage = 11, scrap = 8, color = "#b4ff4a", chargeSpeed = 60,
+		patterns = { { "flood", "flop", "rats" }, { "rats", "flop", "summon", "flood" }, { "stampede", "flop", "flood", "summon", "flop" } },
+		rage = { "HE CALLS THE COURT", "STAMPEDE" },
 		minion = "Sludge",
 	},
 	LadyLuck = {
-		ai = "boss", boss = true, name = "LADY LUCK", hp = 3500, speed = 6, radius = 5, damage = 9, scrap = 8, color = "#ffc93c", chargeSpeed = 0, shot = "card",
-		patterns = { { "cards", "dice", "jackpot" }, { "jackpot", "dice", "summon", "cards" }, { "jackpot", "cards", "dice", "jackpot", "summon", "spiral" } },
+		ai = "boss", boss = true, name = "LADY LUCK", hp = 3500, speed = 6, radius = 5, damage = 10.5, scrap = 8, color = "#ffc93c", chargeSpeed = 0,
+		patterns = { { "cards", "dice", "jackpot" }, { "jackpot", "dice", "summon", "cards" }, { "sevens", "cards", "dice", "jackpot", "summon" } },
+		rage = { "DOUBLE OR NOTHING", "ALL IN" },
 		minion = "Dealer",
 	},
 	MotherThorn = {
-		ai = "boss", boss = true, name = "MOTHER THORN", hp = 3900, speed = 3, radius = 5, damage = 10, scrap = 8, color = "#ff6aa0", chargeSpeed = 0,
-		patterns = { { "petals", "roots", "rain" }, { "roots", "petals", "summon", "rain" }, { "petals", "roots", "rain", "petals", "summon", "roots" } },
+		ai = "boss", boss = true, name = "MOTHER THORN", hp = 3900, speed = 3, radius = 5, damage = 11, scrap = 8, color = "#ff6aa0", chargeSpeed = 0,
+		patterns = { { "petals", "roots", "pods" }, { "roots", "petals", "summon", "pods" }, { "bloom", "roots", "petals", "pods", "summon" } },
+		rage = { "SHE HAS SPROUTED", "FULL BLOOM" },
 		minion = "Buzzer",
 	},
 	Stowaway = {
-		ai = "boss", boss = true, name = "THE STOWAWAY", hp = 3200, speed = 7, radius = 5, damage = 10, scrap = 8, color = "#c05ae8", chargeSpeed = 0, float = true,
-		patterns = { { "collapse", "lasers", "blink" }, { "collapse", "blink", "spiral", "lasers", "summon" }, { "blink", "collapse", "lasers", "blink", "spiral", "collapse", "summon" } },
+		ai = "boss", boss = true, name = "THE STOWAWAY", hp = 3200, speed = 7, radius = 5, damage = 11.5, scrap = 8, color = "#c05ae8", chargeSpeed = 0, float = true,
+		patterns = { { "collapse", "echo", "fold" }, { "fold", "echo", "summon", "collapse" }, { "hole", "echo", "fold", "collapse", "summon" } },
+		rage = { "IT KNOWS WHERE YOU WERE", "HULL BREACH" },
 		minion = "Drifter",
 	},
 	-- Never walks: it dives under the floor and comes up beneath you.
 	SandWorm = {
-		ai = "boss", boss = true, name = "OLD SWALLOWER", hp = 3500, speed = 0, radius = 5, damage = 10, scrap = 8, color = "#ffb84a", chargeSpeed = 64, digSpeed = 25,
-		patterns = { { "burrow", "spit", "fan" }, { "burrow", "quicksand", "charge", "spit" }, { "burrow", "charge", "quicksand", "spit", "charge", "summon" } },
-		minion = "Scarab",
+		ai = "boss", boss = true, name = "OLD SWALLOWER", hp = 3500, speed = 0, radius = 5, damage = 11, scrap = 8, color = "#ffb84a", chargeSpeed = 64, digSpeed = 25,
+		patterns = { { "burrow", "spit", "charge" }, { "burrow", "quicksand", "charge", "spit" }, { "hunt", "spit", "quicksand", "burrow", "charge" } },
+		rage = { "IT IS STILL HUNGRY", "FEEDING TIME" },
 	},
 }

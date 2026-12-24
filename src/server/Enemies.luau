@@ -69,7 +69,7 @@ return function(Sim: any)
 		self.enemyCount += 1
 		if d.boss then
 			self.boss = e
-			e.bossPhase, e.step, e.nextAttack = 1, 0, self.time + 1.5
+			e.bossPhase, e.step, e.nextAttack = 1, 0, self.time + 1.8
 		end
 		self.emit("spawn", self:enemyInfo(e))
 		return e
@@ -303,7 +303,7 @@ return function(Sim: any)
 			end
 		end
 		for _, e in list do
-			e.x, e.z = self.Geo.resolve(e.x, e.z, e.radius, self.boxes, self.T.Half)
+			e.x, e.z = self.Geo.resolve(e.x, e.z, e.radius, if e.fly then {} else self.boxes, self.T.Half)
 		end
 	end
 
@@ -463,7 +463,7 @@ return function(Sim: any)
 
 	local function stepCharge(self: any, e: any, speed: number, dt: number)
 		-- Not slowed by chill, so the line on the ground is always honest.
-		e.x, e.z = self.Geo.resolve(e.x + e.cx * speed * dt, e.z + e.cz * speed * dt, e.radius, self.boxes, self.T.Half)
+		e.x, e.z = self.Geo.resolve(e.x + e.cx * speed * dt, e.z + e.cz * speed * dt, e.radius, if e.fly then {} else self.boxes, self.T.Half)
 		for key, p in self.players do
 			if not e.struck[key] and (p.x - e.x) ^ 2 + (p.z - e.z) ^ 2 < (e.radius + self.T.PlayerRadius) ^ 2 and self:canHit(p) then
 				e.struck[key] = true
@@ -520,190 +520,525 @@ return function(Sim: any)
 	end
 
 	------------------------------------------------------------ boss
+	-- An attack returns how long the boss waits before its next one, and optionally a part of that which rage cannot shorten
+	-- (its last warning must have landed by then). Every attack is either announced by the boss rearing back (TELL) or by marks on the floor.
 
 	local Boss = {} :: any
 
-	function Boss.fan(self: any, e: any, p: any)
-		for burst = 0, e.bossPhase do
-			self:after(burst * 0.35, function()
-				local target = self:nearestPlayer(e.x, e.z)
-				if target and not e.dead then
-					local a = math.atan2(target.z - e.z, target.x - e.x)
-					for i = -2, 2 do
-						self:shoot(e.x, e.z, a + math.rad(13) * i, 29, e.dmg, 0.9)
-					end
-				end
-			end)
-		end
-		return 0.35 * e.bossPhase + 1.1
+	-- Like Sim:after, but dropped when the boss dies or changes phase.
+	local function cue(self: any, e: any, delay: number, fn: () -> ())
+		local cast = e.cast
+		self:after(delay, function()
+			if not e.dead and e.cast == cast then
+				fn()
+			end
+		end)
 	end
 
-	function Boss.slam(self: any, e: any)
-		for n = 0, e.bossPhase - 1 do
-			self:after(n * 0.45, function()
-				if e.dead then
-					return
-				end
-				for _, target in self.players do
-					if target.core and not target.down then
-						self:strike(target.x, target.z, 10, 0.85, e.dmg * 1.7)
-					end
-				end
-			end)
-		end
-		return 1.3 + 0.45 * (e.bossPhase - 1)
+	-- Holds the wind-up pose; the strike pose follows by itself. Lets go just before the hit, because clients see bosses a moment late.
+	local function rear(self: any, e: any, time: number)
+		e.castUntil = self.time + time - 0.12
 	end
 
-	function Boss.ring(self: any, e: any)
-		local count = 14 + e.bossPhase * 4
-		for burst = 0, e.bossPhase - 1 do
-			self:after(burst * 0.55, function()
-				if not e.dead then
-					for i = 1, count do
-						self:shoot(e.x, e.z, (i + burst * 0.5) / count * math.pi * 2, 24, e.dmg, 0.9)
-					end
-				end
-			end)
+	local function standing(self: any): { any }
+		local list = {}
+		for _, p in self.players do
+			if p.core and not p.down then
+				table.insert(list, p)
+			end
 		end
-		return 1.2 + 0.55 * (e.bossPhase - 1)
+		return list
 	end
 
+	-- Someone to aim at. Takes turns, so in co-op nobody is safe and nobody gets everything.
+	local function target(self: any, e: any): any
+		local list = standing(self)
+		e.turn = (e.turn or self:randInt(0, 3)) + 1
+		return list[e.turn % math.max(1, #list) + 1]
+	end
+
+	-- For bullets that do not come out of the boss: never on top of somebody.
+	local function clearOf(self: any, x: number, z: number, room: number): boolean
+		for _, p in standing(self) do
+			if (p.x - x) ^ 2 + (p.z - z) ^ 2 < room * room then
+				return false
+			end
+		end
+		return true
+	end
+
+	-- A bullet that stops after `reach` studs.
+	local function shootTo(self: any, x: number, z: number, a: number, speed: number, dmg: number, reach: number, look: string?)
+		self:shoot(x, z, a, speed, dmg, 0.9, look)
+		local b, log = self.bullets[#self.bullets], self.bulletLog[#self.bulletLog]
+		b.life = math.min(b.life, reach / speed)
+		log[6] = b.life
+	end
+
+	-- Worn out after something big: the time to hit back.
+	local function daze(self: any, e: any, time: number)
+		e.state, e.stateEnd, e.castUntil = "dazed", self.time + time, 0
+		e.rested = true
+		self.emit("daze", { id = e.id, time = time })
+	end
+
+	-- How far it can go in a direction before a wall or crate stops it.
+	local function freePath(self: any, e: any, a: number, boxes: any): number
+		local half, pad = self.T.Half, e.radius - 0.3
+		return 130 * (self.Geo.cast(e.x, e.z, e.x + math.cos(a) * 130, e.z + math.sin(a) * 130, boxes, pad, { x = half.x - pad, z = half.z - pad }) or 1)
+	end
+
+	-- Charges `reach` studs towards (x, z), then calls finish.
+	local function rush(self: any, e: any, x: number, z: number, windup: number, reach: number, finish: (() -> ())?)
+		e.castUntil = 0
+		startCharge(self, e, { x = x, z = z }, windup, reach + e.radius)
+		e.rushTime, e.finish = reach / e.def.chargeSpeed, finish
+	end
+
+	local function hop(self: any, e: any, x: number, z: number, time: number)
+		self.emit("ring", { x = e.x, z = e.z, r = 8, style = "enemy" })
+		self.emit("warn", { x = x, z = z, time = time, r = 6 })
+		e.shieldUntil = self.time + time
+		cue(self, e, time, function()
+			e.x, e.z, e.history = x, z, {}
+			self.emit("warp", { id = e.id })
+		end)
+	end
+
+	-- Fills up to a limit instead of piling on, so a slow fight does not drown you.
 	function Boss.summon(self: any, e: any)
-		for _ = 1, 2 + e.bossPhase do
+		local cap = 3 + e.bossPhase + 2 * (#standing(self) - 1)
+		for _ = 1, math.min(2 + e.bossPhase, cap - (self.enemyCount - 1 + self.pendingSpawns)) do
 			local x, z = self:spawnPoint()
 			self:queueSpawn(e.def.minion, false, x, z, 0.9)
 		end
 		return 1.5
 	end
 
-	-- Big slow sawblades.
-	function Boss.saws(self: any, e: any)
-		for i = 0, 3 + e.bossPhase * 2 do
-			self:after(i * 0.16, function()
-				local target = self:nearestPlayer(e.x, e.z)
-				if target and not e.dead then
-					local a = math.atan2(target.z - e.z, target.x - e.x)
-					self:shoot(e.x, e.z, a + (i % 3 - 1) * 0.4, 26, e.dmg * 1.2, 2)
+	------------------------------ The Warden: locks you up
+
+	function Boss.volley(self: any, e: any)
+		for burst = 0, e.bossPhase do
+			cue(self, e, burst * 0.45, function()
+				local p = target(self, e)
+				if p then
+					rear(self, e, 0.4)
+					local a = math.atan2(p.z - e.z, p.x - e.x)
+					for i = -2, 2 do
+						self:shoot(e.x, e.z, a + math.rad(13) * i, 29, e.dmg, 0.9)
+					end
 				end
 			end)
 		end
-		return 1.6 + 0.32 * e.bossPhase
+		return 0.45 * e.bossPhase + 1.1
+	end
+
+	-- Bars come down around everyone, then the floor of the cell goes. Wait for the bars, then get out.
+	function Boss.cell(self: any, e: any)
+		local cells = math.min(2, e.bossPhase)
+		for n = 0, cells - 1 do
+			cue(self, e, n * 2, function()
+				rear(self, e, 1)
+				local made = {}
+				for _, p in standing(self) do
+					local x, z, shared = p.x, p.z, false
+					for _, c in made do
+						shared = shared or (c[1] - x) ^ 2 + (c[2] - z) ^ 2 < 14 * 14
+					end
+					if not shared then
+						table.insert(made, { x, z })
+						for _, side in { -9, 9 } do
+							self:laser(x + side, z - 10, math.pi / 2, 20, 2, 1, e.dmg * 1.2, e.def.color)
+							self:laser(x - 10, z + side, 0, 20, 2, 1, e.dmg * 1.2, e.def.color)
+						end
+						cue(self, e, 0.6, function()
+							self:strike(x, z, 8, 1.3, e.dmg * 1.7)
+						end)
+					end
+				end
+			end)
+		end
+		return 2.2 + 2 * (cells - 1), 1.9 + 2 * (cells - 1)
+	end
+
+	-- The ball on its chain goes around him, further out each time. Right next to him it cannot reach you.
+	function Boss.ball(self: any, e: any)
+		local x, z, p = e.x, e.z, target(self, e)
+		if not p then
+			return 0.5
+		end
+		local start, dir = math.atan2(p.z - z, p.x - x) - 1.2, e.side
+		e.still = self.time + 1.1 * e.bossPhase
+		for lap = 1, e.bossPhase do
+			cue(self, e, (lap - 1) * 1.1, function()
+				rear(self, e, 0.8)
+				local out = 2 + lap * 11
+				local steps = math.ceil(out * math.pi * 2 / 7)
+				for i = 0, steps - 1 do
+					cue(self, e, i / steps, function()
+						local a = start + dir * (if lap % 2 == 0 then -1 else 1) * i / steps * math.pi * 2
+						local bx, bz = x + math.cos(a) * out, z + math.sin(a) * out
+						if math.abs(bx) < self.T.Half.x + 3 and math.abs(bz) < self.T.Half.z + 3 then
+							self:strike(bx, bz, 4.6, 0.8, e.dmg * 1.5)
+						end
+					end)
+				end
+			end)
+		end
+		return 1.1 * e.bossPhase + 1, 1.1 * e.bossPhase + 0.7
+	end
+
+	-- Walls of bars cross the room. Each has one open door, never far from the last one.
+	function Boss.lockdown(self: any, e: any)
+		local side = if self:rand() < 0.5 then 1 else -1
+		local half, p = self.T.Half, target(self, e)
+		local x, door = side * (half.x - 1), math.clamp(if p then p.z else 0, -18, 18)
+		e.still = self.time + 5
+		self.emit("line", { id = self:id(), x = x, z = -half.z, dx = 0, dz = 1, len = half.z * 2, w = 5, time = 1 })
+		for wall = 0, 3 do
+			cue(self, e, 0.6 + wall * 1.25, function()
+				rear(self, e, 0.4)
+			end)
+			cue(self, e, 1 + wall * 1.25, function()
+				if wall > 0 then
+					door = math.clamp(door + (self:rand() * 2 - 1) * 14, -20, 20)
+				end
+				for i = 0, 13 do
+					local z = -26 + i * 4
+					if math.abs(z - door) > 7 and clearOf(self, x, z, 5) then
+						self:shoot(x, z, if side > 0 then math.pi else 0, 21, e.dmg * 1.2, 0.9, "bar")
+					end
+				end
+			end)
+		end
+		cue(self, e, 5, function()
+			daze(self, e, 2)
+		end)
+		return 6, 6
+	end
+
+	function Boss.charge(self: any, e: any, p: any)
+		local reach = math.min(43, freePath(self, e, math.atan2(p.z - e.z, p.x - e.x), if e.def.digSpeed then {} else self.boxes))
+		rush(self, e, p.x, p.z, 0.8, reach)
+		return 1.9
+	end
+
+	------------------------------ The Grinder: a bull. Let it hit the wall
+
+	function Boss.ram(self: any, e: any)
+		local left = e.bossPhase
+		local function go(windup: number)
+			local p = target(self, e)
+			if not p then
+				return
+			end
+			left -= 1
+			rush(self, e, p.x, p.z, windup, freePath(self, e, math.atan2(p.z - e.z, p.x - e.x), self.boxes), function()
+				self.emit("crash", { x = e.x + e.cx * e.radius, z = e.z + e.cz * e.radius })
+				if left > 0 then
+					go(0.75)
+					return
+				end
+				if e.bossPhase > 1 then
+					-- Scrap flies back off the wall.
+					local back = math.atan2(-e.cz, -e.cx)
+					for i = -3, 3 do
+						self:shoot(e.x, e.z, back + i * 0.36, 20, e.dmg, 0.9)
+					end
+				end
+				daze(self, e, 1.7)
+			end)
+		end
+		go(0.9)
+		return 1
+	end
+
+	-- Big slow sawblades. They come back off the walls once.
+	function Boss.saws(self: any, e: any)
+		local half = self.T.Half
+		for i = 0, 2 + e.bossPhase do
+			cue(self, e, i * 0.3, function()
+				local p = target(self, e)
+				if not p then
+					return
+				end
+				rear(self, e, 0.3)
+				local a = math.atan2(p.z - e.z, p.x - e.x) + (i % 3 - 1) * 0.4
+				self:shoot(e.x, e.z, a, 26, e.dmg * 1.2, 2)
+				local b = self.bullets[#self.bullets]
+				cue(self, e, b.life, function()
+					local x, z = b.x + b.vx * (b.life - 0.05), b.z + b.vz * (b.life - 0.05)
+					local vx, vz = -b.vx, -b.vz
+					if math.abs(x) > half.x - 2 then
+						vz = b.vz
+					elseif math.abs(z) > half.z - 2 then
+						vx = b.vx
+					end
+					if clearOf(self, x, z, 6) then
+						self:shoot(x, z, math.atan2(vz, vx), 22, e.dmg * 1.2, 2)
+					end
+				end)
+			end)
+		end
+		return 2 + 0.3 * e.bossPhase
 	end
 
 	-- Shockwave of circles spreading outward.
 	function Boss.quake(self: any, e: any)
 		local x, z = e.x, e.z
 		for ring = 1, 3 do
-			self:after((ring - 1) * 0.4, function()
-				if not e.dead then
-					local count = 5 * ring
-					for i = 1, count do
-						local a = i / count * math.pi * 2 + ring
-						self:strike(x + math.cos(a) * ring * 10, z + math.sin(a) * ring * 10, 4.5, 0.8, e.dmg * 1.4)
+			cue(self, e, (ring - 1) * 0.4, function()
+				rear(self, e, 0.4)
+				local count = 5 * ring
+				for i = 1, count do
+					local a = i / count * math.pi * 2 + ring
+					self:strike(x + math.cos(a) * ring * 10, z + math.sin(a) * ring * 10, 4.5, 0.8, e.dmg * 1.4)
+				end
+			end)
+		end
+		return 2.2, 1.7
+	end
+
+	-- The whole floor is a press: every other lane comes down, then the ones in between.
+	function Boss.press(self: any, e: any)
+		local first = self:randInt(0, 1)
+		e.still = self.time + 4
+		for beat = 0, 3 do
+			cue(self, e, beat, function()
+				rear(self, e, 1)
+				for lane = 0, 5 do
+					if (lane + beat + first) % 2 == 0 then
+						self:laser(-40 + lane * 16, -self.T.Half.z, math.pi / 2, self.T.Half.z * 2, 15, 1, e.dmg * 1.7, e.def.color)
 					end
 				end
 			end)
 		end
-		return 2.2
+		cue(self, e, 4.2, function()
+			daze(self, e, 1.8)
+		end)
+		return 5, 5
+	end
+
+	------------------------------ Motherboard: everything on a grid
+
+	-- Lines sweep over the room and leave lanes to stand in, then the lanes swap.
+	function Boss.scan(self: any, e: any)
+		local half = self.T.Half
+		local function down(shift: number)
+			for i = 0, 8 do
+				cue(self, e, i * 0.09, function()
+					local x = -48 + shift + i * 12
+					if x < half.x then
+						self:laser(x, -half.z, math.pi / 2, half.z * 2, 3, 1, e.dmg * 1.5, e.def.color)
+					end
+				end)
+			end
+		end
+		local function across(shift: number)
+			for i = 0, 4 do
+				cue(self, e, i * 0.09, function()
+					self:laser(-half.x, -28 + shift + i * 12, 0, half.x * 2, 3, 1, e.dmg * 1.5, e.def.color)
+				end)
+			end
+		end
+		local passes = 1 + e.bossPhase
+		for n = 0, passes - 1 do
+			cue(self, e, n * 1.35, function()
+				rear(self, e, 1)
+				if e.bossPhase == 3 then
+					down(n % 2 * 6)
+					across(2 + n % 2 * 6)
+				elseif n == 1 and e.bossPhase == 2 then
+					across(4)
+				else
+					down(if n == 0 then 0 else 6)
+				end
+			end)
+		end
+		return 1.35 * passes + 0.9, 1.35 * passes + 0.4
+	end
+
+	-- A checkerboard of tiles, then the other half of it.
+	function Boss.defrag(self: any, e: any)
+		local first, beats = self:randInt(0, 1), 1 + e.bossPhase
+		for beat = 0, beats - 1 do
+			cue(self, e, beat * 1.05, function()
+				rear(self, e, 0.95)
+				for col = 0, 7 do
+					for row = 0, 3 do
+						if (col + row + beat + first) % 2 == 0 then
+							self:strike(-42 + col * 12, -21 + row * 14, 6, 0.95, e.dmg * 1.4)
+						end
+					end
+				end
+			end)
+		end
+		return 1.05 * beats + 0.6, 1.05 * beats
 	end
 
 	function Boss.lasers(self: any, e: any)
 		for burst = 0, e.bossPhase - 1 do
-			self:after(burst * 0.7, function()
-				local target = self:nearestPlayer(e.x, e.z)
-				if target and not e.dead then
-					local a = math.atan2(target.z - e.z, target.x - e.x)
-					local arms = 2 + e.bossPhase
+			cue(self, e, burst * 0.95, function()
+				local p = target(self, e)
+				if p then
+					rear(self, e, 0.9)
+					e.still = self.time + 0.9
+					local a, arms = math.atan2(p.z - e.z, p.x - e.x), 2 + e.bossPhase
 					for i = 0, arms - 1 do
-						self:laser(e.x, e.z, a + i / arms * math.pi * 2, 110, 3.2, 0.9, e.dmg * 1.6)
+						self:laser(e.x, e.z, a + i / arms * math.pi * 2, 110, 3.2, 0.9, e.dmg * 1.6, e.def.color)
 					end
 				end
 			end)
 		end
-		return 1.4 + 0.7 * (e.bossPhase - 1)
+		return 1.4 + 0.95 * (e.bossPhase - 1), 0.95 * e.bossPhase
 	end
 
 	function Boss.blink(self: any, e: any)
 		local x, z = self:spawnPoint()
 		x, z = self.Geo.resolve(x * 0.7, z * 0.6, e.radius, self.boxes, self.T.Half)
-		self.emit("ring", { x = e.x, z = e.z, r = 8, style = "enemy" })
-		self.emit("warn", { x = x, z = z, time = 0.5, r = 6 })
-		e.shieldUntil = self.time + 0.5
-		self:after(0.5, function()
-			if not e.dead then
-				e.x, e.z = x, z
-				e.history = {}
-				self.emit("warp", { id = e.id })
+		hop(self, e, x, z, 0.5)
+		return 0.9, 0.7
+	end
+
+	-- She freezes in the middle and her beams go around like a loading wheel, then back. Walk with them.
+	function Boss.crash(self: any, e: any)
+		local start, dir = self:rand() * math.pi * 2, e.side
+		hop(self, e, 0, 0, 0.6)
+		e.still = self.time + 8
+		local at, angle = 0.7, start
+		for step = 1, 24 do
+			if step == 13 then
+				at += 0.6
+				dir = -dir
 			end
+			local a = angle
+			cue(self, e, at, function()
+				rear(self, e, 0.75)
+				for arm = 0, 2 do
+					self:laser(e.x, e.z, a + arm * math.pi * 2 / 3, 110, 3, 0.75, e.dmg * 1.5, "#6aa8ff")
+				end
+			end)
+			angle += dir * math.rad(9.5)
+			at += 0.24
+		end
+		cue(self, e, at + 0.8, function()
+			daze(self, e, 2.2)
 		end)
-		return 0.9
+		return at + 1.5, at + 1.5
 	end
 
-	function Boss.rain(self: any, e: any)
-		for i = 1, 6 + e.bossPhase * 4 do
-			self:after(i * 0.1, function()
-				if e.dead then
-					return
-				end
-				local target = self:nearestPlayer(e.x, e.z)
-				local x, z = (self:rand() * 2 - 1) * 44, (self:rand() * 2 - 1) * 24
-				if target and i % 3 == 0 then
-					x, z = target.x, target.z
-				end
-				self:strike(x, z, 5.5, 0.85, e.dmg * 1.4)
-			end)
-		end
-		return 1.8 + 0.3 * e.bossPhase
-	end
+	------------------------------ The Rat King: the room is his
 
-	function Boss.spiral(self: any, e: any)
-		local start = self:rand() * math.pi * 2
-		for i = 0, 24 do
-			self:after(i * 0.1, function()
-				if not e.dead then
-					for arm = 0, 2 do
-						self:shoot(e.x, e.z, start + i * 0.21 + arm * math.pi * 2 / 3, 25, e.dmg, 0.9)
-					end
-				end
-			end)
-		end
-		return 3.2
-	end
-
-	-- Rat King: a wall of sewage crosses the room. One gap.
+	-- A wall of sewage crosses the room. One gap, within reach.
 	function Boss.flood(self: any, e: any)
 		local side = if self:rand() < 0.5 then 1 else -1
-		for wave = 0, e.bossPhase - 1 do
-			self:after(wave * 1.5, function()
-				local gap = math.floor(self:rand() * 5)
+		for wave = 0, math.min(2, e.bossPhase) - 1 do
+			cue(self, e, wave * 1.7, function()
+				rear(self, e, 1.1)
+				local p = target(self, e)
+				local row0 = if p then math.floor(p.z / 11.2 + 2.5) else 2
+				local gap = math.clamp(row0 + self:randInt(-2, 1), 0, 3)
+				local dir = if wave == 1 then -side else side -- the second one is the first coming back
 				for col = 0, 8 do
-					self:after(col * 0.16, function()
-						if e.dead then
-							return
-						end
+					cue(self, e, col * 0.16, function()
 						for row = 0, 4 do
 							if row ~= gap and row ~= gap + 1 then
-								self:strike((col - 4) * 10.6 * side, (row - 2) * 11.2, 5.2, 0.95, e.dmg * 1.3)
+								self:strike((col - 4) * 10.6 * dir, (row - 2) * 11.2, 5.2, 1.1, e.dmg * 1.3)
 							end
 						end
 					end)
 				end
 			end)
 		end
-		return 2.4 + 1.5 * (e.bossPhase - 1)
+		return 2.7 + 1.7 * (math.min(2, e.bossPhase) - 1), 2.4 + 1.7 * (math.min(2, e.bossPhase) - 1)
 	end
 
-	-- Lady Luck: two hands of cards that sweep past each other.
+	-- Rats run in from the wall along the marked lanes. There are seven; `open` and the one after it stay free.
+	local function rats(self: any, e: any, open: number, full: number, dir: number)
+		local half, lanes = self.T.Half, {}
+		for lane = 0, 6 do
+			if lane ~= open and lane ~= open + 1 then
+				table.insert(lanes, lane)
+			end
+		end
+		while #lanes > full do
+			table.remove(lanes, self:randInt(1, #lanes))
+		end
+		for _, lane in lanes do
+			local z, x = -24 + lane * 8, -dir * (half.x - 1)
+			self.emit("line", { id = self:id(), x = x, z = z, dx = dir, dz = 0, len = half.x * 2 - 2, w = 3.4, time = 0.9 })
+			for i = 0, 4 do
+				cue(self, e, 0.9 + i * 0.14, function()
+					self:shoot(x, z, if dir > 0 then 0 else math.pi, 34, e.dmg, 0.9, "rat")
+				end)
+			end
+		end
+	end
+
+	function Boss.rats(self: any, e: any)
+		for n = 0, e.bossPhase - 1 do
+			cue(self, e, n * 1.2, function()
+				rear(self, e, 0.9)
+				rats(self, e, self:randInt(0, 5), 3 + math.min(1, e.bossPhase - 1), if (n + e.id) % 2 == 0 then 1 else -1)
+			end)
+		end
+		return 1.8 + 1.2 * (e.bossPhase - 1), 1.2 * e.bossPhase
+	end
+
+	-- All of them. The way through moves over by one lane at a time.
+	function Boss.stampede(self: any, e: any)
+		local p, dir = target(self, e), if self:rand() < 0.5 then 1 else -1
+		local open = math.clamp(if p then math.floor((p.z + 24) / 8) else 3, 0, 5)
+		e.still = self.time + 6.5
+		for n = 0, 4 do
+			cue(self, e, n * 1.25, function()
+				rear(self, e, 0.9)
+				if n > 0 then
+					open = math.clamp(open + (if self:rand() < 0.5 then -1 else 1), 0, 5)
+				end
+				rats(self, e, open, 5, dir)
+			end)
+		end
+		cue(self, e, 6.4, function()
+			daze(self, e, 2)
+		end)
+		return 7.5, 7.5
+	end
+
+	-- Belly flop: he lands where the circle is.
+	function Boss.flop(self: any, e: any)
+		local p = target(self, e)
+		if not p then
+			return 0.5
+		end
+		local a = math.atan2(p.z - e.z, p.x - e.x)
+		local reach = math.min(math.sqrt((p.x - e.x) ^ 2 + (p.z - e.z) ^ 2), 40, freePath(self, e, a, self.boxes))
+		self:strike(e.x + math.cos(a) * reach, e.z + math.sin(a) * reach, 11, 0.95 + reach / e.def.chargeSpeed, e.dmg * 1.7)
+		rush(self, e, p.x, p.z, 0.95, reach, function()
+			self.emit("crash", { x = e.x, z = e.z, r = 11 })
+			if e.bossPhase > 1 then
+				local count = 8 + e.bossPhase * 2
+				for i = 1, count do
+					self:shoot(e.x, e.z, i / count * math.pi * 2, 19, e.dmg, 0.9)
+				end
+			end
+			daze(self, e, 1.2)
+		end)
+		return 1
+	end
+
+	------------------------------ Lady Luck: gambles
+
+	-- Two hands of cards that sweep past each other.
 	function Boss.cards(self: any, e: any, p: any)
 		local a = math.atan2(p.z - e.z, p.x - e.x)
 		local count = 9 + e.bossPhase * 3
+		e.still = self.time + count * 0.09
 		for i = 0, count do
-			self:after(i * 0.09, function()
-				if not e.dead then
-					local sweep = math.rad(-75 + 150 * i / count)
-					for _, dir in { 1, -1 } do
-						self:shoot(e.x, e.z, a + sweep * dir, 30, e.dmg, 0.9, "card")
-					end
+			cue(self, e, i * 0.09, function()
+				local sweep = math.rad(-75 + 150 * i / count)
+				for _, dir in { 1, -1 } do
+					self:shoot(e.x, e.z, a + sweep * dir, 30, e.dmg, 0.9, "card")
 				end
 			end)
 		end
@@ -714,118 +1049,316 @@ return function(Sim: any)
 	local PIPS = { { { 0, 0 } }, { { -1, -1 }, { 1, 1 } }, { { -1, -1 }, { 0, 0 }, { 1, 1 } }, { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } }, { { -1, -1 }, { 1, -1 }, { 0, 0 }, { -1, 1 }, { 1, 1 } }, { { -1, -1 }, { 1, -1 }, { -1, 0 }, { 1, 0 }, { -1, 1 }, { 1, 1 } } }
 	function Boss.dice(self: any, e: any)
 		for n = 0, e.bossPhase do
-			self:after(n * 0.6, function()
-				local target = self:nearestPlayer(e.x, e.z)
-				if target and not e.dead then
-					local x, z = target.x, target.z
-					for _, pip in PIPS[self:randInt(3, 6)] do
-						self:strike(x + pip[1] * 8, z + pip[2] * 7, 4, 0.85, e.dmg * 1.4)
+			cue(self, e, n * 0.7, function()
+				local p = target(self, e)
+				if p then
+					local x, z, face = p.x, p.z, self:randInt(3, 6)
+					rear(self, e, 0.5)
+					self.emit("dice", { x1 = e.x, z1 = e.z - 6, x2 = x, z2 = z, n = face, time = 0.95 })
+					for _, pip in PIPS[face] do
+						self:strike(x + pip[1] * 8, z + pip[2] * 7, 4, 0.95, e.dmg * 1.4)
 					end
 				end
 			end)
 		end
-		return 1.3 + 0.6 * e.bossPhase
+		return 1.3 + 0.7 * e.bossPhase, 0.7 * e.bossPhase + 0.7
 	end
 
-	-- The reels stop on a number: that many rings of coins, each with a gap to stand in.
-	function Boss.jackpot(self: any, e: any)
-		local reel = self:randInt(1, 1 + e.bossPhase)
+	-- `reel` rings of coins, each with a gap to stand in. The gap of the next one is close by.
+	local function payout(self: any, e: any, reel: number, step: () -> number)
+		local p = target(self, e)
+		local gap = (if p then math.atan2(p.z - e.z, p.x - e.x) / math.pi * 13 else 0) - 2 + (self:rand() * 2 - 1) * 4
+		e.still = self.time + 0.5 + reel * 0.55
 		self.emit("jackpot", { id = e.id, n = reel })
 		for ring = 1, reel do
-			self:after(0.5 + ring * 0.55, function()
-				if not e.dead then
-					local gap = self:randInt(0, 25)
-					for i = 0, 25 do
-						if (i - gap) % 26 > 3 then
-							self:shoot(e.x, e.z, i / 26 * math.pi * 2, 21, e.dmg, 0.9, "chip")
-						end
+			cue(self, e, 0.2 + ring * 0.55, function()
+				rear(self, e, 0.35)
+			end)
+			cue(self, e, 0.5 + ring * 0.55, function()
+				gap += step()
+				for i = 0, 25 do
+					if (i - gap) % 26 > 4 then
+						self:shoot(e.x, e.z, i / 26 * math.pi * 2, 21, e.dmg, 0.9, "chip")
 					end
 				end
 			end)
 		end
+	end
+
+	-- The reels stop on a number: that many rings are coming.
+	function Boss.jackpot(self: any, e: any)
+		local reel = self:randInt(1, 1 + e.bossPhase)
+		payout(self, e, reel, function()
+			return (self:rand() * 2 - 1) * 2
+		end)
 		return 1.6 + 0.55 * reel
 	end
 
-	-- Mother Thorn: bullets open like a flower.
+	-- Three sevens. The way out winds around her; follow it. Then she is broke for a while.
+	function Boss.sevens(self: any, e: any)
+		local dir = e.side
+		payout(self, e, 7, function()
+			return dir * 1.5
+		end)
+		cue(self, e, 4.9, function()
+			daze(self, e, 2.4)
+		end)
+		return 6, 6
+	end
+
+	------------------------------ Mother Thorn: grows over the floor
+
+	-- Bullets open like a flower, with five clear valleys between the petals.
 	function Boss.petals(self: any, e: any)
 		for burst = 0, e.bossPhase - 1 do
-			self:after(burst * 0.7, function()
-				if not e.dead then
-					local turn = self:rand() * math.pi
-					for i = 0, 34 do
-						local a = i / 35 * math.pi * 2
-						self:shoot(e.x, e.z, a + turn, 15 + 12 * math.abs(math.sin(a * 2.5)), e.dmg, 0.8, "petal")
+			cue(self, e, math.max(0, burst * 0.8 - 0.35), function()
+				rear(self, e, 0.4)
+			end)
+			cue(self, e, burst * 0.8, function()
+				local turn = self:rand() * math.pi
+				for i = 0, 34 do
+					local a = i / 35 * math.pi * 2
+					local open = math.abs(math.sin(a * 2.5))
+					if open > 0.3 then
+						self:shoot(e.x, e.z, a + turn, 14 + 13 * open, e.dmg, 0.8, "petal")
 					end
 				end
 			end)
 		end
-		return 1.4 + 0.7 * (e.bossPhase - 1)
+		return 1.4 + 0.8 * (e.bossPhase - 1)
 	end
 
 	-- Thorns race along the floor towards everyone.
 	function Boss.roots(self: any, e: any)
 		for n = 0, e.bossPhase do
-			self:after(n * 0.55, function()
-				if e.dead then
+			cue(self, e, n * 0.6, function()
+				rear(self, e, 0.5)
+				for _, p in standing(self) do
+					local a = math.atan2(p.z - e.z, p.x - e.x)
+					for i = 1, 11 do
+						cue(self, e, i * 0.05, function()
+							local x, z = e.x + math.cos(a) * (3 + i * 5), e.z + math.sin(a) * (3 + i * 5)
+							if math.abs(x) < self.T.Half.x and math.abs(z) < self.T.Half.z then
+								self:strike(x, z, 3.2, 0.75, e.dmg * 1.3)
+							end
+						end)
+					end
+				end
+			end)
+		end
+		return 1.6 + 0.6 * e.bossPhase, 0.6 * e.bossPhase + 1
+	end
+
+	-- Throws seed pods. They land, sit for a moment and burst into six petals.
+	function Boss.pods(self: any, e: any)
+		for i = 0, 1 + e.bossPhase do
+			cue(self, e, i * 0.3, function()
+				local p = target(self, e)
+				if not p then
 					return
 				end
-				for _, target in self.players do
-					if target.core and not target.down then
-						local a = math.atan2(target.z - e.z, target.x - e.x)
-						for i = 1, 11 do
-							self:after(i * 0.05, function()
-								local x, z = e.x + math.cos(a) * (3 + i * 5), e.z + math.sin(a) * (3 + i * 5)
-								if not e.dead and math.abs(x) < self.T.Half.x and math.abs(z) < self.T.Half.z then
-									self:strike(x, z, 3.2, 0.75, e.dmg * 1.3)
-								end
-							end)
+				rear(self, e, 0.35)
+				local a, off = self:rand() * math.pi * 2, if i % 3 == 0 then 0 else 9 + self:rand() * 7
+				local x, z = self.Geo.resolve(p.x + math.cos(a) * off, p.z + math.sin(a) * off, 3, self.boxes, self.T.Half)
+				self.emit("goo", { x1 = e.x, z1 = e.z - 9, x2 = x, z2 = z, time = 1, r = 4.5 })
+				self:strike(x, z, 4.5, 1, e.dmg * 1.3)
+				cue(self, e, 1, function()
+					self.emit("warn", { x = x, z = z, time = 0.6, r = 2.5 })
+				end)
+				cue(self, e, 1.6, function()
+					local turn = self:rand() * math.pi
+					for k = 1, 6 do
+						self:shoot(x, z, turn + k / 6 * math.pi * 2, 15, e.dmg, 0.8, "petal")
+					end
+				end)
+			end)
+		end
+		return 2.2 + 0.3 * e.bossPhase, 1.5 + 0.3 * e.bossPhase
+	end
+
+	-- Six huge petals of thorns open across the whole floor, then six more in between them.
+	function Boss.bloom(self: any, e: any)
+		local x, z, turn, half = e.x, e.z, self:rand() * math.pi, self.T.Half
+		e.still = self.time + 5
+		for beat = 0, 3 do
+			cue(self, e, beat * 1.15, function()
+				rear(self, e, 1.1)
+				for petal = 0, 5 do
+					local a = turn + (petal + beat % 2 / 2) * math.pi / 3
+					for _, d in { 9, 14.5, 22, 32, 46, 66 } do
+						local px, pz, r = x + math.cos(a) * d, z + math.sin(a) * d, d * 0.23
+						if math.abs(px) < half.x + r and math.abs(pz) < half.z + r then
+							self:strike(px, pz, r, 1.1, e.dmg * 1.5)
 						end
 					end
 				end
 			end)
 		end
-		return 1.6 + 0.55 * e.bossPhase
+		cue(self, e, 4.7, function()
+			daze(self, e, 2)
+		end)
+		return 6, 6
 	end
 
-	-- The Stowaway: a ring of bullets closes in around you. Slip out through the gap.
+	------------------------------ The Stowaway: folds the room and reads your mind
+
+	-- A ring of bullets closes in around you. Slip out through the gap.
 	function Boss.collapse(self: any, e: any)
 		for burst = 0, e.bossPhase - 1 do
-			self:after(burst * 1.1, function()
-				local target = self:nearestPlayer(e.x, e.z)
-				if not target or e.dead then
+			cue(self, e, burst * 1.2, function()
+				local p = target(self, e)
+				if not p then
 					return
 				end
-				local x, z, gap = target.x, target.z, self:rand() * math.pi * 2
-				self.emit("warn", { x = x, z = z, time = 0.7, r = 20, danger = true })
-				self:after(0.7, function()
-					if e.dead then
-						return
-					end
+				rear(self, e, 0.75)
+				local x, z, gap = p.x, p.z, self:rand() * math.pi * 2
+				-- The gap never faces a wall you are standing against.
+				if math.abs(x) > 34 then
+					gap = if x > 0 then math.pi else 0
+				elseif math.abs(z) > 14 then
+					gap = if z > 0 then -math.pi / 2 else math.pi / 2
+				end
+				self.emit("warn", { x = x, z = z, time = 0.75, r = 20, danger = true })
+				cue(self, e, 0.75, function()
 					for i = 0, 19 do
 						local a = i / 20 * math.pi * 2
 						local bx, bz = x + math.cos(a) * 20, z + math.sin(a) * 20
-						if math.cos(a - gap) < 0.7 and math.abs(bx) < self.T.Half.x and math.abs(bz) < self.T.Half.z then
+						if math.cos(a - gap) < 0.7 and math.abs(bx) < self.T.Half.x and math.abs(bz) < self.T.Half.z and clearOf(self, bx, bz, 8) then
 							self:shoot(bx, bz, a + math.pi, 15, e.dmg, 0.9)
 						end
 					end
 				end)
 			end)
 		end
-		return 1.9 + 1.1 * (e.bossPhase - 1)
+		return 1.9 + 1.2 * (e.bossPhase - 1), 1.2 * e.bossPhase
 	end
 
-	-- Old Swallower: down into the sand, after you, and up under your feet. Again for every phase it is in.
+	-- Hits every place you have just been. Keep walking, and do not turn back.
+	function Boss.echo(self: any, e: any)
+		local steps = 8 + e.bossPhase * 3
+		rear(self, e, steps * 0.24)
+		for i = 0, steps - 1 do
+			cue(self, e, i * 0.24, function()
+				for _, p in standing(self) do
+					self:strike(p.x, p.z, 3.8, 0.8, e.dmg * 1.3)
+				end
+			end)
+		end
+		return steps * 0.24 + 1.2, steps * 0.24 + 0.6
+	end
+
+	-- Gone, and the place where it was caves in. It lets go of a ring wherever it turns up.
+	function Boss.fold(self: any, e: any)
+		for n = 0, e.bossPhase - 1 do
+			cue(self, e, n * 1.35, function()
+				local x, z = self:spawnPoint()
+				x, z = self.Geo.resolve(x * 0.8, z * 0.7, e.radius, self.boxes, self.T.Half)
+				self:strike(e.x, e.z, 10, 1, e.dmg * 1.6)
+				hop(self, e, x, z, 0.5)
+				cue(self, e, 0.55, function()
+					rear(self, e, 0.5)
+				end)
+				cue(self, e, 1, function()
+					local count, turn = 10 + e.bossPhase * 2, self:rand() * math.pi
+					for i = 1, count do
+						self:shoot(e.x, e.z, turn + i / count * math.pi * 2, 22, e.dmg, 0.9)
+					end
+				end)
+			end)
+		end
+		return 1.35 * e.bossPhase + 0.8, 1.35 * e.bossPhase
+	end
+
+	-- A black hole in the middle of the room. Everything falls towards it, also what comes from the walls behind you.
+	function Boss.hole(self: any, e: any)
+		local half = self.T.Half
+		hop(self, e, 0, 0, 0.6)
+		e.still = self.time + 6
+		cue(self, e, 0.7, function()
+			local x, z, gap = e.x, e.z, self:rand() * 18
+			rear(self, e, 4)
+			self.emit("pull", { x = x, z = z, time = 4.2, power = 6 })
+			for ring = 0, 4 do
+				cue(self, e, ring * 0.7, function()
+					gap += (self:rand() * 2 - 1) * 2.5
+					for i = 0, 17 do
+						local a = i / 18 * math.pi * 2
+						local d = math.min(36, 130 * (self.Geo.cast(x, z, x + math.cos(a) * 130, z + math.sin(a) * 130, {}, 0, half) or 1) - 1)
+						if (i - gap) % 18 > 4 then
+							local bx, bz = x + math.cos(a) * d, z + math.sin(a) * d
+							self.emit("warn", { x = bx, z = bz, time = 0.6, r = 1.6, danger = true })
+							cue(self, e, 0.6, function()
+								if clearOf(self, bx, bz, 7) then
+									shootTo(self, bx, bz, a + math.pi, 14, e.dmg, d - 4)
+								end
+							end)
+						end
+					end
+				end)
+			end
+			cue(self, e, 3, function()
+				self:strike(x, z, 15, 1.3, e.dmg * 2)
+			end)
+			cue(self, e, 4.5, function()
+				daze(self, e, 2.2)
+			end)
+		end)
+		return 6, 6
+	end
+
+	------------------------------ Old Swallower: under your feet
+
+	-- Down into the sand, after you, and up under your feet. Again for every phase it is in.
 	function Boss.burrow(self: any, e: any)
 		e.state, e.stateEnd, e.dives = "under", self.time + 1.3, e.bossPhase
+		e.leaps, e.fly = 0, nil -- a hunt cut short by a freeze
 		self.emit("dig", { x = e.x, z = e.z })
 		return 0.5
+	end
+
+	-- Three leaps from wall to wall, straight through where someone stands. The last one leaves it stranded.
+	function Boss.hunt(self: any, e: any)
+		e.state, e.stateEnd, e.leaps, e.dives = "under", self.time + 0.8, 3, 0
+		self.emit("dig", { x = e.x, z = e.z })
+		return 0.5
+	end
+
+	local function leap(self: any, e: any)
+		local p = target(self, e)
+		if not p then
+			e.state, e.leaps = "move", 0
+			return
+		end
+		e.leaps -= 1
+		-- Mostly lengthwise: across the short side there is no room to see it coming.
+		local a = (self:rand() - 0.5) * 1.4 + (if p.x > 0 then 0 else math.pi)
+		e.x, e.z = self.Geo.resolve(p.x, p.z, e.radius, {}, self.T.Half)
+		local back = freePath(self, e, a + math.pi, {})
+		e.x, e.z = self.Geo.resolve(e.x - math.cos(a) * back, e.z - math.sin(a) * back, e.radius, {}, self.T.Half)
+		e.history = {}
+		e.fly, e.shieldUntil = true, self.time + 0.95
+		self.emit("dig", { x = e.x, z = e.z })
+		rush(self, e, e.x + math.cos(a), e.z + math.sin(a), 0.95, freePath(self, e, a, {}), function()
+			e.fly = nil
+			self.emit("dig", { x = e.x, z = e.z, up = true })
+			if e.leaps > 0 then
+				e.state, e.stateEnd = "under", self.time + 0.35
+			else
+				e.x, e.z = self.Geo.resolve(e.x, e.z, e.radius, self.boxes, self.T.Half)
+				daze(self, e, 2.4)
+			end
+		end)
 	end
 
 	local function stepBurrow(self: any, e: any, p: any, dt: number)
 		if e.state ~= "up" then
 			e.shieldUntil = self.time + 0.12
 		end
-		if e.state == "under" then
+		if e.state == "under" and (e.leaps or 0) > 0 then
+			if self.time >= e.stateEnd then
+				leap(self, e)
+			end
+		elseif e.state == "under" then
 			local dx, dz = p.x - e.x, p.z - e.z
 			local d = math.sqrt(dx * dx + dz * dz)
 			local step = math.min(d, e.def.digSpeed * dt) / math.max(d, 0.1)
@@ -838,7 +1371,7 @@ return function(Sim: any)
 		elseif self.time >= e.stateEnd then
 			if e.state == "rise" then
 				self.emit("dig", { x = e.x, z = e.z, up = true })
-				local count, turn = 10 + e.bossPhase * 3, self:rand() * math.pi
+				local count, turn = 9 + e.bossPhase * 2, self:rand() * math.pi
 				for i = 1, count do
 					self:shoot(e.x, e.z, turn + i / count * math.pi * 2, 22, e.dmg, 0.9, "clod")
 				end
@@ -854,56 +1387,54 @@ return function(Sim: any)
 	end
 
 	function Boss.spit(self: any, e: any)
+		rear(self, e, 0.45)
 		for i = 1, 3 + 2 * e.bossPhase do
-			self:after(0.3 + i * 0.13, function()
-				local target = self:nearestPlayer(e.x, e.z)
-				if target and not e.dead then
-					local a, off = self:rand() * math.pi * 2, if i % 3 == 1 then 0 else 4 + self:rand() * 8
-					local x, z = self.Geo.resolve(target.x + math.cos(a) * off, target.z + math.sin(a) * off, 0.5, {}, self.T.Half)
+			cue(self, e, 0.3 + i * 0.13, function()
+				local p = target(self, e)
+				if p then
+					local a, off = self:rand() * math.pi * 2, if i % 3 == 1 then 0 else 6 + self:rand() * 6
+					local x, z = self.Geo.resolve(p.x + math.cos(a) * off, p.z + math.sin(a) * off, 0.5, {}, self.T.Half)
 					self.emit("goo", { x1 = e.x, z1 = e.z - 9, x2 = x, z2 = z, time = 0.95, r = 5, style = "sand" })
 					self:strike(x, z, 5, 0.95, e.dmg * 1.3)
 				end
 			end)
 		end
-		return 1.8 + 0.26 * e.bossPhase
+		return 1.8 + 0.26 * e.bossPhase, 1.1 + 0.26 * e.bossPhase
 	end
 
 	-- The floor runs towards its mouth. Walk away from it, then get clear of the bite.
 	function Boss.quicksand(self: any, e: any)
-		self.emit("pull", { x = e.x, z = e.z, time = 2.6, power = 8 + e.bossPhase })
+		self.emit("pull", { x = e.x, z = e.z, time = 2.6, power = 6 + e.bossPhase })
+		rear(self, e, 2.6)
 		for i = 1, 5 do
-			self:after(i * 0.4, function()
-				if not e.dead then
-					for k = 1, 5 do
-						self:shoot(e.x, e.z, k / 5 * math.pi * 2 + i * 0.35, 18, e.dmg, 0.9, "clod")
-					end
+			cue(self, e, i * 0.4, function()
+				for k = 1, 5 do
+					self:shoot(e.x, e.z, k / 5 * math.pi * 2 + i * 0.35, 18, e.dmg, 0.9, "clod")
 				end
 			end)
 		end
-		self:after(1.5, function()
-			if not e.dead then
-				self:strike(e.x, e.z, 13, 1.1, e.dmg * 1.9)
-			end
+		cue(self, e, 1.4, function()
+			self:strike(e.x, e.z, 13, 1.2, e.dmg * 1.9)
 		end)
-		return 3.4
-	end
-
-	function Boss.charge(self: any, e: any, p: any)
-		startCharge(self, e, p, if e.def.chargeSpeed > 65 then 0.6 else 0.8, 0.7 * e.def.chargeSpeed)
-		return 1.9
+		return 3.4, 2.8
 	end
 
 	-- These start firing at once, so the boss rears back first. The others draw their own warnings.
-	local TELL: { [string]: boolean } = { fan = true, ring = true, spiral = true, saws = true, cards = true, petals = true }
-	local TELL_TIME = 0.4
+	local TELL: { [string]: boolean } = { volley = true, saws = true, cards = true, petals = true }
+	local TELL_TIME = 0.45
+
+	-- For tests/rules.luau.
+	Sim.BossAttacks = Boss
 
 	function AI.boss(self: any, e: any, p: any, d: number, dt: number)
 		local frac = e.hp / e.maxHp
 		local phase = if e.small then (if frac > 0.5 then 1 else 2) elseif frac > 0.66 then 1 elseif frac > 0.33 then 2 else 3
 		if phase > e.bossPhase and e.state == "move" then
 			e.bossPhase, e.step = phase, 0
+			e.cast = (e.cast or 0) + 1 -- whatever it was in the middle of is off
+			e.castUntil, e.still = self.time + 1.2, 0
 			e.shieldUntil = self.time + 1.2
-			e.nextAttack = self.time + 1.4
+			e.nextAttack = self.time + 1.6
 			self.emit("bossPhase", { phase = phase, x = e.x, z = e.z })
 			return
 		end
@@ -911,14 +1442,22 @@ return function(Sim: any)
 			stepBurrow(self, e, p, dt)
 			return
 		end
+		local function start(name: string, spent: number)
+			e.castUntil = 0
+			local wait, least = Boss[name](self, e, p)
+			e.nextAttack = self.time + math.max(0.3, wait * e.hurry - spent, least or 0)
+			if e.state == "move" and e.castUntil == 0 and spent == 0 then
+				e.castUntil = self.time + 0.7 -- rear back while the warnings on the floor fill up, then strike
+			end
+		end
 		if e.state == "windup" then
 			if self.time >= e.stateEnd then
 				if e.pending then
-					local wait = Boss[e.pending](self, e, p)
+					local name = e.pending
 					e.state, e.pending = "move", nil
-					e.nextAttack = self.time + math.max(0.3, wait * e.hurry - TELL_TIME)
+					start(name, TELL_TIME)
 				else
-					e.state, e.stateEnd = "charge", self.time + 0.7
+					e.state, e.stateEnd = "charge", self.time + e.rushTime
 				end
 			end
 			return
@@ -926,25 +1465,37 @@ return function(Sim: any)
 			stepCharge(self, e, e.def.chargeSpeed, dt)
 			if self.time >= e.stateEnd then
 				e.state = "move"
+				if e.finish then
+					e.finish()
+				end
+			end
+			return
+		elseif e.state == "dazed" then
+			if self.time >= e.stateEnd then
+				e.state, e.nextAttack = "move", self.time + 0.4
 			end
 			return
 		end
 		if self.time >= e.nextAttack then
 			local pattern = e.def.patterns[e.bossPhase]
+			if e.step == #pattern and not e.rested then -- every boss stops for breath at least once per round
+				e.step = 0
+				daze(self, e, 1.5)
+				return
+			end
 			e.step = e.step % #pattern + 1
+			if e.step == 1 then
+				e.rested = false
+			end
 			e.hurry = (if e.bossPhase == 3 then 0.85 else 1) * (if self.nightmare then self.defs.Run.Nightmare.bossWait else 1)
 			if TELL[pattern[e.step]] then
 				e.state, e.stateEnd, e.pending, e.cx = "windup", self.time + TELL_TIME, pattern[e.step], nil
 				return
 			end
-			local wait = Boss[pattern[e.step]](self, e, p)
-			e.nextAttack = self.time + wait * e.hurry
-			if e.state == "move" then
-				e.castUntil = self.time + 0.7 -- rear back while the warnings on the floor fill up, then strike
-			end
+			start(pattern[e.step], 0)
 			return
 		end
-		if d > 14 and self.time >= e.shieldUntil then
+		if d > 14 and self.time >= e.shieldUntil and self.time >= (e.castUntil or 0) and self.time >= (e.still or 0) then
 			local dx, dz = self:steer(e, p.x, p.z)
 			self:move(e, dx, dz, e.speed, dt)
 		end

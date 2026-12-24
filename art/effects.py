@@ -113,6 +113,15 @@ def needle(f): s = Spr(15, 7); s.rect(2, 2, 9, 3, "#ffe9b0" if f else "#fff6d8")
 add("needle", needle(0), needle(1))
 def clod(f): s = Spr(14); s.ball(6.5, 6.5, 5, 5, "#d8a45a"); [s.px(6 + math.cos(a * 1.3 + f) * 3.4, 6 + math.sin(a * 1.3 + f) * 3.4, "#8a5a2a") for a in range(5)]; s.rect(4, 3, 2, 2, "#ffe9b8"); return s.outline("#5a2a10")
 add("clod", clod(0), clod(1))
+def rat(f):  # from above, running right
+    s = Spr(19, 11); [s.rect(x, y, 2, 1, "#ff9aa6") for x, y in (((5, 2), (11, 8)) if f else ((5, 8), (11, 2)))]; s.oval(8, 5, 4.6, 2.6, "#8a7484"); s.oval(8, 4.4, 3, 1.2, "#b8a0b0"); s.oval(13.4, 5, 2.4, 2, "#8a7484"); s.rect(12, 2, 2, 2, "#ff9aa6"); s.rect(12, 7, 2, 2, "#ff9aa6"); s.px(15, 4, "#ff3d55"); s.px(15, 6, "#ff3d55"); s.px(16, 5, "#ffd0d8")
+    [s.px(x, 5 + (x + f) % 2, "#ff9aa6") for x in range(1, 4)]; return s.outline("#3a1420")
+add("rat", rat(0), rat(1))
+def bar(f): s = Spr(9, 19); s.rect(2, 1, 5, 17, "#8c94a8"); s.rect(3, 1, 1, 17, "#ffffff" if f else "#e6ebf5"); s.rect(6, 1, 1, 17, "#4d5263"); s.rect(1, 8, 7, 3, "#ff3d55"); s.rect(2, 8, 3, 1, "#ff9aa6"); return s.outline("#2a0a14")
+add("bar", bar(0), bar(1))
+def die(n):  # seen from above
+    s = Spr(20); s.box(2, 2, 16, 16, "#fffaf0", "#ffffff", "#c8bfae"); [s.rect(x, y, 3, 3, "#e0244a") for x, y in {3: ((4, 4), (8, 8), (13, 13)), 4: ((4, 4), (13, 4), (4, 13), (13, 13)), 5: ((4, 4), (13, 4), (8, 8), (4, 13), (13, 13)), 6: ((4, 4), (13, 4), (4, 8), (13, 8), (4, 13), (13, 13))}[n]]; return s.outline()
+add("die", *[die(n) for n in (3, 4, 5, 6)])
 
 
 def drone(f):

@@ -822,6 +822,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 				once("worm_under", b.hidden)
 				once("worm_rise", b.roseAt ~= nil and now - b.roseAt > 0.1 and now - b.roseAt < 0.2)
 				once("worm_dive", b.kind == "SandWorm" and b.wasCharging)
+				once("dazed_" .. b.kind, now < (b.dazedUntil or 0) - 0.5)
 			end
 			once("boss_hurt_" .. (info.boss or ""), World.boss ~= nil and World.boss.hp < 0.3 and World.boss.flags // 8 % 2 == 1)
 			once("dash_" .. core, load("src/client/Clock").now() - mine.dashAt < 0.12)

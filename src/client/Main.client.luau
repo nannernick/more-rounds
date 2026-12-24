@@ -526,6 +526,46 @@ function on.jackpot(d: any)
 	end
 end
 
+-- Her die tumbles over to you and shows how many spots will hit.
+function on.dice(d: any)
+	Sfx.play("rattle", 0.7)
+	Fx.run(d.time + 0.25, function(l, t)
+		local s = math.min(1, t * (d.time + 0.25) / (d.time * 0.7))
+		local x, y = View.screen(d.x1 + (d.x2 - d.x1) * s, d.z1 + (d.z2 - d.z1) * s)
+		l:sprite("shadow", x, y + 4, 10, { scale = 0.6, alpha = 0.4 })
+		l:sprite("die", x, y - 150 * s * (1 - s), 1597, { frame = if s < 1 then math.floor(s * 14) % 4 + 1 else d.n - 2, rot = s * 720, scale = 1.2, alpha = math.min(1, (1 - t) * 6) })
+	end)
+end
+
+-- A boss runs out of steam: stars go around its head while you can hit back.
+function on.daze(d: any)
+	local e = World.enemies[d.id]
+	if not e then
+		return
+	end
+	e.dazedUntil = Clock.now() + d.time
+	Sfx.play("overheat", 0.5)
+	Fx.run(d.time, function(l, t)
+		if World.enemies[d.id] ~= e then
+			return
+		end
+		local x, y = View.screen(e.x, e.z)
+		for i = 0, 3 do
+			local a = t * d.time * 5 + i * math.pi / 2
+			local back = math.sin(a) < 0
+			l:sprite("spark", x + math.cos(a) * 24, y - 42 + math.sin(a) * 6, if back then 1561 else 1600, { rot = a * 90, scale = if back then 0.6 else 0.85, tint = hex(if i % 2 == 0 then "#ffc93c" else "#ffffff"), alpha = math.min(1, (1 - t) * 5) })
+		end
+	end)
+end
+
+-- It ran into something, or came down hard.
+function on.crash(d: any)
+	Fx.ring({ x = d.x, z = d.z, r = d.r or 8, style = "enemy" })
+	Fx.burst(d.x, d.z, hex("#ffd9a0"), 18, 30)
+	View.addShake(1.4)
+	Sfx.play("boom")
+end
+
 -- The worm goes under or comes up.
 function on.dig(d: any)
 	Fx.burst(d.x, d.z, hex("#e8c080"), if d.up then 26 else 12, if d.up then 34 else 18)
@@ -583,6 +623,7 @@ function on.up(d: any)
 end
 
 function on.clear(d: any)
+	pull = nil
 	Bullets.clear(true)
 	Hud.say(if d.boss then "BOSS DOWN!" else "CLEAR", if d.boss then 2 else 0.9, hex("#4fd06b"))
 	Sfx.play("clear")
@@ -729,7 +770,9 @@ function on.bossPhase(d: any)
 	View.addShake(1.2)
 	Sfx.play("boss_phase")
 	Game.bossPhase = d.phase
-	Hud.say(if d.phase == 3 then "MELTDOWN!" else "IT'S ANGRY!", 1.4, hex("#ff3d55"))
+	pull = nil
+	local boss = World.boss
+	Hud.say(if boss then boss.def.rage[d.phase - 1] else "IT'S ANGRY!", 1.4, hex(if boss then boss.def.color else "#ff3d55"))
 end
 
 function on.pickup(pk: any)

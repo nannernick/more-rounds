@@ -370,11 +370,11 @@ def MotherThorn(t, w, kk):  # a rose that eats people
         for j in range(1, 11): a = j / 10; q = (82 + d * (a * (56 - 14 * w + 2 * kk) + S(t * TAU + j * .5) * 3), 104 - S(a * 2.6) * 34 - 26 * a * w + 14 * a * kk + a * 16); s.limb(*p, *q, 5.4 - a * 2, 5.2 - a * 2, G); (s.poly("#d8f08a", (q[0], q[1] - 3), (q[0] + d * 3, q[1] - 10), (q[0] + 3, q[1] - 2)) if j % 3 == 0 else None); p = q
         o = 4 + 2 * S(t * TAU * 2) + 6 * w; s.blob(p[0] + d * 5, p[1] - o * .5, 11, 7, "#4fc05a", .05, lambda X, Y, y=p[1]: Y < y); s.blob(p[0] + d * 5, p[1] + o * .5 + 1, 10, 6, "#c02a50", 0, lambda X, Y, y=p[1]: Y > y + 1); [s.poly("#fff6d0", (p[0] + d * 5 - 8 + k * 5, p[1] - 1), (p[0] + d * 5 - 5 + k * 5, p[1] - 1), (p[0] + d * 5 - 6.5 + k * 5, p[1] + 4)) for k in range(4)]
     s.limb(82, 132, 80 + sw, 84, 13, 10, G); [s.poly("#d8f08a", (x + sw * .5, y), (x + d * 9 + sw * .5, y - 5), (x + sw * .5, y + 5)) for x, y, d in ((70, 118, -1), (94, 110, 1), (71, 100, -1), (92, 94, 1))]
-    cx, cy = 80 + sw, 54
-    op = 1 + .05 * S(t * TAU) - .16 * w + .1 * kk
+    cx, cy = 80 + sw, 54 + 7 * w + 5 * kk
+    op = 1 + .05 * S(t * TAU) - .3 * w + .13 * kk
     for q in range(5): an = q / 5 * TAU + .3; s.poly("#24703a", (cx + C(an) * 30, cy + S(an) * 28), (cx + C(an + .16) * 50 * op, cy + S(an + .16) * 46 * op), (cx + C(an + .34) * 30, cy + S(an + .34) * 28))  # green behind the bloom
     for n, r0, ln, wd, col, off in ((6, 10, 47, 21, "#b01c58", .26), (6, 8, 37, 17, "#d62e74", .78), (5, 6, 28, 14, "#f55c98", .3)):
-        for q in list(range(0, n, 2)) + list(range(1, n, 2)): petal(s, cx, cy, q / n * TAU + off + S(t * TAU + q) * .035 - .2 * w, r0, ln * op, wd, col, .22 * S(t * TAU + q * 1.7) + .3 * w)
+        for q in list(range(0, n, 2)) + list(range(1, n, 2)): petal(s, cx, cy, q / n * TAU + off + S(t * TAU + q) * .035 - .4 * w, r0, ln * op, wd, col, .22 * S(t * TAU + q * 1.7) + .3 * w)
     s.blob(cx, cy, 22, 20, "#5a1030"); o = (1.5 * S(t * TAU * 2) if not wind else 0) - 1 + 5 * max(w, kk); s.blob(cx + 2, cy + 6, 17 + o * .4, 11 + o, "#2a0414", -.5)
     for k in range(9): a = math.pi * (.08 + k * .105); s.poly("#fff6d0", (cx + 2 + C(a) * (17 + o * .4) - 3, cy + 6 - S(a) * (11 + o)), (cx + 2 + C(a) * (17 + o * .4) + 3, cy + 6 - S(a) * (11 + o)), (cx + 2 + C(a) * 9, cy + 6 - S(a) * 3)); s.poly("#e8d8a8", (cx + 2 + C(a) * (17 + o * .4) - 3, cy + 6 + S(a) * (11 + o)), (cx + 2 + C(a) * (17 + o * .4) + 3, cy + 6 + S(a) * (11 + o)), (cx + 2 + C(a) * 9, cy + 6 + S(a) * 4))
     for x, y, r in ((-14, -12, 5), (-2, -17, 6), (11, -14, 5), (19, -6, 3.6)): s.blob(cx + x, cy + y, r, r, "#d8ff5a" if not wind else "#ff4a4a", .35); s.blob(cx + x + 1, cy + y, r * .35, r * .7, INK, -1)
