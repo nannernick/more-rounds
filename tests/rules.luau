@@ -1159,8 +1159,8 @@ for level = 1, Items.MaxLevel do
 		says(if id == "Drill" or id == "Energy" then line[2] else line[1], math.round(value * 100), id)
 	end
 	local s, w = setup("Storm", { Barrel = level })
-	check("Sawn Barrel adds bullets and total damage", w.stats.pellets == 1 + level and math.abs(w.stats.pellets * w.stats.damage / bare.stats.damage - 1 - 0.2 * level) < 1e-6)
-	says(Items.Barrel.stats[level][2], 20 * level, "Barrel")
+	check("Sawn Barrel adds bullets and total damage", w.stats.pellets == 1 + level and math.abs(w.stats.pellets * w.stats.damage / bare.stats.damage - 1 - 0.14 * level) < 1e-6)
+	says(Items.Barrel.stats[level][2], 14 * level, "Barrel")
 	s, w = setup("Storm", { Plate = level })
 	says(Items.Plate.stats[level][1], w.maxHp - bare.maxHp, "Plate")
 	-- damage and healing, measured
@@ -1178,7 +1178,7 @@ for level = 1, Items.MaxLevel do
 	s, w = setup("Storm", { Knuckles = level, Boots = 1 })
 	foe = dummy(s, 6, 0)
 	s:dash(1, 1, 0)
-	check("they count for dashes", math.abs(5000 - foe.hp - 50 * (1 + 0.4 * level)) < 1e-6)
+	check("they count for dashes", math.abs(5000 - foe.hp - 80 * (1 + 0.28 * level)) < 1e-6)
 	s, w = setup("Storm", { Keg = level })
 	foe = dummy(s, 6, 0)
 	local victim = dummy(s, 9, 0)
@@ -1202,14 +1202,14 @@ for level = 1, Items.MaxLevel do
 	end
 	s:bulletHit(w, foe, 100, 20, w.stats)
 	for _, o in s.enemies do
-		reached += if o ~= foe and math.abs(5000 - o.hp - 40) < 1e-6 then 1 else 0
+		reached += if o ~= foe and math.abs(5000 - o.hp - 30) < 1e-6 then 1 else 0
 	end
 	says(Items.Fork.stats[level][1], reached, "Fork")
 	s, w = setup("Storm", { Drone = level })
 	dummy(s, 20, 0)
 	w.damageDone = 0
 	wait(s, 15)
-	check("Scrap Drone shoots as often as it says", math.abs(w.damageDone / 15 / 16 - level / 0.75) < 0.35)
+	check("Scrap Drone shoots as often as it says", math.abs(w.damageDone / 15 / 22 - level / 0.75) < 0.35)
 	s, w = setup("Storm", { Spinner = level })
 	w.secondary = "Blast"
 	says(Items.Spinner.stats[level][1], math.round((1 - s:secondaryCooldown(w) / defs.Secondaries.Blast.cooldown) * 100), "Spinner")
@@ -1261,7 +1261,7 @@ sim:fire(1, 1, 0, 0, 0)
 wait(sim, 0.4)
 sim:claimHit(1, 1, 1, line[1].id)
 sim:claimHit(1, 1, 1, line[2].id)
-check("Drill Bits hit the second one harder", math.abs((5000 - line[2].hp) / (5000 - line[1].hp) - 1.3) < 1e-6)
+check("Drill Bits hit the second one harder", math.abs((5000 - line[2].hp) / (5000 - line[1].hp) - 1.24) < 1e-6)
 sim, p = setup("Fire", { Fork = 1 })
 line = { dummy(sim, 10, 0), dummy(sim, 18, 0) }
 sim:bulletHit(p, line[1], 10, 20, p.stats)
@@ -1271,13 +1271,13 @@ p.ammo = p.stats.mag
 sim:fire(1, 1, 0, 0, 0)
 p.ammo, p.fireTokens = 5, 2
 sim:fire(1, 2, 0, 0, 0)
-check("Drum Mag pays off in the last third", p.shots[1].bonus == 1 and p.shots[2].bonus == 1.25)
+check("Drum Mag pays off in the last third", p.shots[1].bonus == 1 and p.shots[2].bonus == 1.18)
 sim, p = setup("Steel", { Mag = 1 }, "RedHot")
 sim:fire(1, 1, 0, 0, 0)
 sim:ability(1)
 p.fireTokens = 2
 sim:fire(1, 2, 0, 0, 0)
-check("a gun near its limit counts too, and Lockdown is fully hot", p.shots[1].bonus == 1 and p.shots[2].bonus == 2 * 1.25)
+check("a gun near its limit counts too, and Lockdown is fully hot", p.shots[1].bonus == 1 and math.abs(p.shots[2].bonus - 1.6 * 1.18) < 1e-6)
 sim, p = setup("Storm")
 e = dummy(sim, 20, 0)
 for _ = 1, 4 do
