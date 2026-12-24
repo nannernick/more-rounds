@@ -117,13 +117,18 @@ function Draw:place(item: any, x: number, y: number, w: number, h: number, z: nu
 	end
 end
 
--- x, y is the sprite's center. o: frame (from 1), flip, rot (degrees), scale, sx, sy, tint, alpha, white (silhouette), skin
+-- x, y is the sprite's center. o: frame (from 1), flip, rot (degrees), scale, sx, sy, tint, alpha, white (silhouette), skin,
+-- cut { columns, rows, index from 0 }: only that piece of the picture, with x, y as the piece's center
 function Draw:sprite(name: string, x: number, y: number, z: number, o: any?)
 	local art = Art.Frames[name]
 	if not art then
 		error(`no sprite called {name}`)
 	end
 	local opt = o or {}
+	if opt.cut then
+		self:piece(art, x, y, z, opt)
+		return
+	end
 	local item = self:take(if opt.white then name .. "*" elseif opt.skin then name .. "@" .. opt.skin else name, "ImageLabel")
 	local label = item.label
 	local w, h = art[2], art[3]
@@ -147,6 +152,28 @@ function Draw:sprite(name: string, x: number, y: number, z: number, o: any?)
 		end
 	end
 	-- Sheets 3 and up hold players and enemies at double resolution.
+	local scale = (opt.scale or 1) * (if art[1] >= 3 then 0.5 else 1)
+	self:place(item, x, y, w * scale * (opt.sx or 1), h * scale * (opt.sy or 1), z, opt.rot or 0, opt.tint or WHITE, opt.alpha or 1, "ImageLabel")
+end
+
+function Draw:piece(art: any, x: number, y: number, z: number, opt: any)
+	local item = self:take(if opt.white then `cut{art[1]}*` else `cut{art[1]}`, "ImageLabel")
+	local label = item.label
+	if not item.drawn then
+		item.drawn = true
+		label.ImageContent = if opt.white then Sheet.white[art[1]] else Sheet.color[art[1]]
+	end
+	local cols, rows, i = opt.cut[1], opt.cut[2], opt.cut[3]
+	local frame = (math.max(1, math.floor(opt.frame or 1)) - 1) % ((#art - 3) // 2)
+	local cx, cy = i % cols, i // cols
+	local x0, y0 = math.floor(art[2] * cx / cols), math.floor(art[3] * cy / rows)
+	local w, h = math.floor(art[2] * (cx + 1) / cols) - x0, math.floor(art[3] * (cy + 1) / rows) - y0
+	local fx, fy, flip = art[4 + frame * 2] + x0, art[5 + frame * 2] + y0, opt.flip or false
+	if item.fx ~= fx or item.fy ~= fy or item.w ~= w or item.h ~= h or item.flip ~= flip then
+		item.fx, item.fy, item.w, item.h, item.flip = fx, fy, w, h, flip
+		label.ImageRectOffset = Vector2.new(if flip then fx + w else fx, fy)
+		label.ImageRectSize = Vector2.new(if flip then -w else w, h)
+	end
 	local scale = (opt.scale or 1) * (if art[1] >= 3 then 0.5 else 1)
 	self:place(item, x, y, w * scale * (opt.sx or 1), h * scale * (opt.sy or 1), z, opt.rot or 0, opt.tint or WHITE, opt.alpha or 1, "ImageLabel")
 end

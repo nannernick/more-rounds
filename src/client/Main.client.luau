@@ -115,9 +115,7 @@ Input.action = function(name: string)
 			World.actor(me).dashAt = lastDash
 			send("dash", dashDir.X, dashDir.Z)
 			Sfx.play("dash")
-			for _ = 1, 3 do
-				Fx.puff(Game.pos.X + math.random() - 0.5, Game.pos.Z + 2, nil, 0.8)
-			end
+			Fx.dash(Game.pos.X, Game.pos.Z, dashDir.X, dashDir.Z, Game.color(Game.state.core))
 		end
 	elseif name == "ability" then
 		send("ability")
@@ -204,10 +202,6 @@ local function updateGun(dt: number)
 	World.actor(me).shotAt = Clock.now()
 	Fx.casing(px, pz, if math.cos(a) >= 0 then 1 else -1)
 	Sfx.play(if s.unique == "Dragon" or s.unique == "Railgun" then "shot_" .. s.unique else "shot_" .. s.core)
-	View.addShake(if s.stats.interval < 0.2 then 0.12 else 0.42)
-	if View.shake > 0.55 and s.stats.interval < 0.2 then
-		View.shake = 0.55
-	end
 end
 
 ---------------------------------------------------------------- server events
@@ -345,6 +339,9 @@ function on.xp(d: any)
 	if d.up then
 		Fx.float(`LEVEL {d.level}!`, Game.pos.X, Game.pos.Z - 4, hex("#ffc93c"))
 		Sfx.play("level")
+		Fx.levelUp(function()
+			return Game.pos.X, Game.pos.Z
+		end)
 	end
 end
 

@@ -7,7 +7,7 @@ local Game = require(script.Parent.Game)
 local hex = Draw.hex
 
 local Fx = {}
-type Timed = { at: number, time: number, draw: (any, number) -> (), id: number? }
+type Timed = { at: number, time: number, draw: (any, number) -> (), id: number?, extra: boolean? }
 local active: { Timed } = {}
 local bits: { any } = {}
 local numbers: { any } = {}
@@ -28,7 +28,17 @@ function Fx.run(time: number, draw: (any, number) -> (), id: number?)
 	table.insert(active, { at = Clock.now(), time = time, draw = draw, id = id })
 end
 
+-- Decoration only: skipped once enough of it is on screen.
+local EXTRAS, extras = if PHONE then 36 else 130, 0
+function Fx.extra(time: number, draw: (any, number) -> ())
+	if extras < EXTRAS then
+		extras += 1
+		table.insert(active, { at = Clock.now(), time = time, draw = draw, extra = true })
+	end
+end
+
 local BOOM: { [string]: string } = { Fire = "Fire", Frost = "Frost", ice = "Frost", shock = "shock", boom = "boom", enemy = "enemy", Storm = "shock", Steel = "boom", Blood = "Blood", Toxic = "Toxic" }
+Fx.boomOf = BOOM
 
 -- Soft light. Skipped when "lighting and effects" is off.
 function Fx.glow(l: any, x: number, y: number, radius: number, color: Color3, alpha: number, z: number?)
@@ -72,6 +82,15 @@ function Fx.collect(x: number, z: number, count: number, target: () -> (number, 
 			l:sprite(`scrap_{i % 5 + 1}`, sx, sy - math.sin(t * math.pi) * 14, 1600, { rot = t * 540, scale = 1 - t * 0.4 })
 		end)
 	end
+	-- a glint on you as the last piece lands
+	local wait = 0.32 + count * 0.04
+	Fx.run(wait + 0.16, function(l, t)
+		local k = (t * (wait + 0.16) - wait) / 0.16
+		if k > 0 then
+			local sx, sy = View.screen(target())
+			l:sprite("hit_Steel", sx, sy - 3, 1600, { frame = k * 4 + 1 })
+		end
+	end)
 end
 
 ---------------------------------------------------------------- abilities
@@ -172,36 +191,89 @@ function Fx.cast(d: any)
 	end)
 end
 
--- Boss death: explosions walk across the body before the big one.
-function Fx.bossDeath(x: number, z: number, color: Color3)
-	for i = 0, 9 do
-		local dx, dz = (math.random() - 0.5) * 11, (math.random() - 0.5) * 9
-		local wait = i * 0.11
-		local done = false
-		Fx.run(wait + 0.02, function() end)
-		Fx.run(wait + 0.4, function(l, t)
-			local s = t * (wait + 0.4) - wait
-			if s > 0 then
-				if not done then
-					done = true
-					View.addShake(0.5)
-				end
-				local sx, sy = View.screen(x + dx, z + dz)
-				l:sprite("boom_boom", sx, sy, 1605, { frame = s / 0.4 * 6 + 1, scale = 0.8 })
-				Fx.glow(l, sx, sy, 40, hex("#ffb03b"), 0.7 * (1 - s / 0.4), 1604)
-			end
-		end)
+-- A drifting puff that stays low, under everything that matters. wait: seconds before it shows.
+function Fx.smoke(x: number, z: number, color: Color3, scale: number, time: number, wait: number?)
+	if Settings.fancy == 0 then
+		return
 	end
-	Fx.run(2, function(l, t)
-		local s = t * 2 - 1.15
+	local w, flip, drift = wait or 0, math.random() < 0.5, (math.random() - 0.5) * 8
+	Fx.extra(time + w, function(l, t)
+		local k = (t * (time + w) - w) / time
+		if k > 0 then
+			local sx, sy = View.screen(x, z)
+			l:sprite("smoke", sx + drift * k, sy - 10 * k, 7, { frame = 1 + k * 5, flip = flip, tint = color, scale = scale, alpha = 0.6 })
+		end
+	end)
+end
+
+-- One explosion: burst, fireball, shock ring, then smoke that hangs around.
+local SMOKE: { [string]: string } = { Fire = "#6a5550", Frost = "#a8dcf0", shock = "#7a6a98", boom = "#6e666c", enemy = "#7a5560", Blood = "#7a3a4a", Toxic = "#7a9a50" }
+function Fx.blast(x: number, z: number, r: number, style: string, wait: number?)
+	local name, scale, flip, w = BOOM[style] or "boom", math.max(0.5, r * 8 / 58), math.random() < 0.5, wait or 0
+	local time = if r >= 8 then 0.42 else 0.32
+	local cold, started = name == "Frost", false
+	Fx.run(time + w, function(l, t)
+		t = (t * (time + w) - w) / time
+		if t < 0 then
+			return
+		end
+		if not started then
+			started = true
+			View.addShake(if r >= 8 then 0.3 else 0.08)
+			for _ = 1, math.ceil(r * 0.8) do
+				Fx.bit(x, z, Fx.color(if cold then "ice" else style), 12 + r * 2, 3)
+			end
+		end
+		local sx, sy = View.screen(x, z)
+		local frame = if t < 0.12 and Settings.flash == 1 then 1 elseif t < 0.22 then 2 elseif t < 0.4 then 3 elseif t < 0.64 then 4 elseif t < 0.82 then 5 else 6
+		l:sprite("boom_" .. name, sx, sy - t * 3, 1601, { frame = frame, scale = scale, flip = flip })
+		if r >= 5 and t < 0.6 then
+			local k = r * 8 / 64 * (0.5 + 0.75 * (1 - (1 - t / 0.6) ^ 2))
+			l:sprite("ring", sx, sy, 1600, { sx = k, sy = k * 0.85, tint = Fx.color(style):Lerp(WHITE, 0.5), alpha = 0.8 * (1 - t / 0.6) })
+		end
+		Fx.glow(l, sx, sy, r * 10, Fx.color(style), 0.8 * (1 - t), 1587)
+	end)
+	if r > 4 then
+		Fx.mark("splat", x, z, hex(if cold then "#bfeeff" else "#150f10"), r / 7, if cold then 0.16 else 0.4)
+		local puffs = math.clamp(math.floor(r * 0.55), 2, if PHONE then 3 else 7)
+		for i = 1, puffs do
+			local a, d = i / puffs * 6.283 + math.random(), r * (0.35 + math.random() * 0.35)
+			Fx.smoke(x + math.cos(a) * d, z + math.sin(a) * d * 0.8, hex(SMOKE[name] or "#6e666c"), 0.7 + r * 0.05 + math.random() * 0.3, 0.7 + math.random() * 0.6, w + 0.14 + math.random() * 0.12)
+		end
+	end
+end
+
+-- Boss death: explosions walk across the body, everything holds its breath, then the big one.
+Fx.BossTime = 0.85
+function Fx.bossDeath(x: number, z: number, color: Color3, sand: boolean)
+	for i = 0, if sand then 1 else 6 do
+		Fx.blast(x + (math.random() - 0.5) * 11, z + (math.random() - 0.5) * 9 - 1, 3 + math.random() * 1.6, "boom", 0.06 + i * 0.1)
+	end
+	if sand then -- no fire in a worm: a wave of dust rolls outward instead
+		for i = 1, 16 do
+			local a, d = i / 16 * 6.283, 5 + i % 3 * 3.5
+			Fx.smoke(x + math.cos(a) * d, z + 3 + math.sin(a) * d * 0.7, hex("#d8aa68"), 1.4 + math.random() * 0.6, 1 + math.random() * 0.5, Fx.BossTime - 0.3 + i % 3 * 0.12)
+		end
+	end
+	for i = 0, if sand then -1 else 6 do
+		local a = i * 1.05
+		local d = if i == 0 then 0 else 7
+		Fx.blast(x + math.cos(a) * d, z + math.sin(a) * d * 0.8, if i == 0 then 16 else 6, if i % 2 == 0 then "boom" else "enemy", Fx.BossTime + (if i == 0 then 0 else 0.05 + i * 0.035))
+	end
+	local shook = false
+	Fx.run(2.1, function(l, t)
+		local s = t * 2.1 - Fx.BossTime
 		if s > 0 then
+			if not shook then
+				shook = true
+				View.addShake(1.6)
+			end
 			local sx, sy = View.screen(x, z)
 			for i = 1, 10 do
 				local a = i * 36 + s * 40
-				l:sprite("ray", sx + math.cos(math.rad(a - 90)) * 110 * (0.4 + s), sy + math.sin(math.rad(a - 90)) * 110 * (0.4 + s), 1606, { rot = a, sy = 0.6 + s, sx = 0.8, tint = if i % 2 == 0 then color else WHITE, alpha = 0.55 * math.max(0, 1 - s / 0.8) })
+				l:sprite("ray", sx + math.cos(math.rad(a - 90)) * 110 * (0.4 + s), sy + math.sin(math.rad(a - 90)) * 110 * (0.4 + s), 1598, { rot = a, sy = 0.6 + s, sx = 0.8, tint = if i % 2 == 0 then color else WHITE, alpha = 0.55 * math.max(0, 1 - s / 0.8) })
 			end
 			l:sprite("ring", sx, sy, 1607, { scale = 0.5 + s * 9, tint = WHITE, alpha = math.max(0, 1 - s / 0.6) })
-			l:sprite("boom_enemy", sx, sy, 1608, { frame = math.min(6, s / 0.6 * 6 + 1), scale = 2.6, alpha = if s < 0.6 then 1 else 0 })
 			if s < 0.14 and Settings.flash == 1 then
 				l:rect(-10, -10, Draw.width + 20, Draw.height + 20, WHITE, 1650, 0.6 * (1 - s / 0.14))
 			end
@@ -221,18 +293,7 @@ function Fx.beam(x: number, z: number, color: Color3)
 end
 
 function Fx.ring(d: any)
-	local name = "boom_" .. (BOOM[d.style] or "boom")
-	Fx.run(0.36, function(l, t)
-		local x, y = View.screen(d.x, d.z)
-		l:sprite(name, x, y, 1601, { frame = t * 6 + 1, scale = math.max(0.5, d.r * 8 / 58) })
-		Fx.glow(l, x, y, d.r * 9, Fx.color(d.style), 0.75 * (1 - t), 1587)
-	end)
-	if d.r > 5 then
-		Fx.mark("splat", d.x, d.z, hex(if d.style == "Frost" or d.style == "ice" then "#bfeeff" else "#150f10"), d.r / 7, if d.style == "Frost" or d.style == "ice" then 0.16 else 0.4)
-	end
-	for _ = 1, 5 do
-		Fx.bit(d.x, d.z, Fx.color(d.style), 14, 3)
-	end
+	Fx.blast(d.x, d.z, d.r, d.style)
 end
 
 -- Ground telegraph. Red ones hurt; the fill grows until the hit lands.
@@ -242,9 +303,9 @@ function Fx.warn(d: any)
 		local up = if d.danger and Game.phase.mod == "Blackout" then 1565 else 0 -- above the darkness
 		local x, y = View.screen(d.x, d.z)
 		local s = d.r * 8 / 64
-		l:sprite("disc", x, y, 7 + up, { scale = s, tint = color, alpha = 0.18 })
-		l:sprite("disc", x, y, 8 + up, { scale = s * t, tint = color, alpha = 0.3 })
-		l:sprite("ring", x, y, 9 + up, { scale = s, tint = color, alpha = 0.55 + 0.35 * math.sin(t * 30) })
+		l:sprite("disc", x, y, 8 + up, { scale = s, tint = color, alpha = 0.18 })
+		l:sprite("disc", x, y, 9 + up, { scale = s * t, tint = color, alpha = 0.3 })
+		l:sprite("ring", x, y, 10 + up, { scale = s, tint = color, alpha = 0.55 + 0.35 * math.sin(t * 30) })
 	end, d.id)
 end
 
@@ -253,8 +314,8 @@ function Fx.line(d: any)
 	Fx.run(d.time, function(l, t)
 		local x1, y1 = View.screen(d.x, d.z)
 		local x2, y2 = View.screen(d.x + d.dx * d.len, d.z + d.dz * d.len)
-		l:line(x1, y1, x2, y2, d.w * 4, red, 7, 0.2)
-		l:line(x1, y1, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, d.w * 4 * (if d.beam then t else 1), red, 8, 0.28)
+		l:line(x1, y1, x2, y2, d.w * 4, red, 8, 0.2)
+		l:line(x1, y1, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, d.w * 4 * (if d.beam then t else 1), red, 9, 0.28)
 	end, d.id)
 	if d.beam then
 		local start = Clock.now() + d.time
@@ -343,7 +404,7 @@ function Fx.goo(d: any)
 				Fx.mark("splat", d.x2, d.z2, hex(if d.style then "#5a3f24" else "#5c9422"), d.r / 4, 0.6)
 				Fx.burst(d.x2, d.z2, hex(if d.style then "#e8c080" else "#b4ff4a"), 8, 16)
 			end
-			l:sprite(if d.style then "boom_enemy" else "boom_Toxic", x, y, 1601, { frame = math.min(6, (s - 1) * d.time / 0.3 * 6 + 1), scale = d.r * 8 / 62 })
+			l:sprite(if d.style then "boom_boom" else "boom_Toxic", x, y, 1601, { frame = math.min(6, (s - 1) * d.time / 0.3 * 6 + 1), scale = d.r * 8 / 62 })
 		end
 	end)
 end
@@ -424,11 +485,116 @@ function Fx.bit(x: number, z: number, color: Color3, power: number, size: number
 	table.insert(bits, { x = x, z = z, h = 2, vx = math.cos(a) * v, vz = math.sin(a) * v, vh = (up or 14) * (0.5 + math.random()), color = color, size = math.max(1, math.floor(size * (0.5 + math.random()) + 0.5)), at = Clock.now(), life = 0.35 + math.random() * 0.35 })
 end
 
+-- A lump with weight: flies up, drops, and leaves a small stain in its color.
+function Fx.gob(x: number, z: number, color: Color3, power: number, up: number)
+	local a, v, frame = math.random() * 6.283, power * (0.4 + math.random() * 0.6), math.random(1, 3)
+	local vh = up * (0.6 + math.random() * 0.6)
+	local time = vh / 210 + 0.05
+	local dx, dz = math.cos(a) * v, math.sin(a) * v * 0.7
+	local fell = false
+	Fx.extra(time, function(l, t)
+		local sx, sy = View.screen(x + dx * t, z + dz * t)
+		l:sprite("gob", sx, sy - 6 * (1 - t) - vh * 1.1 * t * (1 - t), 1210, { frame = frame, tint = color, sx = 1 - 0.2 * math.sin(t * 9), sy = 1 + 0.2 * math.sin(t * 9) })
+		if t > 0.85 and not fell then
+			fell = true
+			Fx.mark("splat", x + dx, z + dz, color:Lerp(Color3.new(0, 0, 0), 0.35), 0.45 - frame * 0.08, 0.7)
+		end
+	end)
+end
+
+-- A shot lands. Each element has its own mark; angle is the way the shot was going.
+function Fx.impact(core: string, x: number, z: number, angle: number, mine: boolean)
+	local small = not mine or core == "Steel" or core == "Storm"
+	Fx.extra(0.15, function(l, t)
+		local sx, sy = View.screen(x, z)
+		l:sprite("hit_" .. core, sx, sy, 1589, { frame = t * 4 + 1, scale = if small then 0.7 else 1, rot = if core == "Blood" then math.deg(angle) else 0, alpha = if mine then 1 else 0.5 })
+	end)
+	if mine then
+		Fx.sparks(x, z, angle + math.pi, Fx.color(core), if core == "Fire" then 1 else 2)
+	end
+end
+
+-- A shot that ran out of range.
+function Fx.fizz(core: string, x: number, z: number)
+	Fx.extra(0.08, function(l, t)
+		local sx, sy = View.screen(x, z)
+		l:sprite("hit_" .. core, sx, sy, 1588, { frame = t * 2 + 3, scale = 0.6, alpha = 0.6 })
+	end)
+end
+
+-- Dust kicked out behind you and streaks along the way.
+function Fx.dash(x: number, z: number, dx: number, dz: number, color: Color3)
+	View.kick(math.atan2(dz, dx), 2.5)
+	for i = -1, 1 do
+		Fx.smoke(x - dx * 1.5 - dz * i * 1.6, z + 2 - dz * 1.5 + dx * i * 1.6, hex("#b8b0b4"), 0.7, 0.32 + math.random() * 0.12)
+	end
+	for i = -2, 2 do
+		local side, from = i * 0.95, math.random() * 3
+		Fx.extra(0.2 + math.random() * 0.08, function(l, t)
+			local far = 16 * (1 - (1 - t) ^ 2) + from
+			local near = far - 7 * (1 - t)
+			local x1, y1 = View.screen(x + dx * near - dz * side, z + dz * near + dx * side)
+			local x2, y2 = View.screen(x + dx * far - dz * side, z + dz * far + dx * side)
+			l:line(x1, y1 + 2, x2, y2 + 2, if i % 2 == 0 then 2 else 1, if i % 2 == 0 then color else WHITE, 19, 0.75 * (1 - t))
+		end)
+	end
+end
+
+-- A column of light with chevrons running up it.
+function Fx.levelUp(target: () -> (number, number))
+	local gold = hex("#ffc93c")
+	Fx.run(1, function(l, t)
+		local x, y = View.screen(target())
+		local w = 15 * math.min(1, t * 8) * math.min(1, (1 - t) * 3)
+		l:rect(x - w, y - 62, w * 2, 72, gold, 18, 0.22)
+		l:rect(x - w, y - 62, 2, 72, gold, 18, 0.7)
+		l:rect(x + w - 2, y - 62, 2, 72, gold, 18, 0.7)
+		for i = 0, 2 do
+			local k = (t * 1.6 + i / 3) % 1
+			l:sprite("arrow", x, y + 8 - k * 64, 1603, { rot = 180, tint = if i == 0 then WHITE else gold, scale = 1.5, alpha = math.sin(k * math.pi) * math.min(1, (1 - t) * 4) })
+		end
+		l:sprite("ring", x, y + 8, 18, { sx = 0.3 + t * 1.3, sy = (0.3 + t * 1.3) * 0.45, tint = gold, alpha = 1 - t })
+		Fx.glow(l, x, y - 6, 60, gold, 0.6 * (1 - t), 17)
+	end)
+end
+
+-- Your health just became dangerous.
+local function nearDeath(x: number, z: number)
+	View.addShake(0.5)
+	Fx.run(0.5, function(l, t)
+		local sx, sy = View.screen(x, z)
+		local k = 1 - (1 - t) ^ 3
+		l:sprite("ring", sx, sy, 1599, { scale = 0.3 + k * 2.4, tint = hex("#ff3d55"), alpha = 0.9 * (1 - t) })
+		l:sprite("ring", sx, sy, 1599, { scale = 0.2 + k * 1.5, tint = WHITE, alpha = 0.7 * (1 - t) })
+	end)
+	for _ = 1, 5 do
+		Fx.gob(x, z, hex("#d8183c"), 6, 50)
+	end
+end
+
+local wasLow, dripAt = false, 0
+local function watchHealth()
+	local s = Game.state
+	if not s or not s.hp or not s.maxHp or s.down then
+		wasLow = false
+		return
+	end
+	local low = s.hp > 0 and s.hp < s.maxHp * 0.3
+	if low and not wasLow and Game.phase.phase == "combat" then
+		nearDeath(Game.pos.X, Game.pos.Z)
+	end
+	wasLow = low
+	if low and Clock.now() > dripAt then
+		dripAt = Clock.now() + 0.45
+		Fx.gob(Game.pos.X, Game.pos.Z, hex("#d8183c"), 2, 18)
+	end
+end
+
 -- Streaks flying out along a direction, for bullet hits.
 function Fx.sparks(x: number, z: number, angle: number, color: Color3, count: number)
 	for _ = 1, count do
 		local a, v = angle + (math.random() - 0.5) * 1.5, 14 + math.random() * 20
-		Fx.run(0.12 + math.random() * 0.1, function(l, t)
+		Fx.extra(0.12 + math.random() * 0.1, function(l, t)
 			local sx, sy = View.screen(x + math.cos(a) * v * t * 0.2, z + math.sin(a) * v * t * 0.2)
 			l:sprite("spark", sx, sy, 1589, { rot = math.deg(a), sx = 1 - t * 0.6, sy = 1 - t, tint = color })
 		end)
@@ -442,36 +608,55 @@ function Fx.burst(x: number, z: number, color: Color3, count: number, power: num
 end
 
 function Fx.puff(x: number, z: number, color: Color3?, scale: number?)
-	Fx.run(0.35, function(l, t)
+	Fx.extra(0.35, function(l, t)
 		local sx, sy = View.screen(x, z)
 		l:sprite("puff", sx, sy - t * 6, 12, { frame = t * 4 + 1, tint = color or hex("#a9a6b3"), alpha = 0.6, scale = scale or 0.7 })
 	end)
 end
 
+-- Spent shells hop once and lie there for a moment.
 function Fx.casing(x: number, z: number, dir: number)
-	local vx, spin = -dir * (5 + math.random() * 5), math.random() * 360
-	Fx.run(0.6, function(l, t)
-		local sx, sy = View.screen(x + vx * t, z)
-		l:sprite("casing", sx, sy - 40 * t * (1 - t) + 6 * t, 1592, { rot = spin + t * 700, alpha = 1 - t * t })
+	local vx, spin, dz = -dir * (3 + math.random() * 4), math.random() * 360, 1.5 + math.random() * 1.5
+	Fx.extra(1.3, function(l, t)
+		local s = t * 1.3
+		local k = math.min(1, s / 0.5)
+		local h = if s < 0.32 then 11 * math.sin(s / 0.32 * math.pi) + 5 * (1 - s / 0.32) elseif s < 0.5 then 3 * math.sin((s - 0.32) / 0.18 * math.pi) else 0
+		local sx, sy = View.screen(x + vx * k, z + dz * k)
+		l:sprite("casing", sx, sy - h, if k < 1 then 1210 else 7, { rot = spin + k * 720, alpha = if t > 0.8 then (1 - t) * 5 else 1 })
 	end)
 end
 
+-- Pixels from the middle of each enemy to the top of its picture. World keeps this up to date.
+Fx.tops = {} :: { [number]: number }
+
+-- One running total per enemy: hits that follow each other quickly add up and the number jumps, instead of a new one on top of it.
 local lastByEnemy: { [string]: any } = {}
 function Fx.number(id: number, amount: number, x: number, z: number, style: string, mine: boolean)
+	local now = Clock.now()
+	if style == "crit" and mine then
+		Fx.extra(0.17, function(l, t)
+			local sx, sy = View.screen(x, z)
+			l:sprite("hit_crit", sx, sy - 2, 1590, { frame = t * 4 + 1, scale = 1.5, rot = 45 })
+		end)
+	end
 	if Settings.numbers == 0 then
 		return
 	end
-	local key = `{id}{style}`
+	local key = `{id}{style}{mine}`
 	local n = lastByEnemy[key]
-	-- Pellets landing together add up into one number.
-	if n and Clock.now() - n.at < 0.12 then
+	if n and now - n.at < 0.3 and now - n.born < 1 then
 		n.amount += amount
+		n.x, n.z = x, z
+		if now - n.at > 0.1 then
+			n.hopAt = now
+		end
+		n.at = now
 		return
 	end
-	if #numbers > 40 then
-		return
+	if #numbers > (if PHONE then 12 else 24) then
+		table.remove(numbers, 1)
 	end
-	n = { at = Clock.now(), amount = amount, x = x + (math.random() - 0.5) * 2, z = z, style = style, mine = mine, key = key }
+	n = { at = now, born = now, hopAt = now, amount = amount, x = x, z = z, style = style, mine = mine, key = key, id = id, push = 0, side = if #numbers % 2 == 0 then 1 else -1 }
 	lastByEnemy[key] = n
 	table.insert(numbers, n)
 end
@@ -488,16 +673,60 @@ function Fx.clear()
 	table.clear(marks)
 	table.clear(turrets)
 	table.clear(bits)
+	table.clear(numbers)
+	table.clear(lastByEnemy)
+	table.clear(Fx.tops)
+	extras = 0
+end
+
+-- Newest numbers keep their place; older ones in the way slide up.
+local function drawNumbers(l: any, now: number)
+	local placed: { any } = {}
+	for i = #numbers, 1, -1 do
+		local n = numbers[i]
+		local t = (now - n.at) / 0.55
+		if t >= 1 then
+			table.remove(numbers, i)
+			if lastByEnemy[n.key] == n then
+				lastByEnemy[n.key] = nil
+			end
+			continue
+		end
+		local x, y = View.screen(n.x, n.z)
+		local text = tostring(n.amount)
+		local size = if n.mine and (n.style == "crit" or n.amount >= 100) then 2 else 1
+		local w, h = Draw.textWidth(text, size), 9 * size
+		x += n.side * (7 + w / 2)
+		y -= math.min(26, (Fx.tops[n.id] or 14) * 0.6) + 4 + 12 * (1 - (1 - t) ^ 2)
+		local free, tries = y, 0
+		local i2 = 1
+		while i2 <= #placed and tries < 30 do
+			local p = placed[i2]
+			if math.abs(p[1] - x) < (p[3] + w) / 2 + 1 and free < p[2] + p[4] and free + h > p[2] then
+				free, i2, tries = p[2] - h, 1, tries + 1
+			else
+				i2 += 1
+			end
+		end
+		n.push += (free - y - n.push) * 0.35
+		table.insert(placed, { x, free, w, h })
+		local hop = math.max(0, 1 - (now - n.hopAt) / 0.1)
+		l:text(text, math.floor(x), math.floor(y + n.push - hop * 3), 1700, if hop > 0.3 then WHITE else Fx.color(n.style), { align = "c", size = size, alpha = (if n.mine then 1 else 0.45) * math.min(1, (1 - t) * 3) })
+	end
 end
 
 function Fx.draw(l: any)
 	local now = Clock.now()
+	watchHealth()
 	for i = #active, 1, -1 do
 		local a = active[i]
 		if a then
 			local t = (now - a.at) / a.time
 			if t >= 1 then
 				table.remove(active, i)
+				if a.extra then
+					extras -= 1
+				end
 			else
 				a.draw(l, t)
 			end
@@ -514,20 +743,7 @@ function Fx.draw(l: any)
 			l:rect(math.floor(x), math.floor(y - h * 4), b.size, b.size, b.color, 1591)
 		end
 	end
-	for i = #numbers, 1, -1 do
-		local n = numbers[i]
-		local t = (now - n.at) / 0.6
-		if t >= 1 then
-			table.remove(numbers, i)
-			if lastByEnemy[n.key] == n then
-				lastByEnemy[n.key] = nil
-			end
-		else
-			local x, y = View.screen(n.x, n.z)
-			local size = if n.style == "crit" or n.amount >= 100 then 2 else 1
-			l:text(tostring(n.amount), math.floor(x), math.floor(y - 18 - 16 * (1 - (1 - t) ^ 2)), 1700, if t < 0.12 then WHITE else Fx.color(n.style), { align = "c", size = size, alpha = if n.mine then 1 else 0.5 })
-		end
-	end
+	drawNumbers(l, now)
 end
 
 return Fx

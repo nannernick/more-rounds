@@ -418,9 +418,9 @@ function World.drawPlayers(l: any, dt: number)
 		if now - a.shotAt < 0.07 then
 			Fx.glow(l, x + math.cos(a.aim) * (g.out + 10), gy + math.sin(a.aim) * 10, 40, Game.color(core), 0.75 * (1 - (now - a.shotAt) / 0.07), 1586)
 		end
-		if now - a.shotAt < 0.05 then
-			local reach = g.out + g.reach
-			l:sprite("muzzle", x + math.cos(a.aim) * reach, gy + math.sin(a.aim) * (reach - g.out), 1596, { frame = (now - a.shotAt) / 0.017 + 1, tint = Game.color(core):Lerp(WHITE, 0.4) })
+		if now - a.shotAt < 0.06 then
+			local reach, big = g.reach + (if core == "Steel" then 8 else 11), if core == "Steel" then 0.75 else 1
+			l:sprite("muz_" .. core, gx + math.cos(a.aim) * reach, gy + math.sin(a.aim) * reach, 1596, { frame = (now - a.shotAt) / 0.02 + 1, rot = math.deg(a.aim), sx = big, sy = big })
 		end
 		if a.drone then
 			local da = now * 2
@@ -461,26 +461,251 @@ function World.add(info: any)
 	Fx.puff(info.x, info.z, color, if def.boss then 4 else 1.2)
 end
 
+local FEET, BOSS_FEET = 10, 25 -- where feet sit below the center on the ground
+local LOW = game:GetService("UserInputService").TouchEnabled and not game:GetService("UserInputService").MouseEnabled -- phones get fewer pieces
+
 -- How large an enemy is drawn.
 local function bulk(e: any): number
 	return (if e.bounty then 2 elseif e.elite then 1.5 else 1) * (if e.mini then 0.68 else 1)
 end
 
--- Knocked off their feet: they tumble away from you, flash white and burst.
+-- Big hits hold every enemy still for a blink. Only the picture: bullets, warnings and the game itself keep running.
+local heldAt, heldUntil = -9, -9
+function World.hold(time: number)
+	local now = Clock.now()
+	if now > heldUntil + 0.3 then
+		heldAt, heldUntil = now, now + time
+	end
+end
+
+-- How each one falls apart. cut: columns and rows its picture breaks into. flutter: the pieces drift down. wet: color of the lumps.
+local DEATHS: { [string]: any } = {
+	Chaser = { cut = { 3, 2 }, wet = "#d8455f" }, Spitter = { cut = { 2, 2 }, wet = "#b4ff4a" },
+	Shooter = { cut = { 3, 3 }, metal = 3 }, Charger = { cut = { 4, 2 }, metal = 5 }, Orbiter = { cut = { 3, 2 }, metal = 3 }, Exploder = { cut = { 3, 2 }, metal = 1, boom = 5 },
+	Sludge = { wet = "#7fc93a", melt = true }, Drifter = { cut = { 2, 2 }, metal = 1, wet = "#c05af0" },
+	Scarab = { cut = { 2, 2 }, wet = "#5fe0c8" }, Stinger = { cut = { 4, 2 }, wet = "#b4ff4a" }, Buzzer = { cut = { 2, 2 }, wet = "#ffc62e" },
+	Prickler = { cut = { 1, 4 }, leaves = 5 }, Thorn = { cut = { 2, 3 }, leaves = 9 },
+	Dealer = { cut = { 3, 3 }, flutter = true }, Roller = { cut = { 2, 2 }, chips = "#fff6e6" },
+}
+local GRAVITY = 420 -- art pixels
+
+-- Breaks a picture into flying pieces that bounce once, lie still and blink out.
+local function shatter(name: string, frame: number, flip: boolean, wide: number, tall: number, x: number, z: number, lift: number, cut: { number }, dx: number, dz: number, o: any)
+	local art = Art.Frames[name]
+	local cols, rows = cut[1], cut[2]
+	local w, h = art[2] / 2 * wide, art[3] / 2 * tall
+	local pieces = {}
+	for i = 0, cols * rows - 1 do
+		local ox, oy = ((i % cols + 0.5) / cols - 0.5) * w * (if flip then -1 else 1), ((i // cols + 0.5) / rows - 0.5) * h
+		local up = (o.up or 95) * (0.55 + math.random() * 0.75) - oy * 1.5
+		local high = math.max(0, h / 2 - oy - h / rows * 0.3) + lift
+		if o.flutter then
+			table.insert(pieces, { i = i, ox = ox, oy = oy, vx = ox * 2.4 + dx * 40 + (math.random() - 0.5) * 60, high = high + up * 0.16, t1 = 0.55 + math.random() * 0.35, t2 = 0, h2 = 0, vz = dz * 25 + (math.random() - 0.5) * 30, spin = (math.random() - 0.5) * 300, flutter = math.random() * 6 + 1 })
+		else
+			up = math.max(30, up)
+			local land = (up + math.sqrt(up * up + 2 * GRAVITY * high)) / GRAVITY
+			local hop = math.min(60, (GRAVITY * land - up) * 0.3)
+			table.insert(pieces, { i = i, ox = ox, oy = oy, vx = ox * (3 + math.random() * 2) + dx * 75 * (0.5 + math.random()), vz = dz * 60 + (math.random() - 0.5) * 45, up = up, high = high, t1 = land, t2 = 2 * hop / GRAVITY, hop = hop, spin = (if ox + dx * 20 >= 0 then 1 else -1) * (200 + math.random() * 420) })
+		end
+	end
+	local time, wait = o.time or 1.2, o.wait or 0
+	local foot = h / 2 + lift -- from the middle of the picture down to the floor
+	Fx.run(time + wait, function(l, t)
+		local s = t * (time + wait) - wait
+		if s < 0 then
+			return
+		end
+		local sx, sy = View.screen(x, z)
+		for _, p in pieces do
+			local moving = math.min(s, p.t1 + p.t2)
+			local high
+			if p.flutter then
+				local k = moving / p.t1
+				high = p.high * (1 - k * k) + (if k < 0.35 then math.sin(k / 0.35 * math.pi) * 10 else 0)
+			elseif s < p.t1 then
+				high = p.high + p.up * s - GRAVITY / 2 * s * s
+			else
+				local b = math.min(s - p.t1, p.t2)
+				high = p.hop * b - GRAVITY / 2 * b * b
+			end
+			local rest = s >= p.t1 + p.t2
+			if rest and s > time - 0.25 and math.floor(s * 24) % 2 == 0 then
+				continue
+			end
+			local slow = 1 - (1 - math.min(1, moving / 0.9)) ^ 2
+			local sway = if p.flutter then math.sin(moving * 9 + p.flutter) * 5 else 0
+			l:sprite(name, sx + p.ox + p.vx * slow * 0.45 + sway, sy + foot + p.vz * slow * 0.45 - math.max(0, high) - 2, if rest then 7 elseif o.z then o.z else 1210, {
+				frame = frame, flip = flip, sx = wide, sy = tall, rot = p.spin * moving + (if p.flutter then sway * 8 else 0), cut = { cols, rows, p.i }, tint = o.tint, white = o.flash and s < 0.05 or false,
+			})
+		end
+	end)
+end
+
+local function bossCorpse(e: any, x: number, z: number, dx: number, dz: number)
+	local worm = e.kind == "SandWorm"
+	local name, flip = e.kind .. "_wind", e.facing < 0 and e.kind ~= "Motherboard" and e.kind ~= "LadyLuck"
+	local art = Art.Frames[name]
+	local w, h, color = art[2] / 2, art[3] / 2, hex(e.def.color)
+	local time = Fx.BossTime
+	Fx.bossDeath(x, z, color, worm)
+	Fx.run(time, function(l, t)
+		local sx, sy = View.screen(x, z)
+		local s, shake = t * time, 1 + t * 2.5
+		local cx, cy = sx + math.floor(math.sin(s * 70) * shake + 0.5), sy + BOSS_FEET - h / 2
+		l:sprite("shadow", sx, sy + BOSS_FEET, 10, { scale = 2.6, alpha = 0.4 })
+		if worm then
+			-- Crumbles from the head down, every slice running out as sand.
+			for row = 0, 7 do
+				local left = 1 - math.clamp((t * 9.5 - row * 1.05) / 1.6, 0, 1)
+				if left > 0 then
+					local y = cy + ((row + 0.5) / 8 - 0.5) * h + t * 8
+					l:sprite(name, cx + math.sin(s * 50 + row) * shake * 0.6, y + (1 - left) * h / 16, depth(z), { flip = flip, cut = { 1, 8, row }, sx = 1 + (1 - left) * 0.5, sy = left, tint = WHITE:Lerp(hex("#d8aa68"), math.min(1, t * 1.6)) })
+					if left < 1 then
+						for _ = 1, 2 do
+							Fx.bit(x + (math.random() - 0.5) * w * 0.2, z + (y - sy) / 4, hex(if math.random() < 0.5 then "#d8aa68" else "#a87840"), 9, 4, 6)
+						end
+					end
+				end
+			end
+			return
+		end
+		local lean = math.sin(s * 23) * 3 * t
+		l:sprite(name, cx, cy, depth(z), { frame = math.floor(s * 12) % 2 + 1, flip = flip, rot = lean })
+		if e.kind == "LadyLuck" then
+			World.drawReels(l, e, cx, cy, depth(z), 0.5, 0.5, false)
+		end
+		-- white flicker that turns solid right before it goes
+		if t > 0.86 or Settings.flash == 1 and math.floor(s * 16) % 3 == 0 then
+			l:sprite(name, cx, cy, depth(z) + 3, { frame = math.floor(s * 12) % 2 + 1, flip = flip, rot = lean, white = true, alpha = if t > 0.86 then 1 else 0.55 })
+		end
+		Fx.glow(l, cx, cy, 80, color, 0.3 + t * 0.6, 1574)
+	end)
+	if not worm then
+		shatter(name, 1, flip, 1, 1, x, z, 0, { 5, 4 }, dx * 0.4, dz * 0.4, { wait = time, time = 2, up = 190, flash = true, z = 1598 })
+	end
+	Fx.mark("splat", x, z, hex(if worm then "#a87840" else "#16121c"), 2.8, 0.6)
+end
+
 function World.corpse(e: any, x: number, z: number)
 	local dx, dz = x - Game.pos.X, z - Game.pos.Z
 	local d = math.max(1, math.sqrt(dx * dx + dz * dz))
-	local throw, spin = 7 + math.random() * 5, (if dx >= 0 then 1 else -1) * (220 + math.random() * 260)
-	local vx, vz = dx / d * throw, dz / d * throw
-	local scale, flip = bulk(e), e.facing < 0
-	Fx.run(0.38, function(l, t)
-		local k = 1 - (1 - t) ^ 2
-		local sx, sy = View.screen(x + vx * k, z + vz * k)
-		local lift = math.sin(math.min(1, t * 1.1) * math.pi) * 15
-		local s = scale * (if t > 0.75 then 1 + (t - 0.75) * 1.6 else 1)
-		l:sprite("shadow", sx, sy + 8, 10, { scale = 0.8 * (1 - t * 0.5), alpha = 0.35 })
-		l:sprite(e.kind .. "_wind", sx, sy - 4 - lift, 1210, { frame = 1, rot = spin * k, scale = s, flip = flip, white = t < 0.12 or t > 0.8, alpha = if t > 0.8 then (1 - t) * 5 else 1 })
+	dx, dz = dx / d, dz / d
+	if e.def.boss then
+		World.hold(0.12)
+		bossCorpse(e, x, z, dx, dz)
+		return
+	end
+	local how = DEATHS[e.kind] or { cut = { 3, 2 }, metal = 2 }
+	local scale, flip, color = bulk(e), e.facing < 0, hex(e.def.color)
+	local name, tall = e.kind .. "_wind", Art.Frames[e.kind .. "_wind"][3] / 2 * bulk(e)
+	local lift = if e.def.float then 6 else 0
+	local frozen, burning = e.flags // 2 % 2 == 1, e.flags % 2 == 1
+	local big = e.elite or e.bounty
+	-- The blow: a white, stretched still of the body. Then it goes to pieces.
+	local still = if big then 0.11 else 0.045
+	Fx.run(still, function(l, t)
+		local sx, sy = View.screen(x, z)
+		l:sprite("shadow", sx, sy + FEET * scale, 10, { scale = e.radius / 1.9, alpha = 0.4 })
+		l:sprite(name, sx + dx * 4 * t, sy + FEET * scale - tall / 2 - lift + dz * 3 * t, depth(z), { frame = 2, flip = flip, sx = scale * 1.12, sy = scale * 0.92, white = Settings.flash == 1 })
 	end)
+	local wx, wz = x + dx * 0.8, z + (FEET * scale - tall / 2) / 4 + dz * 0.6 -- middle of the picture
+	if big then
+		World.hold(0.08)
+		View.addShake(0.45)
+		View.kick(math.atan2(dz, dx), 5)
+		local edge = hex("#ffc93c")
+		for _, trait in Game.Enemies.Traits do
+			if trait.id == e.trait then
+				edge = hex(trait.color)
+			end
+		end
+		Fx.run(0.45 + still, function(l, t)
+			local k = (t * (0.45 + still) - still) / 0.45
+			if k > 0 then
+				local sx, sy = View.screen(x, z)
+				l:sprite("ring", sx, sy, 1599, { scale = 0.4 + 2 * (1 - (1 - k) ^ 3), tint = edge, alpha = 1 - k })
+				l:sprite("ring", sx, sy, 1599, { scale = 0.3 + 1.2 * (1 - (1 - k) ^ 3), tint = WHITE, alpha = 0.8 * (1 - k) })
+			end
+		end)
+		Fx.blast(x, z, e.radius * 2.2, "boom", still)
+		for _ = 1, 10 do
+			Fx.bit(x, z, edge, 26, 4, 20)
+		end
+	else
+		View.addShake(0.1)
+		View.kick(math.atan2(dz, dx), 1.2)
+	end
+	local cut = how.cut or { 3, 2 }
+	if #cut == 2 and cut[1] * cut[2] > 6 and LOW then
+		cut = { 2, 2 }
+	end
+	if frozen then
+		-- Frozen solid: it breaks like glass.
+		shatter(name, 2, flip, scale, scale, wx, wz, lift, if LOW then { 2, 2 } else { 4, 3 }, dx * 0.5, dz * 0.5, { wait = still, time = 0.9, up = 80, tint = hex("#9fe8ff") })
+		Fx.impact("Frost", x, z, 0, true)
+		for _ = 1, 8 do
+			Fx.bit(x, z, hex(if math.random() < 0.5 then "#e9fbff" else "#5fc4f0"), 20, 3)
+		end
+		Fx.mark("splat", x, z, hex("#bfeeff"), e.radius / 2.6, 0.35)
+		return
+	end
+	if how.melt then
+		-- Bursts and drops flat into a puddle.
+		local dark = color:Lerp(Color3.new(0, 0, 0), 0.6)
+		Fx.run(still + 0.3, function(l, t)
+			local k = (t * (still + 0.3) - still) / 0.3
+			if k > 0 then
+				local sx, sy = View.screen(x, z)
+				local flat = 1 - (1 - k) ^ 3
+				local high = scale * (1 - 0.88 * flat)
+				l:sprite(name, sx, sy + FEET * scale - tall / scale * high / 2, depth(z), { frame = 2, flip = flip, sx = scale * (1 + 1.1 * flat), sy = high, alpha = if k > 0.75 then (1 - k) * 4 else 1 })
+			end
+		end)
+		Fx.mark("splat", x, z + 1.5, dark, e.radius / 2, 0.55) -- darker than a slime pool, which slows you
+	else
+		shatter(name, 2, flip, scale, scale, wx, wz, lift, cut, dx, dz, { wait = still, time = if how.flutter then 1.5 else 1.15, up = if how.metal then 105 else 85, flutter = how.flutter, tint = if burning then hex("#6a5048") else nil })
+		Fx.mark("splat", x, z, if how.wet then hex(how.wet):Lerp(Color3.new(0, 0, 0), 0.5) else hex("#16121c"), e.radius / 2.4, 0.55)
+	end
+	if how.wet then
+		for _ = 1, if how.melt then 9 else 4 do
+			Fx.gob(x, z, hex(how.wet), if how.melt then 9 else 7, 70)
+		end
+	end
+	if how.metal then
+		if not big then
+			Fx.blast(x, z, how.boom or e.radius * 1.5, "boom", still)
+		end
+		for i = 1, how.metal do
+			local a, v, spin = i / how.metal * 6.283 + math.random(), 5 + math.random() * 5, math.random() * 700
+			Fx.extra(0.5, function(l, t)
+				local sx, sy = View.screen(x + (math.cos(a) * v + dx * 3) * t, z + (math.sin(a) * v * 0.7 + dz * 2) * t)
+				l:sprite(`scrap_{i % 3 + 1}`, sx, sy - 74 * t * (1 - t) - 4 * (1 - t), 1210, { rot = spin * t, scale = 0.8, alpha = if t > 0.8 then (1 - t) * 5 else 1 })
+			end)
+		end
+		Fx.smoke(x, z, hex("#5a5560"), 1, 0.9, 0.1)
+	end
+	for _ = 1, how.leaves or 0 do
+		local a, v, fall, turn = math.random() * 6.283, 2 + math.random() * 6, 0.7 + math.random() * 0.6, math.random() * 6
+		Fx.extra(fall, function(l, t)
+			local k = 1 - (1 - t) ^ 2
+			local sx, sy = View.screen(x + math.cos(a) * v * k, z + math.sin(a) * v * 0.6 * k)
+			l:sprite("leaf", sx + math.sin(t * 9 + turn) * 5, sy - 26 * math.sin(math.min(1, t * 1.15 + 0.12) * math.pi) - 2, 1210, { frame = math.floor(t * 9 + turn) % 2 + 1, rot = math.sin(t * 9 + turn) * 50, alpha = if t > 0.85 then (1 - t) * 6 else 1 })
+		end)
+	end
+	if how.chips then
+		for _ = 1, 9 do
+			Fx.bit(x, z, hex(how.chips), 18, 4)
+		end
+	end
+	for _ = 1, 5 do
+		Fx.bit(x, z, color, 16, 3)
+	end
+	if burning then
+		for _ = 1, 6 do
+			Fx.bit(x, z, hex(if math.random() < 0.5 then "#ffc14d" else "#ff6a2b"), 6, 3, 24)
+		end
+		Fx.smoke(x, z, hex("#4a4042"), 1.1, 1)
+	end
 end
 
 function World.remove(id: number, x: number?, z: number?)
@@ -489,22 +714,14 @@ function World.remove(id: number, x: number?, z: number?)
 		return
 	end
 	World.enemies[id] = nil
+	Fx.tops[id] = nil
 	if World.boss == e then
 		World.boss = nil
 	end
 	if x and z then
-		local boss = e.def.boss
-		if not boss then
-			World.corpse(e, x, z)
-		end
-		if boss then
-			Fx.bossDeath(x, z, hex(e.def.color))
-		end
-		Fx.mark("splat", x, z, hex("#16121c"), if boss then 2.6 else e.radius / 2, 0.55)
-		Fx.ring({ x = x, z = z, r = if boss then 14 else e.radius * 1.9, style = "boom" })
-		Fx.burst(x, z, hex(e.def.color), if boss then 60 else 7, if boss then 40 else 16)
-		Fx.burst(x, z, hex("#8a92a5"), if boss then 40 else 4, if boss then 30 else 14)
-		View.addShake(if boss then 1.6 elseif e.elite then 0.4 else 0.14)
+		-- Fall where it was last seen, not where the server already has it.
+		local near = e.shownX and math.abs(e.shownX - x) + math.abs(e.shownZ - z) < 8
+		World.corpse(e, if near then e.shownX else x, if near then e.shownZ else z)
 	end
 end
 
@@ -531,16 +748,27 @@ function World.snapshot(b: buffer)
 	end
 end
 
-function World.flash(e: any)
-	e.squashAt = Clock.now()
-	-- Fast guns would otherwise keep big targets solid white.
-	if Clock.now() > e.flashUntil + (if e.def.boss then 0.16 else 0.05) then
-		e.flashUntil = Clock.now() + 0.05
+-- (dx, dz) is the way the shot was going and push how far it shoves the picture, in art pixels.
+function World.flash(e: any, dx: number?, dz: number?, push: number?)
+	local now = Clock.now()
+	-- The same hit reports twice: when your shot lands and when the server agrees. Fast guns would keep targets solid white.
+	if now - (e.squashAt or -9) > 0.09 then
+		e.squashAt = now
+		if now > e.flashUntil + (if e.def.boss then 0.16 else 0.07) then
+			e.flashUntil = now + 0.05
+		end
+	end
+	if dx and dz and push then
+		local most = if e.def.boss then 1.5 elseif e.def.ai == "root" then 2 elseif e.elite then 4 else 7
+		local x, z = (e.pushX or 0) + dx * push, (e.pushZ or 0) + dz * push
+		local size = math.sqrt(x * x + z * z)
+		local fit = if size > most then most / size else 1
+		e.pushX, e.pushZ = x * fit, z * fit
 	end
 end
 
--- Where feet sit below the center on the ground, and how far below the middle of the sprite they are drawn.
-local FEET, BOSS_FEET, DROP, BOSS_DROP = 10, 25, 13, 35
+-- How far below the middle of the sprite the feet are drawn.
+local DROP, BOSS_DROP = 13, 35
 
 -- Scrap slides towards whoever is closest, exactly like on the server.
 function World.stepScrap(dt: number)
@@ -615,9 +843,27 @@ function World.drawReels(l: any, e: any, cx: number, cy: number, z: number, sx: 
 end
 
 function World.drawEnemies(l: any)
-	local now = Clock.now()
+	local clock = Clock.now()
+	local held = clock < heldUntil
+	local now = if held then heldAt else clock
 	for _, e in World.enemies do
-		local x, y = View.screen(e.x, e.z)
+		-- Where it is shown: shoved by hits, and catching up after a hold.
+		local dt = clock - (e.drawnAt or clock)
+		local fade = math.exp(-dt * 16)
+		e.drawnAt = clock
+		e.pushX, e.pushZ = (e.pushX or 0) * fade, (e.pushZ or 0) * fade
+		if held and e.shownX then
+			e.lagX, e.lagZ = e.shownX - e.x, e.shownZ - e.z
+		else
+			e.lagX, e.lagZ = (e.lagX or 0) * fade, (e.lagZ or 0) * fade
+		end
+		if math.abs(e.lagX) + math.abs(e.lagZ) > 5 then -- it teleported
+			e.lagX, e.lagZ = 0, 0
+		end
+		e.shownX, e.shownZ = e.x + e.lagX, e.z + e.lagZ
+		local x, y = View.screen(e.shownX, e.shownZ)
+		x += e.pushX
+		y += e.pushZ
 		local flags = e.flags
 		local burning, frozen, chilled, wind, shield, charging = flags % 2 >= 1, flags // 2 % 2 == 1, flags // 4 % 2 == 1, flags // 8 % 2 == 1, flags // 16 % 2 == 1, flags // 32 % 2 == 1
 		if not frozen and math.abs(math.cos(e.face)) > 0.12 then
@@ -680,7 +926,8 @@ function World.drawEnemies(l: any)
 		local cx = x + (if wind and not frozen then math.floor(math.sin(now * 60) + 0.5) else 0)
 		local z = depth(e.z)
 		-- Pop up out of the floor on spawn.
-		local grow = math.min(1, (now - e.born) / 0.14)
+		local grow = math.clamp((now - e.born) / 0.24, 0, 1)
+		grow = if grow < 0.5 then grow * 2.5 else 1.25 - 0.25 * math.sin((grow - 0.5) * math.pi)
 		local flip = e.facing < 0 and e.kind ~= "Motherboard" and e.kind ~= "LadyLuck"
 		-- squash when hit, stretch while winding up
 		local sq = math.max(0, 1 - (now - (e.squashAt or -9)) / 0.12) * (if boss then 0.05 else 0.16) + (if wind and not frozen then math.sin(now * 40) * 0.04 else 0)
@@ -749,11 +996,12 @@ function World.drawEnemies(l: any)
 			end
 		end
 		l:sprite(name, cx, cy, z, o)
+		Fx.tops[e.id] = y - cy + art * scale / 2
 		if e.kind == "LadyLuck" then
 			World.drawReels(l, e, cx, cy, z, wide / 2, tall / 2, frozen)
 		end
 		if now < e.flashUntil then
-			l:sprite(name, cx, cy, z + 2, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, alpha = (if boss then 0.6 else 1) * (if Settings.flash == 1 then 1 else 0.3) })
+			l:sprite(name, cx, cy, z + 2, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, alpha = (if boss then 0.45 else 0.85) * (if Settings.flash == 1 then 1 else 0.3) })
 		elseif frozen or chilled or shield then
 			l:sprite(name, cx, cy, z + 2, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, tint = hex(if shield then "#ffffff" else "#7fdcff"), alpha = if frozen then 0.65 elseif shield then 0.5 else 0.3 })
 		end
