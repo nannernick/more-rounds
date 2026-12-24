@@ -30,10 +30,10 @@ Upload from the same account or group that owns the game, or the sounds will not
 | Move | WASD | Left stick | Left thumbstick |
 | Aim / shoot | Mouse / hold left click | Right stick (R2 also fires) | Drag right side |
 | Dash | Space or Shift | A or LT | DASH |
-| Ability | Q | LB | Q |
-| Secondary | E or right click | RB | E |
+| Ability | Q | LB | Its icon |
+| Secondary | E or right click | RB | Its icon |
 | Reload | R | B | R |
-| Interact | F | X | GRAB |
+| Interact | F | X | Gold button |
 | Taunt | T | D-pad up | |
 | Gun setup (read only during a run) | G, or click the gun | D-pad down | tap the gun |
 | Pause | P or Tab | Y | II |
