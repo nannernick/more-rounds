@@ -1,0 +1,295 @@
+-- Connects the simulation to Roblox: characters, remotes, arena parts and movement checks.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local PhysicsService = game:GetService("PhysicsService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Sim = require(script.Parent.Sim) :: any
+local Arena = require(script.Parent.Arena)
+local defs = {
+	Tuning = require(Shared.Tuning), Cores = require(Shared.Cores), Secondaries = require(Shared.Secondaries),
+	Items = require(Shared.Items), Enemies = require(Shared.Enemies), Run = require(Shared.Run),
+	Rooms = require(Shared.Rooms), Geo = require(Shared.Geo),
+}
+local T = defs.Tuning
+
+local net = Instance.new("RemoteEvent")
+net.Name = "Net"
+net.Parent = ReplicatedStorage
+local snap = Instance.new("UnreliableRemoteEvent")
+snap.Name = "Snap"
+snap.Parent = ReplicatedStorage
+
+PhysicsService:RegisterCollisionGroup("Characters")
+PhysicsService:CollisionGroupSetCollidable("Characters", "Characters", false)
+
+type Session = { tokens: number, slack: number, ready: boolean, stateAt: number, placed: number }
+local sessions: { [Player]: Session } = {}
+
+---------------------------------------------------------------- events out
+
+local place: () -> ()
+local sim: any
+sim = Sim.new(defs, os.time() + math.floor(os.clock() * 1000), function(name: string, data: any, only: any)
+	if name == "place" then
+		place()
+	elseif name == "phase" then
+		Arena.build(sim)
+	end
+	if only then
+		net:FireClient(only, name, data)
+		return
+	end
+	for plr, s in sessions do
+		if s.ready then
+			net:FireClient(plr, name, data)
+		end
+	end
+end)
+
+---------------------------------------------------------------- characters
+
+local function root(plr: Player): BasePart?
+	local c = plr.Character
+	return c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+local function putAt(plr: Player, x: number, z: number)
+	local character, r = plr.Character, root(plr)
+	if character and r then
+		character:PivotTo(CFrame.new(x, 3.2, z))
+		r.AssemblyLinearVelocity = Vector3.zero
+	end
+	local s = sessions[plr]
+	if s then
+		s.placed = os.clock()
+	end
+end
+
+place = function()
+	for plr, p in sim.players do
+		putAt(plr, p.x, p.z)
+	end
+end
+
+local function onCharacter(plr: Player, character: Model)
+	local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
+	local r = character:WaitForChild("HumanoidRootPart", 10)
+	local p = sim.players[plr]
+	if not humanoid or not r or not p then
+		return
+	end
+	humanoid.UseJumpPower = true
+	humanoid.JumpPower = 0
+	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	humanoid.NameDisplayDistance = 60
+	-- Health lives in the simulation; the Humanoid only animates and moves.
+	humanoid.BreakJointsOnDeath = false
+	local function group(d: Instance)
+		if d:IsA("BasePart") then
+			d.CollisionGroup = "Characters"
+		end
+	end
+	for _, d in character:GetDescendants() do
+		group(d)
+	end
+	character.DescendantAdded:Connect(group)
+	task.wait()
+	putAt(plr, p.x, p.z)
+end
+
+local function onPlayer(plr: Player)
+	if sessions[plr] then
+		return
+	end
+	sessions[plr] = { tokens = 60, slack = 10, ready = false, stateAt = 0, placed = os.clock() }
+	sim:addPlayer(plr, plr.DisplayName)
+	plr.CharacterAdded:Connect(function(c)
+		onCharacter(plr, c)
+	end)
+	if plr.Character then
+		task.spawn(onCharacter, plr, plr.Character)
+	end
+end
+
+---------------------------------------------------------------- requests in
+
+local function num(v: any): boolean
+	return type(v) == "number" and v == v and math.abs(v) < 1e6
+end
+
+local handlers: { [string]: (Player, Session, ...any) -> () } = {
+	ready = function(plr, s)
+		if s.ready then
+			return
+		end
+		s.ready = true
+		local enemies, pickups, cores = {}, {}, {}
+		for _, e in sim.enemies do
+			table.insert(enemies, sim:enemyInfo(e))
+		end
+		for _, pk in sim.pickups do
+			table.insert(pickups, pk)
+		end
+		for key, p in sim.players do
+			if p.core then
+				table.insert(cores, { key = key, core = p.core })
+			end
+		end
+		net:FireClient(plr, "sync", { phase = sim:phaseInfo(), enemies = enemies, pickups = pickups, cores = cores })
+		sim.players[plr].dirty = true
+	end,
+	core = function(plr, _, id, endless)
+		sim:selectCore(plr, id, endless)
+	end,
+	reload = function(plr)
+		sim:reload(plr)
+	end,
+	overheat = function(plr)
+		sim:reportOverheat(plr)
+	end,
+	fire = function(plr, _, id, aim, x, z)
+		if num(id) and num(aim) and num(x) and num(z) then
+			sim:fire(plr, id, aim, x, z)
+		end
+	end,
+	hits = function(plr, _, list)
+		if type(list) == "table" then
+			for i = 1, math.min(#list, 40) do
+				local h = list[i]
+				if type(h) == "table" and num(h[1]) and num(h[2]) and num(h[3]) then
+					sim:claimHit(plr, h[1], h[2], h[3])
+				end
+			end
+		end
+	end,
+	dash = function(plr, s, dx, dz)
+		if num(dx) and num(dz) and sim:dash(plr, dx, dz) then
+			s.slack += T.DashSpeed * T.DashTime + 6
+		end
+	end,
+	ability = function(plr)
+		sim:ability(plr)
+	end,
+	secondary = function(plr, _, x, z)
+		if num(x) and num(z) then
+			sim:useSecondary(plr, x, z)
+		end
+	end,
+	interact = function(plr)
+		sim:interact(plr)
+	end,
+	pick = function(plr, _, i, slot)
+		if num(i) then
+			sim:pickItem(plr, i, slot)
+		end
+	end,
+	buy = function(plr, _, i)
+		if num(i) then
+			sim:buy(plr, i)
+		end
+	end,
+	restart = function(plr)
+		sim:restart(plr)
+	end,
+}
+
+net.OnServerEvent:Connect(function(plr: Player, name: any, ...)
+	local s = sessions[plr]
+	local handler = type(name) == "string" and handlers[name]
+	if not s or not handler or s.tokens < 1 then
+		return
+	end
+	s.tokens -= 1
+	handler(plr, s, ...)
+end)
+
+---------------------------------------------------------------- main loop
+
+-- Clients own their character's movement, so check it: players get a distance budget that refills at
+-- walk speed. Dashes add to it. Going over the budget snaps them back.
+local function readPosition(plr: Player, p: any, s: Session, dt: number)
+	local r = root(plr)
+	if not r or os.clock() - s.placed < 0.35 then
+		return
+	end
+	local walk = sim:walkSpeed(p)
+	local humanoid = (plr.Character :: Model):FindFirstChildOfClass("Humanoid")
+	if humanoid and humanoid.WalkSpeed ~= walk then
+		humanoid.WalkSpeed = walk
+	end
+	s.slack = math.min(s.slack + math.max(walk, 10) * 1.25 * dt, 45)
+	local x, z = r.Position.X, r.Position.Z
+	local moved = math.sqrt((x - p.x) ^ 2 + (z - p.z) ^ 2)
+	if moved > s.slack or math.abs(x) > T.Half.x + 1 or math.abs(z) > T.Half.z + 1 or r.Position.Y < -10 then
+		putAt(plr, p.x, p.z)
+		return
+	end
+	s.slack -= moved
+	p.x, p.z = x, z
+end
+
+local function sendSnapshot()
+	local count = math.min(sim.enemyCount, 90)
+	if count <= 0 then
+		return
+	end
+	-- 10 bytes per enemy keeps 60 enemies under the unreliable remote size limit.
+	local b = buffer.create(count * 10)
+	local at = 0
+	for _, e in sim.enemies do
+		if at >= count * 10 then
+			break
+		end
+		buffer.writeu16(b, at, e.id)
+		buffer.writei16(b, at + 2, math.round(e.x * 100))
+		buffer.writei16(b, at + 4, math.round(e.z * 100))
+		buffer.writeu8(b, at + 6, math.round((e.face % (math.pi * 2)) / (math.pi * 2) * 255))
+		buffer.writeu8(b, at + 7, math.clamp(math.ceil(e.hp / e.maxHp * 255), 0, 255))
+		local flags = (if e.burn > 0 then 1 else 0) + (if sim:isFrozen(e) then 2 else 0) + (if e.chill > 25 then 4 else 0)
+			+ (if e.state == "windup" then 8 else 0) + (if sim.time < e.shieldUntil then 16 else 0) + (if e.state == "charge" then 32 else 0)
+		buffer.writeu8(b, at + 8, flags)
+		at += 10
+	end
+	snap:FireAllClients(b)
+end
+
+for _, plr in Players:GetPlayers() do
+	task.spawn(onPlayer, plr)
+end
+Players.PlayerAdded:Connect(onPlayer)
+Players.PlayerRemoving:Connect(function(plr)
+	sessions[plr] = nil
+	sim:removePlayer(plr)
+end)
+Arena.build(sim)
+
+local STEP = 1 / 30
+local bank, snapBank = 0, 0
+RunService.Heartbeat:Connect(function(dt)
+	for plr, s in sessions do
+		s.tokens = math.min(120, s.tokens + dt * 90)
+		local p = sim.players[plr]
+		if p then
+			-- Round trip plus how far behind other objects are drawn on the client.
+			p.lag = math.clamp(plr:GetNetworkPing() + 0.05, 0, 0.3)
+			readPosition(plr, p, s, dt)
+			if p.dirty and s.ready and os.clock() - s.stateAt > 0.06 then
+				p.dirty = false
+				s.stateAt = os.clock()
+				net:FireClient(plr, "state", sim:playerState(p))
+			end
+		end
+	end
+	bank = math.min(bank + dt, STEP * 4)
+	while bank >= STEP do
+		bank -= STEP
+		sim:step(STEP)
+	end
+	snapBank += dt
+	if snapBank >= 1 / T.SnapshotRate then
+		snapBank = 0
+		sendSnapshot()
+	end
+end)

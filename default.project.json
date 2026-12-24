@@ -1,0 +1,26 @@
+{
+  "name": "MORE ROUNDS!",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": { "$className": "ReplicatedStorage", "Shared": { "$path": "src/shared" } },
+    "ServerScriptService": { "$className": "ServerScriptService", "Server": { "$path": "src/server" } },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$properties": { "EnableMouseLockOption": false },
+      "StarterPlayerScripts": { "$className": "StarterPlayerScripts", "Client": { "$path": "src/client" } }
+    },
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": { "StreamingEnabled": false, "Gravity": 196.2 }
+    },
+    "Players": { "$className": "Players", "$properties": { "RespawnTime": 1 } },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "Ambient": [0.32, 0.34, 0.45], "OutdoorAmbient": [0.32, 0.34, 0.45],
+        "Brightness": 1.6, "ClockTime": 0, "GlobalShadows": true
+      },
+      "Bloom": { "$className": "BloomEffect", "$properties": { "Intensity": 0.6, "Size": 18, "Threshold": 1.1 } }
+    }
+  }
+}

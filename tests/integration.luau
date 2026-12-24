@@ -1,0 +1,601 @@
+-- Runs the real server and client scripts together against Roblox's class database (through Lune), with a
+-- simple auto-player. Catches wrong property names, bad types, remote mix-ups and runtime errors.
+--   lune run tests/integration.luau
+local fs, luau, roblox = require("@lune/fs"), require("@lune/luau"), require("@lune/roblox")
+local Instance, Enum = roblox.Instance :: any, roblox.Enum :: any
+local Vector3, CFrame, Vector2 = roblox.Vector3 :: any, roblox.CFrame :: any, roblox.Vector2 :: any
+
+-- Lune's CFrame.lookAt returns a wrong rotation and lookAlong is missing, so both are replaced here.
+local function lookAt(at: any, to: any): any
+	local back = (at - to).Unit
+	local up = if math.abs(back.Y) > 0.999 then Vector3.new(0, 0, 1) else Vector3.new(0, 1, 0)
+	local right = up:Cross(back).Unit
+	local top = back:Cross(right)
+	return CFrame.new(at.X, at.Y, at.Z, right.X, top.X, back.X, right.Y, top.Y, back.Y, right.Z, top.Z, back.Z)
+end
+local CFrameEnv = setmetatable({
+	lookAt = lookAt,
+	lookAlong = function(at, dir)
+		return lookAt(at, at + dir)
+	end,
+}, { __index = CFrame })
+
+local clock = 100
+local sheets = 0
+if not fs.isDir("/tmp/shots") then
+	fs.writeDir("/tmp/shots")
+end
+local DEBUG = false
+local VIEW = Vector2.new(1440, 810)
+local function signal()
+	local s: any = { list = {} }
+	function s:Connect(fn)
+		table.insert(self.list, fn)
+		return { Disconnect = function() end }
+	end
+	function s:Fire(...)
+		for _, fn in table.clone(self.list) do
+			fn(...)
+		end
+	end
+	return s
+end
+
+-- Per-instance storage for things Lune doesn't model (signals, live properties).
+local nextBag = 0
+local extra: { [any]: { [string]: any } } = {}
+local function bag(o: any)
+	local k = o:GetAttribute("TestId")
+	if not k then
+		nextBag += 1
+		k = tostring(nextBag)
+		o:SetAttribute("TestId", k)
+	end
+	extra[k] = extra[k] or {}
+	return extra[k]
+end
+local function sig(class: string, name: string)
+	roblox.implementProperty(class, name, function(o)
+		local b = bag(o)
+		b[name] = b[name] or signal()
+		return b[name]
+	end)
+end
+local function prop(class: string, name: string, default: any)
+	roblox.implementProperty(class, name, function(o)
+		local v = bag(o)[name]
+		return if v == nil then (if type(default) == "function" then default(o) else default) else v
+	end, function(o, v)
+		bag(o)[name] = v
+	end)
+end
+for _, n in { "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost", "InputBegan" } do
+	sig("GuiObject", n)
+end
+sig("GuiButton", "Activated")
+sig("Instance", "DescendantAdded")
+sig("Player", "CharacterAdded")
+sig("Players", "PlayerAdded")
+sig("Players", "PlayerRemoving")
+for _, n in { "Heartbeat", "PreSimulation" } do
+	sig("RunService", n)
+end
+for _, n in { "InputBegan", "InputEnded", "InputChanged", "LastInputTypeChanged", "WindowFocusReleased" } do
+	sig("UserInputService", n)
+end
+sig("RemoteEvent", "OnServerEvent")
+sig("RemoteEvent", "OnClientEvent")
+sig("UnreliableRemoteEvent", "OnClientEvent")
+prop("GuiBase2d", "AbsolutePosition", Vector2.new(0, 0))
+prop("Camera", "ViewportSize", Vector2.new(1280, 720))
+prop("Workspace", "CurrentCamera", nil)
+prop("Players", "LocalPlayer", nil)
+prop("Player", "Character", nil)
+prop("Player", "DisplayName", "Tester")
+prop("Humanoid", "MoveDirection", Vector3.new(0, 0, 0))
+prop("BasePart", "AssemblyLinearVelocity", Vector3.new(0, 0, 0))
+prop("UserInputService", "MouseIconEnabled", true)
+prop("UserInputService", "TouchEnabled", false)
+prop("UserInputService", "MouseEnabled", true)
+prop("GuiService", "SelectedObject", nil)
+prop("Sound", "Playing", false)
+roblox.implementProperty("BasePart", "Position", function(o)
+	return o.CFrame.Position
+end, function(o, v)
+	o.CFrame = CFrame.new(v)
+end)
+roblox.implementProperty("BasePart", "Orientation", function()
+	return Vector3.new()
+end, function(o, v)
+	o.CFrame = CFrame.new(o.CFrame.Position) * CFrame.Angles(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
+end)
+local method: any = roblox.implementMethod
+method("Instance", "WaitForChild", function(o, name)
+	return o:FindFirstChild(name) or error(`WaitForChild({name}) would hang on {o:GetFullName()}`)
+end)
+method("Instance", "GetPropertyChangedSignal", function()
+	return signal()
+end)
+method("PVInstance", "PivotTo", function(o, cf)
+	o:FindFirstChild("HumanoidRootPart").CFrame = cf
+end)
+local me: any -- always hand out this exact value: Lune userdata only match as table keys when identical
+method("Players", "GetPlayers", function()
+	return { me }
+end)
+method("Player", "GetNetworkPing", function()
+	return 0.06
+end)
+method("PhysicsService", "RegisterCollisionGroup", function() end)
+method("PhysicsService", "CollisionGroupSetCollidable", function() end)
+method("StarterGui", "SetCore", function() end)
+method("StarterGui", "SetCoreGuiEnabled", function() end)
+method("Humanoid", "SetStateEnabled", function() end)
+method("Sound", "Play", function() end)
+method("Debris", "AddItem", function(_, o)
+	o:Destroy()
+end)
+method("TweenService", "Create", function()
+	return { Play = function() end }
+end)
+method("Workspace", "BulkMoveTo", function(_, parts, frames)
+	assert(#parts == #frames)
+	for i, p in parts do
+		p.CFrame = frames[i]
+	end
+end)
+local mouse = Vector2.new(640, 300)
+method("UserInputService", "GetMouseLocation", function()
+	return mouse
+end)
+method("UserInputService", "GetLastInputType", function()
+	return Enum.UserInputType.MouseMovement
+end)
+method("UserInputService", "GetFocusedTextBox", function() end)
+method("GuiService", "GetGuiInset", function()
+	return Vector2.new(0, 58), Vector2.new(0, 0)
+end)
+method("AssetService", "CreateEditableImage", function(_, o)
+	assert(o.Size.X <= 1024 and o.Size.Y <= 1024, "image too large")
+	return { WritePixelsBuffer = function(self, _, size, pixels)
+		assert(buffer.len(pixels) == size.X * size.Y * 4)
+		sheets = sheets + 1
+		fs.writeFile(`/tmp/shots/sheet{sheets}.bin`, pixels)
+	end }
+end)
+method("Camera", "ViewportPointToRay", function(o, x, y)
+	local cf, h = o.CFrame, math.tan(math.rad(o.FieldOfView / 2))
+	local c = table.pack(cf:GetComponents())
+	local right, up, back = Vector3.new(c[4], c[7], c[10]), Vector3.new(c[5], c[8], c[11]), Vector3.new(c[6], c[9], c[12])
+	local d = right * ((x / 1280 * 2 - 1) * h * 1280 / 720) - up * ((y / 720 * 2 - 1) * h) - back
+	return { Origin = cf.Position, Direction = d.Unit }
+end)
+local renderStep: any
+method("RunService", "BindToRenderStep", function(_, _, _, fn)
+	renderStep = fn
+end)
+
+local game = Instance.new("DataModel")
+local workspace = game:GetService("Workspace")
+workspace.CurrentCamera = Instance.new("Camera")
+local players = game:GetService("Players")
+me = Instance.new("Player")
+me.Name = "Tester"
+me.DisplayName = "Tester"
+me.Parent = players
+players.LocalPlayer = me
+Instance.new("PlayerGui").Parent = me
+
+-- Remotes deliver a few frames late, in order.
+local queue: { any } = {}
+local net, snap: any, any
+local sent: { [string]: number } = {}
+-- Remotes send copies, never live tables.
+local function copy(v: any): any
+	if type(v) ~= "table" then
+		return v
+	end
+	local out = {}
+	for k, x in v do
+		out[k] = copy(x)
+	end
+	return out
+end
+method("RemoteEvent", "FireClient", function(_, _plr, name, live)
+	local data = copy(live)
+	sent[name] = (sent[name] or 0) + 1
+	table.insert(queue, { at = clock + 0.03, fn = function()
+		net.OnClientEvent:Fire(name, data)
+	end })
+end)
+method("RemoteEvent", "FireServer", function(_, ...)
+	local args = table.pack(...)
+	table.insert(queue, { at = clock + 0.03, fn = function()
+		net.OnServerEvent:Fire(me, table.unpack(args, 1, args.n))
+	end })
+end)
+method("UnreliableRemoteEvent", "FireAllClients", function(_, b)
+	assert(buffer.len(b) <= 900, "snapshot too large for an unreliable remote")
+	table.insert(queue, { at = clock + 0.03, fn = function()
+		snap.OnClientEvent:Fire(b)
+	end })
+end)
+
+local character = Instance.new("Model")
+character.Name = "Tester"
+for _, n in { "HumanoidRootPart", "RightHand", "LeftHand", "RightUpperArm", "LeftUpperArm" } do
+	local p = Instance.new("Part")
+	p.Name = n
+	p.Parent = character
+end
+Instance.new("Humanoid").Parent = character
+character.Parent = workspace
+me.Character = character
+
+for _, seed in {
+	{ workspace.CurrentCamera, "ViewportSize", VIEW },
+	{ character:FindFirstChild("Humanoid"), "MoveDirection", Vector3.new(0, 0, 0) },
+	{ character:FindFirstChild("HumanoidRootPart"), "AssemblyLinearVelocity", Vector3.new(0, 0, 0) },
+	{ game:GetService("UserInputService"), "TouchEnabled", false },
+	{ game:GetService("UserInputService"), "MouseEnabled", true },
+} :: { any } do
+	seed[1][seed[2]] = seed[3]
+end
+
+---------------------------------------------------------------- module loader
+
+local cache: { [string]: any } = {}
+local load: (string) -> any
+local function folderProxy(dir: string)
+	return setmetatable({
+		WaitForChild = function(_, name)
+			return { path = `{dir}/{name}` }
+		end,
+	}, { __index = function(_, name)
+		return { path = `{dir}/{name}` }
+	end })
+end
+local shared = folderProxy("src/shared")
+local gameProxy = setmetatable({
+	GetService = function(_, name)
+		local s = game:GetService(name)
+		if name ~= "ReplicatedStorage" then
+			return s
+		end
+		return s
+	end,
+}, {})
+load = function(path: string)
+	if cache[path] ~= nil then
+		return cache[path]
+	end
+	local dir = path:match("^(.*)/")
+	local file = if fs.isFile(path .. ".luau") then path .. ".luau" elseif fs.isFile(path .. ".server.luau") then path .. ".server.luau" else path .. ".client.luau"
+	local env = {
+		game = gameProxy, workspace = workspace, script = { Parent = folderProxy(dir :: string) },
+		os = { clock = function() return clock end, time = os.time },
+		task = { wait = function() return 0 end, spawn = function(f, ...) f(...) end },
+		require = function(target: any)
+			return load(if type(target) == "string" then `{dir}/{target:sub(3)}` else target.path)
+		end,
+	} :: any
+	env.CFrame = CFrameEnv
+	env.Content = { fromObject = function(o) return o end, fromUri = function(o) return o end }
+	env.TweenInfo = { new = function() return {} end }
+	for k, v in roblox :: any do
+		if env[k] == nil and k:match("^%u") then
+			env[k] = v
+		end
+	end
+	local source = fs.readFile(file)
+	-- The Shared folder is loaded from disk instead of ReplicatedStorage.
+	source = source:gsub('game:GetService%("ReplicatedStorage"%):WaitForChild%("Shared"%)', "SHARED"):gsub('ReplicatedStorage:WaitForChild%("Shared"%)', "SHARED")
+	-- Lune stores a part's CFrame but not its derived Position.
+	for _, name in { "root", "r", "t%.head" } do
+		source = source:gsub(`([^%w%.]){name}%.Position`, `%1{name:gsub("%%", "")}.CFrame.Position`)
+	end
+	-- Lune has no Content type: note which sheet a label uses instead.
+	source = source:gsub("label%.ImageContent = (if opt%.white then Sheet%.white else Sheet%.color)", 'label:SetAttribute("White", opt.white == true)')
+	env.SHARED = shared
+	local result = luau.load(source, { debugName = file, environment = env })()
+	cache[path] = if result == nil then true else result
+	return cache[path]
+end
+
+load("src/server/Main")
+local storage = game:GetService("ReplicatedStorage")
+net, snap = storage:FindFirstChild("Net"), storage:FindFirstChild("Snap")
+load("src/client/Main")
+
+---------------------------------------------------------------- auto-player
+
+local Game, World, Input, Draw, Menu, Gun, View = load("src/client/Game"), load("src/client/World"), load("src/client/Input"), load("src/client/Draw"), load("src/client/Menu"), load("src/client/Gun"), load("src/client/View")
+local uis, run = game:GetService("UserInputService"), game:GetService("RunService")
+local root = character:FindFirstChild("HumanoidRootPart")
+local gui = me:FindFirstChildOfClass("PlayerGui")
+local DT = 1 / 60
+
+-- Writes every visible label to a file; tests/shots.py turns it into a PNG.
+local function shot(name: string)
+	local out = {}
+	for order, layer in { gui:FindFirstChild("World"), gui:FindFirstChild("Hud") } do
+		for i, o in layer:GetChildren() do
+			if o.Visible and o.ClassName ~= "TextLabel" then
+				local image = o.ClassName == "ImageLabel"
+				local c = if image then o.ImageColor3 else o.BackgroundColor3
+				local clear = if image then o.ImageTransparency else o.BackgroundTransparency
+				table.insert(out, table.concat({
+					order, o.ZIndex, i, if image then (if o:GetAttribute("White") then "white" else "color") else "rect",
+					o.Position.X.Offset, o.Position.Y.Offset, o.Size.X.Offset, o.Size.Y.Offset, o.Rotation, c.R, c.G, c.B, 1 - clear,
+					if image then o.ImageRectOffset.X else 0, if image then o.ImageRectOffset.Y else 0, if image then o.ImageRectSize.X else 0, if image then o.ImageRectSize.Y else 0,
+				}, " "))
+			end
+		end
+	end
+	fs.writeFile(`/tmp/shots/{name}.txt`, table.concat(out, "\n"))
+end
+
+local Sim = load("src/server/Sim")
+local Server = nil :: any
+local realStep = Sim.step
+Sim.step = function(self, dt)
+	Server = self
+	realStep(self, dt)
+end
+-- Keep the tester alive so the whole run gets exercised, except in the last run.
+local realHurt, mortal, damageTaken = Sim.hurt, false, 0
+Sim.hurt = function(self, p, amount, x, z)
+	damageTaken += amount
+	realHurt(self, p, if mortal then amount else math.min(amount, math.max(0, p.hp - 5)), x, z)
+end
+
+local function point(x: number, y: number)
+	mouse = Vector2.new(x * Draw.scale, y * Draw.scale)
+end
+local function press(key: string)
+	uis.InputBegan:Fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = (Enum.KeyCode :: any)[key] }, false)
+end
+local function clickMouse(on: boolean)
+	local input = { UserInputType = Enum.UserInputType.MouseButton1, KeyCode = Enum.KeyCode.Unknown }
+	if on then
+		uis.InputBegan:Fire(input, false)
+	else
+		uis.InputEnded:Fire(input)
+	end
+end
+
+local STEP = { N = { 0, -1 }, S = { 0, 1 }, E = { 1, 0 }, W = { -1, 0 } }
+local function route(): string?
+	for _, allowBoss in { false, true } do
+		local queue, from = { Server.room }, { [Server.room] = "" } :: any
+		while #queue > 0 do
+			local room = table.remove(queue, 1)
+			if not room.seen and (allowBoss or room.kind ~= "boss") then
+				return from[room]
+			end
+			if room.seen then
+				for _, dir in { "N", "S", "E", "W" } do
+					local n = Server:neighbor(room, dir)
+					if n and not from[n] then
+						from[n] = if from[room] == "" then dir else from[room]
+						table.insert(queue, n)
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local frames, lastClick, runs, seen, taken, firing = 0, 0, 0, {} :: { [string]: number }, {} :: { [string]: boolean }, false
+local function once(name: string, when: boolean)
+	if when and not taken[name] then
+		taken[name] = true
+		shot(name)
+	end
+end
+local labels = 0
+local CORES = { "Fire", "Storm", "Frost", "Steel", "Fire" }
+local SPOT = { Fire = { -178, 88 }, Storm = { 178, 88 }, Frost = { -178, 192 }, Steel = { 178, 192 } }
+local arcadeAt = clock
+local lastScreen = ""
+while runs < 5 and frames < 60 * 60 * 60 do
+	frames += 1
+	clock += DT
+	while queue[1] and queue[1].at <= clock do
+		table.remove(queue, 1).fn()
+	end
+	local pos = root.CFrame.Position
+	local gx, gz = 0, 0
+	local screen, s, info = Menu.current(), Game.state, Game.phase
+	seen[screen .. "/" .. info.phase .. "/" .. info.kind] = (seen[screen .. "/" .. info.phase .. "/" .. info.kind] or 0) + 1
+	local core = CORES[runs + 1]
+	if screen ~= "" then
+		if firing then
+			firing = false
+			clickMouse(false)
+		end
+		local since = clock - lastClick
+		if screen == "arcade" then
+			if not Menu.coinBusy() then
+				if arcadeAt == 0 then
+					arcadeAt = clock
+				end
+				once("menu_idle", clock - arcadeAt > 1.4)
+				if clock - arcadeAt > 1.5 then
+					if runs == 1 then -- second run is endless
+						point(Draw.width / 2 + 75, Draw.height - 270 + 246)
+						if since > 0.6 and clock - arcadeAt < 2.4 then
+							lastClick = clock
+							clickMouse(true)
+						end
+					end
+					if clock - arcadeAt > 2.5 then
+						local sp = SPOT[core]
+						point(Draw.width / 2 + sp[1], Draw.height - 270 + sp[2])
+						once("menu_hover_" .. core, clock - arcadeAt > 3)
+						if clock - arcadeAt > 3.1 then
+							clickMouse(true)
+							lastClick = clock
+							arcadeAt = 0
+						end
+					end
+				end
+			else
+				local t = clock - lastClick
+				once("coin_a_" .. core, t > 0.35)
+				once("coin_b_" .. core, t > 0.78)
+				once("coin_c_" .. core, t > 1.3)
+				once("coin_d_" .. core, t > 1.75)
+			end
+		elseif screen ~= lastScreen then
+			lastScreen, lastClick = screen, clock
+		elseif since > 0.75 then
+			lastClick = clock
+			if screen == "results" then
+				once("results_" .. runs, true)
+				runs = sent.results
+				point(Draw.width / 2, 238)
+				if runs < 5 then
+					clickMouse(true)
+				end
+			elseif screen == "choice" then
+				once("choice_" .. s.choice.kind, true)
+				-- give the cards time to land first
+				local n = #s.choice.options
+				local w = if n > 3 then 86 else 122
+				point(Draw.width / 2 - (n * (w + 6) - 6) / 2 + (math.random(1, n) - 1) * (w + 6) + w / 2, 140)
+				clickMouse(true)
+			elseif screen == "shop" then
+				once("shop", true)
+				if math.random() < 0.3 then
+					point(Draw.width / 2, 222)
+				else
+					point(Draw.width / 2 - 206 + math.random(0, 3) * 104 + 50, 130)
+				end
+				clickMouse(true)
+			end
+		end
+	elseif info.phase == "combat" and s then
+		lastScreen = ""
+		mortal = runs >= 4 or info.floor >= 5
+		local best, bestD = nil, 1e9
+		for _, e in World.enemies do
+			local d = math.sqrt((e.x - pos.X) ^ 2 + (e.z - pos.Z) ^ 2)
+			if d < bestD then
+				best, bestD = e, d
+			end
+		end
+		if best then
+			point(View.screen(best.x, best.z))
+			if not firing then
+				firing = true
+				clickMouse(true)
+			end
+			if frames % 40 == 0 then
+				press("Q")
+				press("E")
+			end
+			if frames % 90 == 0 then
+				press("Space")
+			end
+			local at = Gun.progress()
+			if at and at > 0.55 and not Gun.tried and math.random() < 0.6 then
+				press("R")
+			end
+			local flow = Server:steer({ x = pos.X, z = pos.Z, radius = 1.4 }, best.x, best.z)
+			if bestD > 13 then
+				gx, gz = Server:steer({ x = pos.X, z = pos.Z, radius = 1.4 }, best.x, best.z)
+			end
+			assert(flow)
+			local count = 0
+			for _ in World.enemies do
+				count += 1
+			end
+			once(`fight_{core}`, count >= 7 and clock - Game.phaseAt > 2.4 and s.core == core)
+			once(`floor{info.floor}`, count >= 6 and clock - Game.phaseAt > 2.2)
+			if World.boss then
+				once("boss_" .. info.boss, clock - Game.phaseAt > 7)
+				once("boss_late_" .. info.boss, World.boss.hp < 0.3)
+			end
+			once("reload_" .. core, at ~= nil and at > 0.4 and at < 0.55)
+			once("overheat", Gun.overheatUntil > clock + 1)
+		end
+	elseif s and Server.room then
+		if firing then
+			firing = false
+			clickMouse(false)
+		end
+		local goal: any = nil
+		if info.kind == "item" and not s.looted then
+			goal = { x = 0, z = 3 }
+			once("item_room", clock - Game.phaseAt > 1)
+		elseif info.kind == "shop" and not taken["shopped" .. info.floor .. runs] then
+			goal = { x = 0, z = 3 }
+			once("shop_room", clock - Game.phaseAt > 1)
+		end
+		for _, pk in Game.pickups do
+			if not s.secondary then
+				goal = pk
+			end
+		end
+		if goal and (goal.x - pos.X) ^ 2 + (goal.z - pos.Z) ^ 2 < 25 and frames % 20 == 0 then
+			press("F")
+			if info.kind == "shop" then
+				taken["shopped" .. info.floor .. runs] = true
+			end
+		end
+		if not goal then
+			local dir = route()
+			if dir then
+				local d = STEP[dir]
+				goal = { x = d[1] * 46.5, z = d[2] * 26.5 }
+			else
+				goal = Game.Tuning.Exit
+				once("hatch", clock - Game.phaseAt > 1.5)
+			end
+		end
+		gx, gz = Server:steer({ x = pos.X, z = pos.Z, radius = 1.4 }, goal.x, goal.z)
+	end
+	-- Stand-in for Roblox physics.
+	local walk = character:FindFirstChild("Humanoid").WalkSpeed
+	root.AssemblyLinearVelocity = Vector3.new(gx * walk, 0, gz * walk)
+	run.PreSimulation:Fire(DT)
+	local v = root.AssemblyLinearVelocity
+	local x, z = Game.Geo.resolve(pos.X + v.X * DT, pos.Z + v.Z * DT, 1.4, Game.boxes, Game.Tuning.Half)
+	root.CFrame = CFrame.new(x, 3, z)
+	renderStep(DT)
+	run.Heartbeat:Fire(DT)
+	if frames % 300 == 0 then
+		local n = 0
+		for _, layer in gui:GetChildren() do
+			n += #layer:GetChildren()
+		end
+		labels = math.max(labels, n)
+	end
+	-- Exercise touch and gamepad drawing briefly.
+	if frames % 2400 == 0 and screen == "" then
+		uis.LastInputTypeChanged:Fire(Enum.UserInputType.Touch)
+		Input.stick, Input.stickFrom = Vector2.new(0.7, -0.4), Vector2.new(Draw.width - 90, Draw.height - 70)
+	elseif frames % 2400 == 40 then
+		once("touch", Input.mode == "touch" and screen == "")
+		uis.LastInputTypeChanged:Fire(Enum.UserInputType.Gamepad1)
+	elseif frames % 2400 == 80 then
+		uis.LastInputTypeChanged:Fire(Enum.UserInputType.MouseMovement)
+		Input.stick, Input.stickFrom = nil, nil
+	end
+end
+assert(runs == 5, `only finished {runs} runs, stuck in {Menu.current()} {Game.phase.phase}/{Game.phase.kind} floor {Game.phase.floor}`)
+local names = {}
+for k, n in sent do
+	table.insert(names, `{k}={n}`)
+end
+table.sort(names)
+print(`5 runs in {math.round((clock - 100) / 60)} simulated minutes, damage taken {math.floor(damageTaken)}, most labels created {labels}`)
+print("events: " .. table.concat(names, " "))
+local list = {}
+for k in seen do
+	table.insert(list, k)
+end
+table.sort(list)
+print("screens: " .. table.concat(list, ", "))

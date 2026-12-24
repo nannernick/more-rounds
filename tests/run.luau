@@ -1,0 +1,271 @@
+-- Plays full runs with bots, no Studio needed:  lune run tests/run.luau [runs]
+local Sim = require("../src/server/Sim") :: any
+local defs = {
+	Tuning = require("../src/shared/Tuning"), Cores = require("../src/shared/Cores"), Secondaries = require("../src/shared/Secondaries"),
+	Items = require("../src/shared/Items"), Enemies = require("../src/shared/Enemies"), Run = require("../src/shared/Run"),
+	Rooms = require("../src/shared/Rooms"), Geo = require("../src/shared/Geo"),
+}
+local T, Geo = defs.Tuning, defs.Geo
+local process = require("@lune/process")
+local RUNS = tonumber(process.args[1]) or 30
+local DT = 1 / 30
+
+for i, layout in defs.Rooms.Layouts do
+	for _, b in layout do
+		for _, spot in { { x = 0, z = 24 }, { x = 0, z = -24 }, { x = 44, z = 0 }, { x = -44, z = 0 } } do
+			assert(math.abs(spot.x - b[1]) > b[3] / 2 + 3 or math.abs(spot.z - b[2]) > b[4] / 2 + 3, `layout {i} blocks a door`)
+		end
+		for axis = 1, 2 do
+			assert((b[axis] - b[axis + 2] / 2) % 4 == 0 and b[axis + 2] % 4 == 0, `layout {i} is off the tile grid`)
+		end
+	end
+end
+
+local STEP = { N = { 0, -1 }, S = { 0, 1 }, E = { 1, 0 }, W = { -1, 0 } }
+-- Direction toward the closest unvisited room, leaving the boss for last.
+local function route(sim: any): string?
+	for _, allowBoss in { false, true } do
+		local start = sim.room
+		local queue, from = { start }, { [start] = "" } :: any
+		while #queue > 0 do
+			local room = table.remove(queue, 1)
+			if not room.seen and (allowBoss or room.kind ~= "boss") then
+				return from[room]
+			end
+			if room.seen then
+				for _, dir in { "N", "S", "E", "W" } do
+					local n = sim:neighbor(room, dir)
+					if n and not from[n] then
+						from[n] = if from[room] == "" then dir else from[room]
+						table.insert(queue, n)
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function play(cores: { string }, seed: number, skill: number, endless: boolean?)
+	local counts: { [string]: number } = {}
+	local results: any = nil
+	local sim = Sim.new(defs, seed, function(name, data)
+		counts[name] = (counts[name] or 0) + 1
+		if name == "results" then
+			results = data
+		end
+	end)
+	local bots = {}
+	for i, core in cores do
+		local p = sim:addPlayer(i, "bot" .. i)
+		p.lag = 0.08
+		table.insert(bots, { p = p, core = core, shots = {}, nextShot = 0, shotId = 0, dashAt = 0, vx = 0, vz = 0 })
+	end
+	for i, core in cores do
+		sim:selectCore(i, core, endless)
+	end
+	local maxEnemies, stageTimes, steps, stageStart = 0, {}, 0, 0
+	local lastStage = 0
+	while not results and steps < 30 * 60 * 60 do
+		steps += 1
+		sim:step(DT)
+		maxEnemies = math.max(maxEnemies, sim.enemyCount)
+		assert(sim.enemyCount >= 0 and sim.pendingSpawns >= 0, "bad enemy count")
+		local n = 0
+		for _, e in sim.enemies do
+			n += 1
+			assert(e.x == e.x and math.abs(e.x) <= T.Half.x and math.abs(e.z) <= T.Half.z, "enemy out of bounds")
+		end
+		assert(n == sim.enemyCount, "enemy count drifted")
+		if sim.floor ~= lastStage then
+			if lastStage > 0 then
+				stageTimes[lastStage] = sim.runTime - stageStart
+			end
+			lastStage, stageStart = sim.floor, sim.runTime
+		end
+		for i, bot in bots do
+			local p = bot.p
+			if p.down or not sim.room then
+				continue
+			end
+			local gx, gz = 0, 0
+			if p.reloadAt and not p.reloadTried and sim.time - p.reloadAt > p.stats.reload * 0.58 and sim:rand() < skill then
+				sim:reload(i)
+			end
+			if p.choices[1] then
+				local c = p.choices[1]
+				sim:pickItem(i, sim:randInt(1, #c.options), sim:randInt(1, 5))
+			end
+			if sim.phase == "combat" then
+				local best, bestD = nil, math.huge
+				for _, e in sim.enemies do
+					local d = math.sqrt((e.x - p.x) ^ 2 + (e.z - p.z) ^ 2)
+					if d < bestD then
+						best, bestD = e, d
+					end
+					local safe = if e.boss then 20 else (if bot.core == "Fire" then 9 else 15)
+					if d < safe and sim.phaseTime % 14 < 11 then -- stop kiting now and then so bots cannot circle a pillar forever
+						gx += (p.x - e.x) / d * (safe - d)
+						gz += (p.z - e.z) / d * (safe - d)
+					end
+				end
+				local danger = false
+				for _, s in sim.strikes do
+					local d = math.sqrt((s.x - p.x) ^ 2 + (s.z - p.z) ^ 2)
+					if d < s.r + 2 and sim:rand() < skill then
+						gx += (p.x - s.x + 0.1) * 30
+						gz += (p.z - s.z) * 30
+						danger = danger or s.at - sim.time < 0.25
+					end
+				end
+				for _, b in sim.bullets do
+					local a = sim.time - b.at
+					local bx, bz = b.x + b.vx * a, b.z + b.vz * a
+					if math.abs(bx - p.x) < 10 and math.abs(bz - p.z) < 10 and sim:rand() < skill then
+						local side = (p.x - bx) * -b.vz + (p.z - bz) * b.vx >= 0 and 1 or -1
+						gx += -b.vz * side
+						gz += b.vx * side
+					end
+				end
+				if best then
+					local want = if bot.core == "Fire" then 13 else 26
+					if bestD > want then
+						local dx, dz = sim:steer({ x = p.x, z = p.z, radius = 1.4 }, best.x, best.z)
+						gx += dx * 6
+						gz += dz * 6
+					end
+					gx -= p.x * 0.12
+					gz -= p.z * 0.12
+					local s = p.stats
+					if bestD < s.range and sim.time >= bot.nextShot and not Geo.cast(p.x, p.z, best.x, best.z, sim.boxes, 0.2, T.Half) then
+						bot.nextShot = sim.time + s.interval
+						bot.shotId += 1
+						local aim = math.atan2(best.z - p.z, best.x - p.x) + (sim:rand() - 0.5) * 0.12
+						-- Mirror the client: stop at an empty magazine or a full heat gauge.
+						local ready = if s.heat then sim.time >= p.overheatUntil and p.heat < 99 else not p.reloadAt and p.ammo > 0
+						if not ready then
+							continue
+						end
+						sim:fire(i, bot.shotId, aim, p.x, p.z)
+						if s.heat and p.heat >= 99 then
+							sim:reportOverheat(i)
+						end
+						for pellet = 1, s.pellets do
+							table.insert(bot.shots, { id = bot.shotId, pellet = pellet, x = p.x, z = p.z, a = Geo.pelletAngle(aim, pellet, s.pellets, s.spread, s.jitter, bot.shotId), at = sim.time, s = s, d = 0, hit = {}, left = s.pierce + 1 })
+						end
+					end
+					if bestD < 14 or sim.boss or sim.enemyCount > 5 and bot.core == "Steel" then
+						sim:ability(i)
+					end
+					if p.secondary and bestD < 18 then
+						sim:useSecondary(i, best.x, best.z)
+					end
+					if danger and p.dashes >= 1 and sim.time > bot.dashAt then
+						bot.dashAt = sim.time + 0.4
+						local l = math.sqrt(gx * gx + gz * gz) + 0.01
+						if sim:dash(i, gx, gz) then
+							p.x, p.z = Geo.resolve(p.x + gx / l * 17, p.z + gz / l * 17, 1.4, sim.boxes, T.Half)
+						end
+					end
+				end
+			else
+				local goal: any = nil
+				if sim.room.kind == "item" and not p.looted then
+					goal = { x = 0, z = 0 }
+					sim:interact(i)
+				elseif sim.room.kind == "shop" then
+					for item = 1, 4 do
+						sim:buy(i, item)
+					end
+				end
+				if not p.secondary then
+					for _, pk in sim.pickups do
+						goal = pk
+						sim:interact(i)
+					end
+				end
+				if not goal then
+					local dir = route(sim)
+					if dir then
+						local d = STEP[dir]
+						goal = { x = d[1] * (T.Half.x - 1.5), z = d[2] * (T.Half.z - 1.5) }
+					else
+						goal = T.Exit
+					end
+				end
+				local dx, dz = sim:steer({ x = p.x, z = p.z, radius = 1.4 }, goal.x, goal.z)
+				gx, gz = dx, dz
+			end
+			for k = #bot.shots, 1, -1 do
+				local b = bot.shots[k]
+				local d2 = math.min(b.s.range, (sim.time - b.at) * b.s.speed)
+				local x1, z1 = b.x + math.cos(b.a) * b.d, b.z + math.sin(b.a) * b.d
+				local x2, z2 = b.x + math.cos(b.a) * d2, b.z + math.sin(b.a) * d2
+				local dead = d2 >= b.s.range or Geo.cast(x1, z1, x2, z2, sim.boxes, 0, T.Half) ~= nil
+				for _, e in sim.enemies do
+					if b.left > 0 and not b.hit[e.id] and Geo.distToSeg(e.x, e.z, x1, z1, x2, z2) < e.radius + 0.4 then
+						b.hit[e.id] = true
+						b.left -= 1
+						sim:claimHit(i, b.id, b.pellet, e.id)
+					end
+				end
+				b.d = d2
+				if dead or b.left <= 0 then
+					table.remove(bot.shots, k)
+				end
+			end
+			local l = math.sqrt(gx * gx + gz * gz)
+			if l > 0.3 then
+				p.x, p.z = Geo.resolve(p.x + gx / l * sim:walkSpeed(p) * DT, p.z + gz / l * sim:walkSpeed(p) * DT, 1.4, sim.boxes, T.Half)
+			end
+		end
+	end
+	if not results then
+		for _, e in sim.enemies do
+			print(e.kind, e.x, e.z, e.state, e.nextAttack - sim.time)
+		end
+	end
+	assert(results, `run stuck: phase {sim.phase} floor {sim.floor} enemies {sim.enemyCount} pending {sim.pendingSpawns} room {sim.room.kind} layout {sim.room.layout} at {bots[1].p.x},{bots[1].p.z} choices {#bots[1].p.choices}`)
+	stageTimes[lastStage] = sim.runTime - stageStart
+	-- The restart path must work too.
+	for _ = 1, 60 do
+		sim:step(DT)
+	end
+	sim.phaseTime = 5
+	sim:restart(1)
+	assert(sim.phase == "lobby" and sim.players[1].core == nil, "restart failed")
+	return results, stageTimes, maxEnemies, counts, sim
+end
+
+local function report(label: string, cores: { string }, skill: number, endless: boolean?)
+	local wins, floors, winTime, maxE, maxFloor = 0, 0, 0, 0, 0
+	local st, sc = {}, {}
+	for seed = 1, RUNS do
+		local r, stages, m = play(cores, seed * 977, skill, endless)
+		floors += r.floor
+		maxFloor = math.max(maxFloor, r.floor)
+		maxE = math.max(maxE, m)
+		if r.win then
+			wins += 1
+			winTime += r.time
+		end
+		for k, v in stages do
+			st[k] = (st[k] or 0) + v
+			sc[k] = (sc[k] or 0) + 1
+		end
+	end
+	local parts = {}
+	for k = 1, 3 do
+		table.insert(parts, sc[k] and `{math.round(st[k] / sc[k])}` or "-")
+	end
+	print(`{label}: won {wins}/{RUNS}, avg floor {string.format("%.1f", floors / RUNS)}, best {maxFloor}, winning time {wins > 0 and math.round(winTime / wins) or 0}s, max enemies {maxE}, floor secs {table.concat(parts, " ")}`)
+end
+
+for _, skill in { 0.35, 0.9 } do
+	for _, core in defs.Cores.Order do
+		report(`{core} solo, bot skill {skill}`, { core }, skill)
+	end
+end
+report("4-player, bot skill 0.6", { "Fire", "Frost", "Storm", "Steel" }, 0.6)
+report("Storm endless, bot skill 0.95", { "Storm" }, 0.95, true)
+print("all runs finished cleanly")

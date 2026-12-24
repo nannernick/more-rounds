@@ -1,0 +1,43 @@
+-- Global numbers. 1 floor tile = 4 studs = 16 art pixels.
+return {
+	Half = { x = 48, z = 28 }, -- room half size in studs (24 x 14 tiles)
+	Open = { x = 80, z = 60 }, -- "no walls" version for line-of-sight checks
+	DoorHalf = 4,
+	Exit = { x = 0, z = -14, radius = 4 },
+	MaxPlayers = 4,
+
+	PlayerRadius = 1.4,
+	HitInvuln = 0.4,
+
+	DashTime = 0.18,
+	DashSpeed = 95,
+	DashInvuln = 0.3,
+	DashRecharge = 2.2,
+
+	-- Timed reload: press again while progress is inside this window.
+	PerfectFrom = 0.5,
+	PerfectTo = 0.68,
+	PerfectBonus = 1.3,
+
+	HeatCoolDelay = 0.35,
+	HeatCool = 38,
+	OverheatTime = 2.1,
+
+	ReviveRadius = 7,
+	ReviveTime = 3,
+	ReviveHp = 0.4,
+
+	BurnTime = 3,
+	BurnDps = 4,
+	BurnMaxStacks = 5,
+	ChillDecay = 14,
+	FreezeTime = 1.5,
+	ChainRange = 15,
+
+	InteractRange = 7,
+	ExitWait = 12,
+
+	MaxEnemies = 60,
+	SnapshotRate = 20,
+	ViewDelay = 0.1,
+}

@@ -1,0 +1,241 @@
+-- Checks the server rejects bad requests and that weapons, abilities and upgrades do what their text says.
+--   lune run tests/rules.luau
+local Sim = require("../src/server/Sim") :: any
+local defs = {
+	Tuning = require("../src/shared/Tuning"), Cores = require("../src/shared/Cores"), Secondaries = require("../src/shared/Secondaries"),
+	Items = require("../src/shared/Items"), Enemies = require("../src/shared/Enemies"), Run = require("../src/shared/Run"),
+	Rooms = require("../src/shared/Rooms"), Geo = require("../src/shared/Geo"),
+}
+local function setup(core: string, items: { [string]: number }?, unique: string?): (any, any)
+	local sim = Sim.new(defs, 5, function() end)
+	local p = sim:addPlayer(1, "a")
+	sim:selectCore(1, core)
+	for _ = 1, 40 do
+		sim:step(1 / 30)
+	end
+	assert(sim.floor == 1 and sim.room)
+	sim.boxes, sim.spawned, sim.phase = {}, true, "combat"
+	sim.pendingSpawns = 1 -- keeps the empty test room from counting as cleared
+	for id, level in items or {} do
+		table.insert(p.items, { id = id, level = level })
+	end
+	p.unique = unique
+	sim:recompute(p)
+	p.hp, p.ammo = p.maxHp, p.stats.mag or 0
+	p.x, p.z, p.fireTokens = 0, 0, 2
+	return sim, p
+end
+local function dummy(sim: any, x: number, z: number): any
+	local e = sim:spawn("Charger", false, x, z)
+	e.hp, e.maxHp, e.nextAttack = 5000, 5000, math.huge
+	e.def = setmetatable({ speed = 0, ai = "charge" }, { __index = e.def })
+	table.insert(e.history, { x, z })
+	return e
+end
+local function wait(sim: any, t: number)
+	for _ = 1, math.ceil(t * 30) do
+		sim:step(1 / 30)
+	end
+end
+local passed = 0
+local function check(name: string, ok: any)
+	assert(ok, "FAILED: " .. name)
+	passed += 1
+end
+
+-- Cheating
+local sim, p = setup("Frost")
+local e = dummy(sim, 20, 0)
+sim:claimHit(1, 99, 1, e.id)
+check("hit without a shot is ignored", e.hp == 5000)
+sim:fire(1, 1, math.pi, 0, 0)
+wait(sim, 0.4)
+sim:claimHit(1, 1, 1, e.id)
+check("hit in the wrong direction is ignored", e.hp == 5000)
+sim:fire(1, 2, 0, 0, 0)
+sim:claimHit(1, 2, 1, e.id)
+check("hit before the bullet could arrive is ignored", e.hp == 5000)
+wait(sim, 0.3)
+sim:claimHit(1, 2, 1, e.id)
+check("honest hit lands", e.hp < 5000)
+local hp = e.hp
+sim:claimHit(1, 2, 1, e.id)
+sim:claimHit(1, 2, 2, e.id)
+check("double hits and fake pellets are ignored", e.hp == hp)
+p.shots = {}
+for i = 10, 60 do
+	sim:fire(1, i, 0, 0, 0)
+end
+local n = 0
+for _ in p.shots do
+	n += 1
+end
+check("fire rate is capped", n <= 2)
+sim.boxes = { { 10, 0, 6, 6 } }
+wait(sim, 2)
+sim:fire(1, 70, 0, 0, 0)
+wait(sim, 0.3)
+hp = e.hp
+sim:claimHit(1, 70, 1, e.id)
+check("shots through walls are ignored", e.hp == hp)
+sim:buy(1, 1)
+sim:pickItem(1, 1)
+sim:selectCore(1, "Fire")
+check("no shopping, free items or character swaps mid-room", p.core == "Frost" and #p.items == 0)
+
+-- Ammo, timed reload, heat
+sim, p = setup("Frost")
+sim.boxes = {}
+for i = 1, 7 do
+	p.fireTokens = 2
+	sim:fire(1, i, 0, 0, 0)
+end
+check("an empty magazine starts a reload", p.ammo == 0 and p.reloadAt ~= nil)
+p.fireTokens = 2
+sim:fire(1, 8, 0, 0, 0)
+check("no shooting while reloading", p.shots[8] == nil)
+sim:reload(1)
+check("pressing reload too early jams it", p.reloadTried and p.ammo == 0)
+wait(sim, 1.6)
+check("a jammed reload still finishes, without the bonus", p.ammo == 7 and not p.power)
+p.fireTokens = 2
+sim:fire(1, 9, 0, 0, 0)
+sim:reload(1)
+wait(sim, 1.45 * 0.58)
+sim:reload(1)
+check("a timed reload finishes early with bonus damage", p.ammo == 7 and p.power)
+p.fireTokens = 2
+sim:fire(1, 10, 0, 0, 0)
+check("the bonus applies to shots", p.shots[10].bonus == defs.Tuning.PerfectBonus)
+sim, p = setup("Steel")
+for i = 1, 80 do
+	p.fireTokens = 2
+	sim:fire(1, i, 0, 0, 0)
+end
+check("the minigun overheats and locks", p.overheatUntil > sim.time and p.shots[80] == nil)
+sim:ability(1)
+p.fireTokens = 2
+sim:fire(1, 81, 0, 0, 0)
+check("Lockdown clears heat and roots you", p.heat == 0 and p.shots[81] ~= nil and sim:walkSpeed(p) == 0)
+sim, p = setup("Steel", nil, "Meltdown")
+local near = dummy(sim, 8, 0)
+p.heat = 99
+sim:reportOverheat(1)
+check("Meltdown explodes instead of locking", near.hp < 5000 and p.overheatUntil < sim.time)
+
+-- Items
+sim, p = setup("Storm")
+sim.phase = "clear"
+for i = 1, 5 do
+	p.choices = { { kind = "item", options = { defs.Items.Order[i] } } }
+	sim:pickItem(1, 1)
+end
+check("five items fit", #p.items == 5)
+p.choices = { { kind = "item", options = { "Drone" } } }
+sim:pickItem(1, 1)
+check("a sixth needs a slot to replace", #p.items == 5 and sim:has(p, "Drone") == 0)
+sim:pickItem(1, 1, 2)
+check("replacing a slot works", #p.items == 5 and p.items[2].id == "Drone")
+p.choices = { { kind = "item", options = { "Drone" } } }
+sim:pickItem(1, 1)
+check("picking an item you hold levels it up", sim:has(p, "Drone") == 2)
+p.choices = {}
+sim:addChoice(p, "unique")
+check("uniques offered are your character's three", table.concat(p.choices[1].options) == table.concat(defs.Items.Uniques.Storm))
+sim:pickItem(1, 1)
+check("a unique has its own slot", p.unique == "Railgun" and #p.items == 5)
+
+-- Floors
+for seed = 1, 200 do
+	local f = Sim.new(defs, seed * 31, function() end)
+	f.floor = seed % 6 + 1
+	f:buildFloor()
+	local kinds: { [string]: number } = {}
+	for _, room in f.rooms do
+		kinds[room.kind] = (kinds[room.kind] or 0) + 1
+	end
+	assert(kinds.boss == 1 and kinds.item == 1 and kinds.shop == 1 and kinds.start == 1, "bad floor")
+end
+check("200 floors each have one boss, item room and shop", true)
+
+-- Elements and abilities
+sim, p = setup("Frost")
+e = dummy(sim, 8, 0)
+sim:ability(1)
+check("Ice Blast chills", e.chill >= 60 and e.hp < 5000)
+sim:chill(e, 50, p)
+check("full chill freezes", sim:isFrozen(e))
+p.abilityAt, hp = 0, e.hp
+sim:ability(1)
+check("Ice Blast shatters frozen enemies", hp - e.hp >= 130)
+hp = e.hp
+sim:ability(1)
+check("ability cooldown holds", e.hp == hp)
+
+sim, p = setup("Fire", nil, "Meteor")
+e = dummy(sim, 8, 0)
+sim:ability(1)
+hp = e.hp
+wait(sim, 1.6)
+check("Falling Star lands after Flame Ring", hp - e.hp > 90)
+sim, p = setup("Fire", nil, "Phoenix")
+sim:hurt(p, 999, 0, 0)
+check("Phoenix Heart cheats death once", not p.down and p.hp > 0)
+p.safeUntil = 0
+sim:hurt(p, 999, 0, 0)
+check("but only once per floor", p.down)
+
+sim, p = setup("Storm")
+e = dummy(sim, 6, 0)
+local others = { dummy(sim, 14, 0), dummy(sim, 22, 0), dummy(sim, 30, 0), dummy(sim, 38, 0) }
+sim:ability(1)
+sim:bulletHit(p, e, 10, 6, p.stats)
+check("Overcharge chains to 2", others[2].hp < 5000 and others[3].hp == 5000)
+
+-- Secondaries
+for _, kind in defs.Secondaries.Order do
+	sim, p = setup("Fire")
+	e = dummy(sim, 5, 0)
+	p.secondary = kind
+	sim:useSecondary(1, 5, 0)
+	wait(sim, 1.2)
+	check(kind .. " deals damage", e.hp < 5000)
+	check(kind .. " applies the core's element", e.burn > 0)
+end
+sim, p = setup("Fire")
+p.secondary = "Wall"
+sim:useSecondary(1, 10, 0)
+sim:shoot(20, 0, math.pi, 25, 10, 0.8)
+wait(sim, 1.2)
+check("Shield Wall stops bullets", p.hp == p.maxHp and #sim.bullets == 0)
+
+-- Bullets, dash, freeze-cancel
+sim, p = setup("Fire")
+sim:shoot(10, 0, math.pi, 25, 10, 0.8)
+wait(sim, 1)
+check("enemy bullets hurt", p.hp == 90)
+sim, p = setup("Fire")
+sim:strike(0, 0, 5, 0.1, 10)
+sim:dash(1, 1, 0)
+wait(sim, 0.25)
+check("dashing dodges hits", p.hp == 100)
+sim, p = setup("Frost")
+local bomb = sim:spawn("Exploder", false, 4, 0)
+bomb.hp = 9999
+wait(sim, 0.2)
+check("Volatile lights its fuse", bomb.state == "windup" and #sim.strikes == 1)
+sim:chill(bomb, 200, p)
+wait(sim, 0.1)
+check("freezing cancels the explosion", #sim.strikes == 0)
+
+-- Every item and unique must be used by game code and have an icon, so no card does nothing.
+local fs = require("@lune/fs")
+local code = fs.readFile("src/server/Players.luau") .. fs.readFile("src/server/Combat.luau")
+local art = fs.readFile("src/client/Art.luau")
+for id, item in defs.Items do
+	if type(item) == "table" and item.name then
+		check(id .. " is implemented", code:find(`"{id}"`, 1, true))
+		check(id .. " has an icon", art:find(`icon_{id} =`, 1, true))
+	end
+end
+print(`{passed} checks passed`)

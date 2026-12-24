@@ -1,0 +1,113 @@
+"""Explosions, bullets, status effects, ghosts, turrets and other animated bits."""
+import random
+from kit import *
+
+STYLES = {
+    "Fire": ("#fff6c0", "#ffc14d", "#ff6a2b", "#8a2a18"), "Frost": ("#ffffff", "#b8f0ff", "#5fc4f0", "#2f6fa8"),
+    "shock": ("#ffffff", "#e2c8ff", "#a86bff", "#4a2299"), "boom": ("#ffffff", "#ffe27a", "#ff9a2b", "#5a4a50"),
+    "enemy": ("#ffffff", "#ffb0b8", "#ff3d55", "#7a1a30"),
+}
+
+
+def boom(style, f):
+    rng = random.Random(4); s = Spr(64); c = STYLES[style]; t = f / 5
+    for i in range(16):
+        a = i * math.pi / 8 + rng.random() * .3; d = (6 + 22 * t ** .6) * (.75 + rng.random() * .35); r = (9 - 7 * t) * (.7 + rng.random() * .6)
+        if r < 1: continue
+        x, y = 31.5 + math.cos(a) * d, 31.5 + math.sin(a) * d
+        s.oval(x, y, r + 1.5, r + 1.5, c[3] if t > .3 else c[2])
+    for i in range(16):
+        a = i * math.pi / 8 + rng.random() * .3; d = (4 + 20 * t ** .6) * (.75 + rng.random() * .3); r = (8 - 8 * t) * (.7 + rng.random() * .5)
+        if r < .8: continue
+        x, y = 31.5 + math.cos(a) * d, 31.5 + math.sin(a) * d
+        s.oval(x, y, r, r, c[2] if t > .4 else c[1])
+        if t < .75: s.oval(x - 1, y - 1, r * .55, r * .55, c[1] if t > .4 else c[0])
+    if f == 0: s.oval(31.5, 31.5, 13, 13, c[0])
+    return s
+
+
+for k in STYLES: add("boom_" + k, *[boom(k, f) for f in range(6)])
+
+
+def bullet(kind, f):
+    s = Spr(20, 10)
+    if kind == "Fire": s.oval(12, 4.5, 4, 3, "#ff6a2b"); s.oval(13, 4.5, 2.6, 2, "#ffc14d"); s.rect(13, 4, 2, 1, "#ffffff"); s.rect(3 + f, 4, 5, 2, "#ff6a2b"); s.px(1 + f * 2, 3, "#ff9a2b")
+    elif kind == "Storm": s.rect(4, 4, 13, 2, "#ffffff"); s.rect(2, 3 + f, 6, 1, "#c79bff"); s.rect(8, 5 + f, 7, 1, "#c79bff"); s.rect(10, 3, 6, 1, "#c79bff")
+    elif kind == "Frost": s.grid(2, 2, ["....bbbbbWW.....", ".bbbbWWWWWWWWb..", "bbWWWWWWWWWWWWWb", ".bbbbbWWWWWWbb..", "....bbbbbbb....."], {"b": "#5fc4f0", "W": "#e9fbff"})
+    else: s.rect(8, 3, 7, 4, "#ffc93c"); s.rect(15, 4, 2, 2, "#fff6c0"); s.rect(8, 3, 7, 1, "#fff0b0"); s.rect(3 + f, 4, 5, 1, "#ff9a2b")
+    return s
+
+
+for k in ("Fire", "Storm", "Frost", "Steel"): add("shot_" + k, bullet(k, 0), bullet(k, 1))
+f0 = Spr(12); f0.oval(5.5, 5.5, 5, 5, "#7a1a30"); f0.oval(5.5, 5.5, 4.2, 4.2, "#ff3d55"); f0.oval(5.5, 5.5, 2.4, 2.4, "#ffd0d6"); f1 = Spr(12); f1.oval(5.5, 5.5, 5, 5, "#7a1a30"); f1.oval(5.5, 5.5, 4.2, 4.2, "#ff6a7e"); f1.oval(5.5, 5.5, 3, 3, "#ffffff")
+add("orb", f0, f1)
+
+
+def saw(f):
+    s = Spr(28)
+    for t in range(8):
+        a = f * .26 + t * math.pi / 4
+        s.line(13.5 + math.cos(a) * 8, 13.5 + math.sin(a) * 8, 13.5 + math.cos(a + .25) * 11.5, 13.5 + math.sin(a + .25) * 11.5, "#ffd0d6", 3)
+    s.ball(13.5, 13.5, 9, 9, "#ff6a7e"); s.oval(13.5, 13.5, 3, 3, INK)
+    return s.outline("#7a1a30")
+
+
+add("saw", saw(0), saw(1), saw(2))
+
+
+def muzzle(f):
+    s = Spr(24); r = (10, 7, 4)[f]
+    for a in range(8): s.line(11.5, 11.5, 11.5 + math.cos(a * math.pi / 4) * r * (1 if a % 2 == 0 else .6), 11.5 + math.sin(a * math.pi / 4) * r * (1 if a % 2 == 0 else .6), "#ffffff", 2)
+    s.oval(11.5, 11.5, r * .5, r * .5, "#ffffff")
+    return s
+
+
+add("muzzle", *[muzzle(i) for i in range(3)])
+for n, r in (("puff", 6),):
+    fr = []
+    for f in range(4):
+        s = Spr(16); k = r - f * 1.4; s.oval(7.5 - f, 7.5 + f * .5, k, k, "#ffffff"); s.oval(9 + f, 7 - f, k * .6, k * .6, "#ffffff"); fr.append(s)
+    add(n, *fr)
+s = Spr(4); s.rect(0, 0, 4, 4, "#ffffff"); add("px", s)
+s = Spr(28, 12); s.oval(13.5, 5.5, 13, 5, "#000000"); add("shadow", s)
+s = Spr(64); s.oval(31.5, 31.5, 31.5, 31.5, "#ffffff"); add("disc", s)
+s = Spr(64); s.oval(31.5, 31.5, 31.5, 31.5, "#ffffff"); s.oval(31.5, 31.5, 29, 29, "#00000000"); add("ring", s)
+
+
+def flame(f):
+    s = Spr(14, 16); w = [0, 1, 0, -1][f]
+    s.grid(1, 1, ["......R.....", "..R..RR.....", "..RR.RRR....", ".RRRRROR..R.", ".RROROORR.R.", "RRROOOOORRR.", "RROOOYOOORR.", "RROOYYYOORR.", "RROYYWYYOR..", ".RROYWWYRR..", "..RROYYRR..."], {"R": "#ff4a1c", "O": "#ff9a2b", "Y": "#ffe27a", "W": "#ffffff"})
+    return s if w == 0 else s.flip() if w == 1 else s
+
+
+add("flame", flame(0), flame(1))
+
+
+def ghost(f):
+    s = Spr(22, 24); s.oval(10.5, 9, 8, 8, "#c8f4ff"); s.rect(3, 9, 16, 9, "#c8f4ff")
+    for i in range(4): s.rect(3 + i * 4, 18, 4, 2 + (i + f) % 2 * 2, "#8fd8f0")
+    s.rect(7, 8, 3, 4, INK); s.rect(13, 8, 3, 4, INK); s.oval(11, 14, 1.6, 1.6, INK); s.rect(4, 5, 2, 5, "#ffffff")
+    return s.outline("#2f6fa8")
+
+
+add("ghost", ghost(0), ghost(1))
+
+
+def drone(f):
+    s = Spr(20, 16); w = 7 if f else 4
+    s.rect(5 - w // 2, 2, w, 1, "#dfe5f0"); s.rect(15 - w // 2, 2, w, 1, "#dfe5f0"); s.rect(4, 3, 2, 3, "#5d6272"); s.rect(14, 3, 2, 3, "#5d6272")
+    s.box(4, 6, 12, 6, "#e0913f", "#ffd08a", "#7a3b1f"); s.rect(7, 8, 6, 2, INK); s.rect(10, 8, 2, 2, "#66ffb3"); s.rect(9, 12, 2, 2, "#5d6272")
+    return s.outline()
+
+
+add("drone", drone(0), drone(1))
+s = Spr(24); s.line(4, 20, 11, 12, "#5d6272", 3); s.line(19, 20, 12, 12, "#5d6272", 3); s.ball(11.5, 11, 7, 6, "#4a78c8"); s.oval(11.5, 10, 3, 3, "#9cc0ff"); add("turret", s.outline())
+s = Spr(24, 10); s.box(8, 2, 14, 5, "#8a92a5"); s.rect(20, 1, 2, 7, "#5d6272"); add("turret_gun", s.outline())
+s = Spr(12); s.ball(5.5, 5.5, 4, 4, "#7a9e5a"); s.rect(4, 0, 4, 2, "#8a92a5"); add("nade", s.outline())
+m = Spr(40); m.line(38, 2, 20, 20, "#ff6a2b", 11); m.line(38, 2, 20, 20, "#ffc14d", 6); m.ball(14, 26, 10, 10, "#8a4a35"); [m.oval(x, y, 2, 2, "#4d2615") for x, y in ((11, 26), (17, 30), (16, 21))]; add("meteor", m.outline())
+s = Spr(17); [s.rect(x, y, w, h, "#ffffff") for x, y, w, h in ((7, 0, 3, 5), (7, 12, 3, 5), (0, 7, 5, 3), (12, 7, 5, 3), (8, 8, 1, 1))]; add("cross", s.outline())
+s = Spr(9, 7); s.grid(1, 1, ["YYYYYYY", ".YYYYY.", "..YYY..", "...Y..."], {"Y": "#ffffff"}); add("arrow", s.outline())
+s = Spr(9, 5); s.oval(4, 2, 4, 2, "#ffc93c"); add("casing", s)
+
+if __name__ == "__main__":
+    preview([n for n in SHEET], "/tmp/fx.png", 3, 12)

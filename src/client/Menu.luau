@@ -1,0 +1,498 @@
+-- Arcade main menu, item / unique / upgrade cards, shop and results. Everything is drawn, nothing is a real button.
+local Draw = require(script.Parent.Draw)
+local Game = require(script.Parent.Game)
+local Input = require(script.Parent.Input)
+local Sfx = require(script.Parent.Sfx)
+local hex = Draw.hex
+
+local Menu = { send = function(_name: string, ...: any) end, results = nil :: any, resultsAt = 0 }
+local INK, TEXT, DIM, GOLD, BAD, GOOD = hex("#0d0a12"), hex("#f4ecd6"), hex("#a79fc0"), hex("#ffc93c"), hex("#ff3d55"), hex("#4fd06b")
+local WHITE = Color3.new(1, 1, 1)
+local endless = false
+local hovered = ""
+local focus = 1 -- gamepad selection
+local buttons: { any } = {}
+local lastButtons: { any } = {}
+local screen, screenAt = "", 0
+
+---------------------------------------------------------------- buttons
+
+-- Registers a clickable area. Returns (hovering, clicked).
+local function button(id: string, x: number, y: number, w: number, h: number): (boolean, boolean)
+	table.insert(buttons, { id = id, x = x + w / 2, y = y + h / 2 })
+	local p = Input.pointer
+	local over = p.X >= x and p.X <= x + w and p.Y >= y and p.Y <= y + h
+	if Input.mode == "gamepad" then
+		over = lastButtons[focus] ~= nil and lastButtons[focus].id == id
+	end
+	if over and hovered ~= id then
+		hovered = id
+		Sfx.play("hover")
+	end
+	local clicked = false
+	-- Short lock so a held trigger doesn't choose something the instant a screen appears.
+	if os.clock() - screenAt > 0.3 then
+		clicked = if Input.mode == "gamepad" then over and Input.accept else over and Input.click ~= nil
+	end
+	if clicked then
+		Sfx.play("ui")
+	end
+	return over, clicked
+end
+
+local function navigate()
+	local nav = Input.nav
+	local from = lastButtons[focus]
+	if not from then
+		focus = 1
+		return
+	end
+	if nav then
+		local best, bestD = nil, math.huge
+		for i, b in lastButtons do
+			local dx, dy = b.x - from.x, b.y - from.y
+			local ahead = dx * nav.X + dy * nav.Y
+			if i ~= focus and ahead > 2 then
+				local d = ahead + 2.5 * math.abs(dx * nav.Y + dy * nav.X)
+				if d < bestD then
+					best, bestD = i, d
+				end
+			end
+		end
+		focus = best or focus
+	end
+end
+
+---------------------------------------------------------------- arcade menu
+
+local inserted: string? = nil -- the coin on its way into the slot
+local insertedAt = 0
+local coinSent = false
+local coinHeld: { [string]: number } = {} -- hover animation 0-1
+
+function Menu.resetArcade()
+	inserted, coinSent = nil, false
+end
+
+-- True from clicking a coin until the run is on screen.
+function Menu.coinBusy(): boolean
+	return inserted ~= nil
+end
+
+local function ease(t: number): number
+	t = math.clamp(t, 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local function drawCoin(l: any, core: string, x: number, y: number, z: number, spin: number, scale: number)
+	local c = math.cos(spin)
+	local thin = math.max(0.1, math.abs(c))
+	-- A stack of darker copies gives the coin an edge while it turns.
+	local edge = Game.color(core):Lerp(INK, 0.45)
+	local side = math.sin(spin) * 4 * scale
+	for i = 1, 3 do
+		l:sprite("coin_" .. core, x + side * i / 3, y, z - i, { frame = 2, sx = thin * scale, sy = scale, white = true, tint = edge })
+	end
+	l:sprite("coin_" .. core, x, y, z, { frame = if c >= 0 then 1 else 2, sx = thin * scale, sy = scale })
+end
+
+local SPOTS = { { -178, 88 }, { 178, 88 }, { -178, 192 }, { 178, 192 } }
+
+local function arcade(l: any)
+	local now = os.clock()
+	local w, h = Draw.width, Draw.height
+	local cx = w / 2
+	local top = h - 270 -- the cabinet stands on the bottom edge
+	local cy = top + 135
+
+	-- After the coin lands the camera dives into the screen.
+	local since = if inserted then now - insertedAt else 0
+	local dive = if inserted then ease((since - 1.35) / 0.75) else 0
+	l.zoom, l.zoomX, l.zoomY = 1 + dive * 5, cx, top + 117
+
+	-- room behind the machine
+	l:rect(-20, -20, w + 40, h + 40, hex("#120d20"), 1)
+	for i = 0, math.ceil(w / 32) do
+		l:sprite("arcwall", i * 32 + 16, top + 180, 2)
+		for j = 0, 1 do
+			l:sprite("carpet", i * 32 + 16, top + 220 + j * 32, 2)
+		end
+	end
+	for i, c in { "#ff4d8a", "#4a9bff", "#ffc93c", "#b78bff" } do -- neon strips
+		local on = math.sin(now * 3 + i * 2) > -0.95
+		local x = cx + (i - 2.5) * 150
+		l:rect(x - 30, top + 18 + i % 2 * 12, 60, 2, hex(c), 3, if on then 0.9 else 0.25)
+		l:rect(x - 34, top + 15 + i % 2 * 12, 68, 8, hex(c), 3, if on then 0.16 else 0.03)
+	end
+	l:sprite("disc", cx, top + 264, 4, { sx = 5, sy = 0.5, tint = Color3.new(0, 0, 0), alpha = 0.5 })
+
+	-- the machine
+	local jolt = if inserted and since > 1.05 and since < 1.25 then math.random(-2, 2) else 0
+	l:sprite("cabinet", cx + jolt, cy, 10)
+	l:sprite("logo", cx + jolt, top + 40 + math.floor(math.sin(now * 2) * 1.5 + 0.5), 14)
+	for i = 0, 7 do -- chasing marquee bulbs on the side rails
+		local lit = (math.floor(now * 8) + i) % 4 == 0
+		if lit then
+			for _, side in { -1, 1 } do
+				l:rect(cx + side * 98.5 - 4 + jolt, top + 14 + i * 20, 8, 8, WHITE, 15, 0.85)
+			end
+		end
+	end
+
+	-- the screen
+	local sx, sy, sw, sh = cx - 78 + jolt, top + 86, 156, 62
+	local pickId = inserted
+	for i, id in Game.Cores.Order do
+		if not inserted and hovered == "coin" .. id then
+			pickId = id
+		end
+	end
+	local waiting = coinSent and Game.phase.phase == "lobby" and since > 2.6
+	if inserted and since > 1.1 then
+		local flash = since < 1.2
+		l:rect(sx, sy, sw, sh, if flash then WHITE else hex("#0a1f18"), 16)
+		if not flash then
+			l:text(if waiting then "WAITING FOR PLAYERS" else "CREDIT 1", cx, sy + 18, 20, GOOD, { align = "c" })
+			if math.floor(now * 8) % 2 == 0 then
+				l:text("GET READY!", cx, sy + 34, 20, GOLD, { align = "c", size = 2 })
+			end
+		end
+	elseif pickId then
+		local c, color = Game.Cores[pickId], Game.color(pickId)
+		l:rect(sx, sy, 38, sh, color:Lerp(INK, 0.72), 16)
+		l:sprite(pickId .. "_run", sx + (if pickId == "Steel" then 18 else 19), sy + (if pickId == "Steel" then 32 else 34), 20, { frame = math.floor(now * 11) % 6 + 1 })
+		local y = sy + 3
+		local function lines(text: string, tint: Color3)
+			for _, line in Draw.wrap(text, 114) do
+				l:text(line, sx + 42, y, 20, tint)
+				y += 9
+			end
+		end
+		lines(c.name, color)
+		lines(c.tagline, DIM)
+		y += 2
+		lines(c.gun, TEXT)
+		lines(c.gunDesc, DIM)
+	else
+		-- attract mode: a chase across the screen
+		l:rect(sx, sy + 48, sw, 1, hex("#1f5a48"), 16)
+		local at = (now * 34) % (sw + 130) - 100
+		local hero = Game.Cores.Order[math.floor(now * 34 / (sw + 130)) % 4 + 1]
+		local function runner(name: string, x: number, frame: number, tall: number)
+			if x > 10 and x < sw - 10 then
+				l:sprite(name, sx + x, sy + 49 - tall / 2, 20, { frame = frame })
+			end
+		end
+		runner(hero .. "_run", at + 70, math.floor(now * 12) % 6 + 1, if hero == "Steel" then 46 else 30)
+		runner("Chaser_move", at + 26, math.floor(now * 12) % 4 + 1, 26)
+		runner("Exploder_move", at + 2, math.floor(now * 9) % 4 + 1, 28)
+		runner("Chaser_move", at - 22, math.floor(now * 12 + 2) % 4 + 1, 26)
+		if math.floor(now * 1.6) % 3 ~= 2 then
+			l:text("INSERT COIN", cx, sy + 6, 21, GOLD, { align = "c" })
+		end
+		l:text("PICK A CHARACTER", cx, sy + 52, 21, DIM, { align = "c" })
+	end
+	for i = 0, 15 do -- scanlines
+		l:rect(sx, sy + i * 4, sw, 1, Color3.new(0, 0, 0), 24, 0.22)
+	end
+	l:rect(sx, sy + (now * 30) % (sh - 6), sw, 6, WHITE, 24, 0.04)
+
+	-- coin slot glow
+	local slotX, slotY = cx + jolt, top + 221
+	l:rect(slotX - 16, slotY - 14, 32, 28, hex("#ff8a96"), 12, 0.15 + 0.15 * math.sin(now * 5))
+
+	-- mode switch
+	if not inserted then
+		for i, m in { "NORMAL", "ENDLESS" } do
+			local on = (m == "ENDLESS") == endless
+			local bx, by = cx - 100 + (i - 1) * 150, top + 238
+			local over, click = button("mode" .. m, bx, by, 50, 17)
+			if click then
+				endless = m == "ENDLESS"
+			end
+			l:panel(bx, by, 50, 17, 30, if on then GOLD elseif over then TEXT else hex("#4a3f6b"), if on then hex("#5a3a12") else hex("#1d182a"))
+			l:text(m, bx + 25, by + 5, 36, if on then GOLD else DIM, { align = "c" })
+		end
+	end
+
+	-- the coins
+	local spread = math.min(178, w / 2 - 36)
+	for i, id in Game.Cores.Order do
+		local spot = SPOTS[i]
+		local x, y = cx + (if spot[1] < 0 then -spread else spread), top + spot[2]
+		local color = Game.color(id)
+		if inserted == id then
+			-- Toss up, flip, line up edge-on with the slot, drop in.
+			local t = since
+			if t < 1.05 then
+				local k = ease(t / 0.8)
+				local px, py = x + (slotX - x) * k, y + (slotY - y) * k - math.sin(k * math.pi) * 90
+				local spin = if t < 0.8 then t / 0.8 * math.pi * 6.5 else math.pi * 6.5
+				local scale = 1 - 0.5 * k
+				if t > 0.8 then -- slide in
+					scale *= 1 - (t - 0.8) / 0.25
+					px, py = slotX, slotY
+				end
+				drawCoin(l, id, px, py, 50, spin, math.max(0.05, scale))
+				l:sprite("disc", px, py, 40, { tint = color, alpha = 0.12, scale = 1.3 })
+			end
+			if t >= 0.85 and t - 0.05 < 0.85 then
+				Sfx.play("insert")
+			end
+			if not coinSent and t >= 1.05 then
+				coinSent = true
+				Sfx.play("clear")
+				Menu.send("core", id, endless)
+			end
+		else
+			local over, click = false, false
+			if not inserted then
+				over, click = button("coin" .. id, x - 32, y - 34, 64, 84)
+			end
+			coinHeld[id] = (coinHeld[id] or 0) + ((if over then 1 else 0) - (coinHeld[id] or 0)) * 0.2
+			local held = coinHeld[id]
+			local fade = if inserted then math.max(0, 1 - since * 3) else 1
+			if fade > 0 then
+				local bob = math.sin(now * 2.2 + i * 1.7) * 3 - held * 5
+				l:sprite("disc", x, y + 36, 24, { sx = 0.7 - held * 0.12, sy = 0.14, tint = Color3.new(0, 0, 0), alpha = 0.5 * fade })
+				l:sprite("disc", x, y + bob, 25, { scale = 1.05 + 0.15 * held + 0.03 * math.sin(now * 4), tint = color, alpha = (0.1 + 0.16 * held) * fade })
+				-- Mostly face-on with a slow turn; hovering stops it facing you.
+				local spin = if held > 0.5 then math.sin(now * 5) * 0.35 else math.sin(now * 1.3 + i) * 0.6
+				if fade == 1 then
+					drawCoin(l, id, x, y + bob, 30, spin, 1 + held * 0.12)
+					l:text(Game.Cores[id].name, x, y + 42, 31, color:Lerp(WHITE, held * 0.6), { align = "c" })
+				end
+			end
+			if click then
+				inserted, insertedAt, coinSent = id, now, false
+				Sfx.play("coin")
+			end
+		end
+	end
+	if dive > 0.7 then
+		l:rect(-20, -20, w + 40, h + 40, INK, 95, (dive - 0.7) / 0.3)
+	end
+end
+
+---------------------------------------------------------------- cards
+
+local function title(l: any, text: string, sub: string, color: Color3)
+	l:rect(0, 0, Draw.width, Draw.height, INK, 100, 0.72)
+	local t = math.min(1, (os.clock() - screenAt) / 0.18)
+	l:text(text, Draw.width / 2, 26 - (1 - t) * 20, 130, color, { align = "c", size = 2, alpha = t })
+	l:text(sub, Draw.width / 2, 47, 130, DIM, { align = "c", alpha = t })
+end
+
+local function card(l: any, id: string, x: number, y: number, w: number, h: number, edge: Color3, delay: number): (boolean, boolean, number)
+	local over, click = button(id, x, y, w, h)
+	local t = math.clamp((os.clock() - screenAt - delay) / 0.16, 0, 1)
+	y += (1 - t) * 40 - (if over then 3 else 0)
+	l:panel(x, y, w, h, 110, if over then edge:Lerp(WHITE, 0.5) else edge, if over then hex("#2c2440") else hex("#1d182a"), t)
+	return over, click, y
+end
+
+local replacing: number? = nil -- option index waiting for "which item do you throw away?"
+
+local function choice(l: any)
+	local s = Game.state
+	local c = s.choice
+	local items = Game.Items
+	local cx = Draw.width / 2
+	if replacing then
+		local new = items[c.options[replacing]]
+		title(l, "BAG FULL", `THROW AWAY WHICH ITEM FOR {new.name}?`, GOLD)
+		for i, it in s.items do
+			local x = cx - #s.items * 41 + (i - 1) * 82
+			local _, click, y = card(l, "slot" .. i, x, 84, 78, 96, hex("#ff5a6e"), i * 0.03)
+			l:sprite("icon_" .. it.id, x + 39, y + 30, 120, { scale = 2 })
+			for k, line in Draw.wrap(items[it.id].name, 70) do
+				l:text(line, x + 39, y + 48 + k * 10, 120, TEXT, { align = "c" })
+			end
+			l:text(`LV {it.level}`, x + 39, y + 82, 120, GOLD, { align = "c" })
+			if click then
+				Menu.send("pick", replacing, i)
+				replacing = nil
+				return
+			end
+		end
+		local _, back, y = card(l, "back", cx - 40, 206, 80, 20, hex("#6d6486"), 0.1)
+		l:text("BACK", cx, y + 6, 120, TEXT, { align = "c" })
+		if back then
+			replacing = nil
+			screenAt = os.clock()
+		end
+		return
+	end
+	local unique = c.kind == "unique"
+	if unique then
+		title(l, "CHOOSE YOUR UNIQUE", "IT CHANGES HOW YOU PLAY. YOU CAN HOLD ONE", GOLD)
+	elseif c.kind == "upgrade" then
+		title(l, "UPGRADE AN ITEM", "", GOOD)
+	else
+		title(l, "CHOOSE AN ITEM", `HOLDING {#s.items} OF {items.Slots}`, TEXT)
+	end
+	local n = #c.options
+	local w = if n > 3 then 86 else 122
+	for i, id in c.options do
+		local it = items[id]
+		local level = 0
+		for _, h in s.items do
+			if h.id == id then
+				level = h.level
+			end
+		end
+		local edge = if unique then Game.color(s.core) elseif level > 0 then GOOD else hex("#8a80a8")
+		local x = cx - (n * (w + 6) - 6) / 2 + (i - 1) * (w + 6)
+		local over, click, y = card(l, "card" .. i, x, 66, w, 140, edge, i * 0.05)
+		l:sprite("disc", x + w / 2, y + 32, 118, { scale = 0.8, tint = edge, alpha = if over then 0.3 else 0.14 })
+		l:sprite("icon_" .. id, x + w / 2, y + 32 + (if over then math.sin(os.clock() * 6) * 2 else 0), 120, { scale = 2 })
+		local ny = y + 58
+		for _, line in Draw.wrap(it.name, w - 8) do
+			l:text(line, x + w / 2, ny, 120, TEXT, { align = "c" })
+			ny += 10
+		end
+		if not unique then
+			l:text(if level > 0 then `LEVEL {level} > {level + 1}` else "NEW", x + w / 2, ny + 1, 120, if level > 0 then GOOD else GOLD, { align = "c" })
+			ny += 12
+		end
+		local desc = if unique then it.desc else it.desc[level + 1]
+		for _, line in Draw.wrap(desc, w - 12) do
+			l:text(line, x + w / 2, ny + 3, 120, DIM, { align = "c" })
+			ny += 10
+		end
+		if click or Menu.key == i then
+			if not unique and c.kind == "item" and level == 0 and #s.items >= items.Slots then
+				replacing = i
+				screenAt = os.clock()
+			else
+				Menu.send("pick", i)
+				Sfx.play("item")
+				screen = "" -- wait for the server before showing another
+			end
+			return
+		end
+	end
+	if not unique then
+		local _, skip, y = card(l, "skip", cx - 62, 218, 124, 20, hex("#6d6486"), 0.2)
+		l:text(`SKIP FOR {Game.Run.SkipScrap} SCRAP`, cx, y + 6, 120, DIM, { align = "c" })
+		if skip then
+			Menu.send("pick", 0)
+			screen = ""
+		end
+	end
+end
+
+local function shop(l: any)
+	local s = Game.state
+	title(l, "VEND-O-MATIC", `YOU HAVE {math.floor(s.scrap)} SCRAP`, GOOD)
+	local cx = Draw.width / 2
+	for i, item in Game.Run.Shop do
+		local sold = s.shop[item.id]
+		local blocked = false
+		if item.id == "Upgrade" then
+			blocked = true
+			for _, it in s.items do
+				blocked = blocked and it.level >= Game.Items.MaxLevel
+			end
+		end
+		local can = not sold and not blocked and s.scrap >= item.price
+		local x = cx - 206 + (i - 1) * 104
+		local _, click, y = card(l, "shop" .. i, x, 70, 100, 126, if can then GOLD else hex("#4a3f6b"), i * 0.04)
+		l:sprite("icon_" .. item.id, x + 50, y + 28, 120, { scale = 2, alpha = if can then 1 else 0.4 })
+		l:text(item.name, x + 50, y + 54, 120, if can then TEXT else DIM, { align = "c" })
+		for k, line in Draw.wrap(item.desc, 88) do
+			l:text(line, x + 50, y + 58 + k * 10, 120, DIM, { align = "c" })
+		end
+		l:text(if sold then "SOLD OUT" elseif blocked then "CAN'T USE" else `{item.price} SCRAP`, x + 50, y + 110, 120, if can then GOLD elseif sold then DIM else BAD, { align = "c" })
+		if can and (click or Menu.key == i) then
+			Menu.send("buy", i)
+			Sfx.play("item")
+		end
+	end
+	local _, leave, y = card(l, "leave", cx - 50, 212, 100, 22, GOOD, 0.2)
+	l:text("DONE", cx, y + 7, 120, GOOD, { align = "c" })
+	if leave then
+		Game.shopOpen = false
+	end
+end
+
+local function results(l: any)
+	local r = Menu.results
+	local cx, now = Draw.width / 2, os.clock()
+	l:rect(0, 0, Draw.width, Draw.height, INK, 100, 0.85)
+	local color = if r.win then GOLD else BAD
+	l:text(if r.win then "YOU WIN!" else "GAME OVER", cx, 24, 130, color, { align = "c", size = 4 })
+	l:text((if r.win then "EVERY BOSS IS SCRAP" else `YOU MADE IT TO FLOOR {r.floor}`) .. (if r.endless then " OF ENDLESS" else ""), cx, 62, 130, TEXT, { align = "c" })
+	l:text(string.format("TIME %d:%02d", r.time // 60, r.time % 60), cx, 76, 130, DIM, { align = "c" })
+	for i, p in r.stats do
+		local y = 68 + i * 30
+		l:panel(cx - 130, y, 260, 27, 110, Game.color(p.core))
+		l:sprite("face_" .. p.core, cx - 114, y + 13, 120, { scale = 0.75 })
+		l:text(p.name, cx - 96, y + 9, 120, Game.color(p.core))
+		l:text(`{p.kills} KILLS`, cx + 40, y + 9, 120, TEXT, { align = "r" })
+		l:text(`{p.damage} DMG`, cx + 122, y + 9, 120, TEXT, { align = "r" })
+	end
+	local _, again, y = card(l, "again", cx - 62, 226, 124, 24, GOLD, 0.2)
+	l:text(if math.floor(now * 2.5) % 2 == 0 then "CONTINUE?" else "INSERT COIN", cx, y + 8, 120, GOLD, { align = "c" })
+	if again then
+		Menu.send("restart")
+	end
+end
+
+---------------------------------------------------------------- which screen is open
+
+Menu.key = 0
+function Menu.current(): string
+	local s, phase = Game.state, Game.phase.phase
+	if phase == "results" then
+		return if Menu.results then "results" else ""
+	elseif not s or not s.core or phase == "lobby" or (inserted and os.clock() - insertedAt < 2.1) then
+		return "arcade"
+	elseif phase == "clear" and s.choice and not s.down and os.clock() - Game.phaseAt > 0.7 then
+		return "choice"
+	elseif phase == "clear" and Game.phase.kind == "shop" and Game.shopOpen then
+		return "shop"
+	end
+	return ""
+end
+
+function Menu.draw(l: any)
+	local now = Menu.current()
+	-- A new offer counts as a new screen, so it animates in and ignores leftover clicks.
+	local key = now
+	if now == "choice" then
+		key = "choice:" .. Game.state.choice.kind .. table.concat(Game.state.choice.options, ",")
+	end
+	if key ~= screen then
+		screen, screenAt = key, os.clock()
+		replacing, focus, hovered = nil, 1, ""
+	end
+	Game.menuOpen = now ~= ""
+	l.zoom = 1
+	lastButtons, buttons = buttons, {}
+	navigate()
+	if now == "arcade" then
+		arcade(l)
+	elseif now == "choice" then
+		choice(l)
+	elseif now == "shop" then
+		shop(l)
+	elseif now == "results" then
+		results(l)
+	end
+	if now == "" then
+		Menu.resetArcade()
+	end
+	Menu.key = 0
+	if now ~= "" and Input.mode == "keyboard" then
+		l:sprite("pointer", Input.pointer.X + 5, Input.pointer.Y + 7, 200)
+	end
+end
+
+function Menu.press(i: number)
+	if os.clock() - screenAt > 0.3 then
+		Menu.key = i
+	end
+end
+
+return Menu
