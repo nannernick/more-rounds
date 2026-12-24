@@ -50,7 +50,7 @@ function Progress.kind(id: any): string?
 		return nil
 	end
 	local enemy = Finds.Enemies[id]
-	if type(enemy) == "table" and enemy.ai then
+	if type(enemy) == "table" and enemy.ai and enemy.ai ~= "dummy" then
 		return if enemy.boss then "boss" else "enemy"
 	end
 	return if table.find(Finds.Items.Order, id) then "item" elseif table.find(Finds.Secondaries.Order, id) then "secondary" else nil

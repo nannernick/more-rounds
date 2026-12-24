@@ -798,6 +798,9 @@ local cheated, cheatedToo, leaving = false, false, false
 local warping, warped, warpFrames, step2 = nil :: any, false, 0, 0
 while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 	frames += 1
+	if process.env.WATCH and frames % 1800 == 0 then
+		print(frames // 60, runs, Menu.current(), Game.phase.phase, Game.phase.kind, Game.phase.floor, Game.state and Game.state.core, World and next(World.enemies))
+	end
 	clock += DT
 	while queue[1] and queue[1].at <= clock do
 		table.remove(queue, 1).fn()
@@ -810,7 +813,12 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 	local core = CORES[runs + 1] or CORES[1]
 	if answered and clock - answered.at > 0.4 then
 		if s and s.core then
-			assert(Server.players[me].progress.loadout[s.core][answered.slot] == answered.want, "the answer to an offer did not count")
+			local has = Server.players[me].progress.loadout[s.core][answered.slot]
+			if has ~= answered.want then
+				local mine = Server.players[me]
+				print("OFFER", Server.phase, "asked", answered.id, "now", s.choice and s.choice.id, "server has", #mine.choices, mine.choices[1] and mine.choices[1].id, mine.choices[1] and mine.choices[1].options[1], "picks", sent.pick, answered.picks, "mouse", answered.x, Menu.dbg, answered.dbg, Game.menuOpen, Input.mode, frames % 2400)
+			end
+			assert(has == answered.want, `{answered.slot} wants {answered.want} has {has}, screen {screen}, phase {info.phase}: the answer to an offer did not count`)
 		end
 		answered = nil
 	end
@@ -901,7 +909,7 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 			once("offer_yes", take)
 			once("offer_no", not take)
 			clickMouse(true)
-			answered = { slot = Game.Parts.get(id).slot, want = if take then id else wasWorn, at = clock }
+			answered = { slot = Game.Parts.get(id).slot, want = if take then id else wasWorn, at = clock, id = s.choice.id, picks = sent.pick, x = info.phase .. Server.phase, dbg = tostring(Menu.dbg) .. tostring(Game.menuOpen) }
 		elseif since > 3 then
 			error("the offer did not go away")
 		end
@@ -1066,7 +1074,7 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 			end
 		elseif warping then
 			-- Click another room on the pause screen's map.
-			if screen ~= "pause" then
+			if screen ~= "pause" and warpFrames < 40 then
 				Menu.open("pause")
 				warpFrames = 0
 			end
@@ -1082,7 +1090,8 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 				clickMouse(true)
 				clickMouse(false)
 				step2 = clock
-			elseif warpFrames > 44 then
+			elseif warpFrames > 400 then
+				print("WARP", Input.mode, frames % 2400, screen, info.phase, Server.phase, Server.paused, Server.time, Server.lootUntil, "to", warping.x, warping.y, "at", info.x, info.y, "sent", sent.warp, s.choice and s.choice.kind, x1, x2, y1, y2, cw, ch)
 				error("teleporting from the pause map did not work")
 			end
 			if info.x == warping.x and info.y == warping.y then
@@ -1452,7 +1461,7 @@ print(`fights: {cost.labels // cost.frames} labels and {cost.writes // cost.fram
 print(`{sheets} images made, never more than {math.floor(mostEditable / 1e6)} MB of them editable`)
 assert(next(saved), "nothing was saved")
 for _, data in saved do
-	assert(next(data.progress.seen), "the collection was not saved")
+	assert(RUNS == 0 or next(data.progress.seen), "the collection was not saved")
 	local count = 0
 	for _ in data.progress.parts do
 		count += 1

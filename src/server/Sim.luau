@@ -668,20 +668,22 @@ end
 -- seconds, like at a door.
 function Sim:warp(key: any, x: number, y: number)
 	local p = self.players[key]
-	if not p or not p.core or p.down or self.phase ~= "clear" or self.time < (self.lootUntil or 0) then
+	if not p or not p.core or p.down or self.phase ~= "clear" then
 		return
 	end
+	local loot = (self.lootUntil or 0) - self.time -- parts are still dropping: leave as soon as they are done
 	local n = 0
 	for _, o in self.players do
 		n += if o.core then 1 else 0
 	end
 	for _, r in self.rooms do
 		if r.x == x and r.y == y and r ~= self.room and r.seen and r.cleared then
-			if n == 1 then
+			if n == 1 and loot <= 0 then
 				self:warpTo(r)
 			elseif not self.leaving then
-				self.leaving = { room = r, at = self.time + self.T.DoorWait }
-				self.emit("leaving", { name = p.name, wait = self.T.DoorWait, warp = true })
+				local wait = if n == 1 then loot else math.max(loot, self.T.DoorWait)
+				self.leaving = { room = r, at = self.time + wait }
+				self.emit("leaving", { name = p.name, wait = wait, warp = true })
 			end
 			return
 		end

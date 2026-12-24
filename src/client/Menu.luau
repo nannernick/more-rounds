@@ -2273,6 +2273,14 @@ function Menu.draw(l: any)
 		overlay = ""
 	end
 	local now = Menu.current()
+	-- An answer only counts for the choice in front of you: the training floor and the real run number theirs alike.
+	local waiting = Game.state and Game.state.choice
+	if not waiting or waiting.id ~= sentId then
+		sentId = nil
+	end
+	if not waiting then
+		seenChest = nil
+	end
 	-- A new offer counts as a new screen, so it animates in and ignores leftover clicks.
 	local key = now
 	if now == "choice" or now == "offer" then
