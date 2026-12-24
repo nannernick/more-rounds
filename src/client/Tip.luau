@@ -51,20 +51,23 @@ function Tip.secondary(id: string): any
 	local w = Game.Secondaries[id]
 	local stats = table.clone(w.stats)
 	table.insert(stats, Game.Cores[Game.state.core].element)
-	table.insert(stats, "DAMAGE GROWS WITH EVERY FLOOR")
-	return { icon = "icon_" .. id, name = w.name, tone = GOLD, sub = `SECONDARY, {w.cooldown}S COOLDOWN`, desc = w.desc, stats = stats }
+	table.insert(stats, "STRONGER EVERY FLOOR")
+	return { icon = "icon_" .. id, name = w.name, tone = GOLD, sub = `SECONDARY, EVERY {w.cooldown}S`, desc = w.desc, stats = stats }
 end
 
 function Tip.ability(core: string): any
 	local a = Game.Cores[core].ability
-	return { icon = "icon_ab_" .. core, name = a.name, tone = Game.color(core), sub = `ABILITY, {a.cooldown}S COOLDOWN`, desc = a.desc, stats = {} }
+	return { icon = "icon_ab_" .. core, name = a.name, tone = Game.color(core), sub = `ABILITY, EVERY {a.cooldown}S`, desc = a.desc, stats = {} }
 end
 
 ---------------------------------------------------------------- drawing
 
 local function layout(card: any, w: number): (any, number)
-	local lines = { name = Draw.wrap(card.name, w - 38), sub = Draw.wrap(card.sub or "", w - 38), desc = Draw.wrap(card.desc or "", w - 12), note = Draw.wrap(card.note or "", w - 12) }
-	local h = math.max(32, 7 + #lines.name * 9 + #lines.sub * 9) + #lines.desc * 9 + 2
+	local function wrap(text: string?, width: number): { string }
+		return if text and text ~= "" then Draw.wrap(text, width) else {}
+	end
+	local lines = { name = wrap(card.name, w - 38), sub = wrap(card.sub, w - 38), desc = wrap(card.desc, w - 12), note = wrap(card.note, w - 12) }
+	local h = math.max(32, 9 + #lines.name * 9 + #lines.sub * 9) + #lines.desc * 9 + 2
 	for _, stat in card.stats or {} do
 		h += #Draw.wrap(if stat:sub(1, 1) == "!" then stat:sub(2) else stat, w - 12) * 9
 	end
@@ -100,7 +103,7 @@ function Tip.draw(l: any, card: any, x: number, y: number, z: number, w: number?
 		l:text(line, x + 33, ty, z + 6, DIM, { alpha = a })
 		ty += 9
 	end
-	ty = math.max(ty, y + 32)
+	ty = math.max(ty + 2, y + 32)
 	for _, line in lines.desc do
 		l:text(line, x + 6, ty, z + 6, WHITE, { alpha = a })
 		ty += 9

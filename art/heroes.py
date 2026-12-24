@@ -1,5 +1,6 @@
 """The playable characters, drawn at twice the resolution of everything else and shown at half size.
-Each has its own body, run, dash, idle quirk and taunt. Frames: _idle x6, _run x8, _dash x2, _quirk x8, _taunt x8, _down x1.
+Each has its own body, run, dash, idle quirk and taunt. Frames: _idle x6, _run x8, _back x6 (running away from where they aim), _dash x2, _quirk x8, _taunt x8, _cast x4, _throw x2, _hurt x1,
+_tired x2 (almost dead), _up x1 (on one knee), _down x2, and _hand and _arm for the hand on the gun barrel.
 Everything faces right. Canvas 88 wide, 72 tall (96 x 80 for Tetanus); the feet stand at FEET."""
 import random
 from kit import *
@@ -292,7 +293,7 @@ def anims(key):
         quirk = frames(8, lambda t: (lambda k: pose(t=t, legs=((6, 0), (-5, 0)), blink=k > .7, arm=(((55, 41), (59 - 2 * k, 38 - 8 * k)), ((34, 43), (36, 47))), glass=(60 - 2 * k, 36 - 8 * k)))(S(t * math.pi)))
         # taunt: spins a revolver on one finger
         taunt = frames(8, lambda t: pose(t=t, y=1, lean=1, legs=((8, 0), (-6, 0)), arm=(((56, 38), (62, 31)), ((33, 42), (34, 47))), gun=(62, 28, t * TAU * 2)))
-    else:
+    elif key == "Steel":
         idle = frames(6, lambda t: pose(t=t, y=round(S(t * TAU) * .7 + .7), legs=((0, 0), (0, 0)), blink=t > .85))
         run = frames(8, lambda t: pose(t=t, y=round(1 - abs(S(t * TAU)) * 3), lean=round(5 * S(t * TAU)), fx=5, legs=(stride(t, 6, 7), stride(t + .5, 6, 7))))  # side to side stomp
         dash = [pose(t=k * .4, y=5, lean=11, x=4, fx=16, glow=1, legs=((8, 3), (-9, 5))) for k in range(2)]
@@ -300,7 +301,64 @@ def anims(key):
         quirk = frames(8, lambda t: pose(t=t, legs=((0, 0), (0, 0)), look=-1, glow=t * 1.2, arm=(((72, 50), (62 + 4 * S(t * TAU * 2), 48)), ((26, 46), (29, 54))), grip=3))
         # taunt: beats his chest, eye blazing
         taunt = frames(8, lambda t: pose(t=t, y=round(-2 * abs(S(t * TAU))), lean=round(4 * S(t * TAU)), glow=1.2, legs=((3, 0), (-3, 0)), arm=(((74, 30), (76 - 8 * max(0, S(t * TAU)), 14 + 20 * max(0, S(t * TAU)))), ((24, 30), (22 + 10 * max(0, -S(t * TAU)), 16 + 22 * max(0, -S(t * TAU))))), grip=2))
-    return dict(idle=idle, run=run, dash=dash, quirk=quirk, taunt=taunt)
+    return dict(idle=idle, run=run, dash=dash, quirk=quirk, taunt=taunt, **moves(key))
+
+
+# The rest of the moves share a shape and differ in weight. Hands are given from the middle of the chest, in the character's own canvas.
+# chest and feet (front, back) when standing. back: backing up, (lean, reach, lift, bob, wind). arms: how long they are. up: the same when reaching up
+# from the floor. glide: no steps. sway: rocks from side to side. slump: how far they hang when almost dead. claw: a clamp for a hand.
+BUILD = dict(arms=1, up=1, glide=False, sway=0, slump=5, claw=False)
+MOVES = dict(
+    Fire=dict(BUILD, chest=(42, 34), feet=(5, -6), back=(-3, 8, 7, 3, -3)),
+    Storm=dict(BUILD, chest=(41, 35), feet=(6, -5), back=(-2, 11, 8, 2, -5)),
+    Frost=dict(BUILD, chest=(43, 43), feet=(3, -4), back=(-3, 0, 0, 1, -7), glide=True),
+    Steel=dict(BUILD, chest=(50, 40), feet=(0, 0), back=(-3, 5, 6, 3, -2), arms=1.5, up=1.2, sway=3, claw=True),
+    Blood=dict(BUILD, chest=(42, 35), feet=(6, -5), back=(-3, 9, 7, 2, -6)))
+ORB = dict(Fire=("#ff6a1c", "#ffc63c", "#fff6d0"), Storm=("#8a48dc", "#c79bff", "#ffffff"), Frost=("#4aa8d8", "#8fe6ff", "#f2fdff"), Blood=("#a01030", "#d01c3c", "#ff9aac"))
+
+
+GATHER = (7, 5, 0, (4, -4), 0, (13, 5, 7, 8), (-11, 7, -1, 9), 3, 0)
+CASTS = dict(  # body height, lean, wind, legs, hat lift, front arm, back arm, size of the glow in each hand
+    Fire=(GATHER, (-3, -2, 5, (4, -4, 5, 8), 0, (15, -3, 24, -10), (-15, -3, -24, -10), 5, 4), (-7, -3, 9, (6, -6, 9, 5), 0, (13, -10, 19, -23), (-13, -10, -19, -22), 6.5, 5.5), (6, 9, 8, (9, -9), 0, (14, 5, 22, 11), (-14, 0, -22, -5), 5, 3)),  # throws the fire up, slams it down
+    Storm=(GATHER, (1, 0, 3, (6, -5), 0, (12, -7, 11, -20), (-13, 5, -17, 12), 4, 0), (-6, -2, 10, (4, -4, 8, 3), 0, (11, -12, 13, -29), (-14, 4, -21, 9), 7, 0), (3, 3, 4, (8, -7), 0, (14, -2, 23, -6), (-14, 1, -22, -3), 4, 4)),  # catches lightning in one fist
+    Frost=(GATHER, (-1, -1, 2, (0, 0, 3), 2, (13, 6, 20, 3), (-13, 6, -20, 3), 3, 3), (-7, -4, 4, (0, 0, 9), 6, (14, 2, 23, -8), (-14, 2, -23, -8), 5, 5), (2, 6, 3, (0, 0), 0, (14, 5, 21, 12), (-14, 5, -21, 12), 3, 3)),  # palms up, raising the dead
+    Blood=(GATHER, (-2, -1, 16, (3, -4, 5, 8), 2, (14, -4, 24, -6), (-14, -4, -24, -6), 3, 3), (-8, -4, 24, (2, -5, 8, 12), 4, (15, -1, 25, 3), (-15, -6, -25, -9), 5, 4), (3, 4, 10, (7, -7), 0, (11, 0, 8, -6), (-12, 6, -3, 7), 5, 0)))  # coat opens into wings, then drinks it all in
+
+
+def moves(key):
+    m = MOVES[key]; (cx, cy), (a, b), big, glide, sway = m["chest"], m["feet"], m["arms"], m["glide"], m["sway"]; lean, reach, lift, bob, wind = m["back"]
+    def hands(p, front, back):  # (elbow x, y, hand x, y) for each arm
+        x, y = cx + p["x"], cy + p["y"]; p["arm"] = tuple(((x + h[0] * big, y + h[1]), (x + h[2] * big, y + h[3])) for h in (front, back)); return p
+    def orbs(p, *rs):  # something glowing in each hand
+        p["orbs"] = [(h[1][0], h[1][1] - 4, r) for h, r in zip(p["arm"], rs) if r]; return p
+    legs = lambda f, g, fl=0, gl=0: ((a + f, fl), (b + g, gl)) if not glide else ((0, max(fl, gl)), (0, 0))
+    out = dict(back=frames(6, lambda t: pose(t=t, x=-1, y=round((1.5 if glide else 2) - (S(t * TAU) if glide else abs(S(t * TAU))) * bob), lean=lean + round(sway * S(t * TAU)), fx=wind, legs=((0, 3), (0, 0)) if glide else (stride(-t, reach, lift), stride(.5 - t, reach, lift)))))
+    out["tired"] = [pose(t=.1 + .4 * k, y=4 + 2 * k, lean=m["slump"] + k * 2, legs=legs(3, -3), blink=k == 1, glow=.1 + .3 * k) for k in (0, 1)]
+    out["hurt"] = [pose(t=.3, x=-3, y=2, lean=-8, fx=-7, legs=legs(5, -1, 5, 0), blink=True)]
+    out["up"] = [pose(t=.1, y=9, lean=8, legs=legs(6, -6), blink=True, fx=2)]
+    wind_up = hands(pose(t=.2, x=-2, y=2, lean=-5, fx=3, legs=legs(5, -5, 4)), (13, -1, 20, -5), (-15, -5, -18, -18)); hx, hy = wind_up["arm"][1][1]
+    wind_up["held"] = (hx - 1, hy - 5)
+    out["throw"] = [wind_up, hands(pose(t=.6, x=3, y=4, lean=8, fx=7, legs=legs(9, -8, 0, 3)), (15, -5, 23, -1), (-12, 3, -17, -3))]
+    if key in CASTS:  # Lockdown folds Tetanus into the turret instead
+        out["cast"] = [orbs(hands(pose(t=.1 + .22 * i, y=y, lean=ln, fx=fx, legs=legs(*lg), hat=hat, blink=i == 0), front, back), r, q) for i, (y, ln, fx, lg, hat, front, back, r, q) in enumerate(CASTS[key])]
+    return out
+
+
+def props(s, key, p):  # what they hold, drawn last
+    for x, y, r in p.get("orbs", ()):
+        c, m, l = ORB[key]; s.blob(x, y, r, r, c, .3); s.blob(x, y - r * .2, r * .62, r * .68, m, .4); s.blob(x, y, r * .32, r * .34, l, .5)
+        for k in range(3): q = k * 2.1 + p["t"] * 9; s.rect(x + math.cos(q) * r * 1.35, y + math.sin(q) * r * 1.35, 2, 2, m)
+    if "held" in p: x, y = p["held"]; s.blob(x, y, 4, 4, "#5d6377"); s.rect(x - 3, y - 1, 7, 2, "#ffc93c"); s.rect(x, y - 6, 2, 2, "#c3cad8")
+    return s
+
+
+def fist(c, claw):  # fingers wrapped around the barrel from below, or a clamp. One thin outline: it sits on top of the gun
+    s = Fine(14, pad=0); t = tones(c)
+    if claw: s.rect(4, 3, 7, 4, t[2]); s.rect(4, 3, 7, 1, t[4]); s.rect(3, 5, 3, 6, t[2]); s.rect(9, 5, 3, 6, t[1]); s.rect(5, 10, 2, 2, t[3]); s.rect(8, 10, 2, 2, t[1]); s.px(7, 5, INK)
+    else:
+        s.rect(3, 4, 9, 6, t[2]); s.rect(4, 3, 7, 8, t[2]); s.rect(4, 3, 7, 1, t[4]); s.rect(4, 10, 7, 1, t[0])
+        for x in (5, 8): s.rect(x, 5, 1, 5, t[0]); s.rect(x + 1, 4, 2, 1, t[3])
+    return s.outline(INK)
 
 
 def fallen(s):  # on their back, resting on the same floor line
@@ -308,10 +366,15 @@ def fallen(s):  # on their back, resting on the same floor line
     floor = n // 2 + FEET + (8 if s.h > 72 + PAD * 2 else 0) - (s.h - PAD * 2) // 2 + 2; r = Fine(n, pad=0); r.im.paste(o, (0, floor - o.getchannel("A").getbbox()[3])); r.p = r.im.load(); return r
 
 
+# sleeve, cuff, hand and thickness of the arm that holds the gun barrel
+GRIPS = dict(Fire=("#dd9166", "#3a2a34", "#dd9166", 3.6), Storm=("#38355c", "#b06bff", "#8a8fb0", 3), Frost=("#2b3a60", "#8a9cc4", "#c3d3e8", 3.2), Steel=("#c4642c", "#4a4f62", "#c3cad8", 4.4), Blood=("#2c2036", "#d01c3c", "#d9cfe2", 3))
 HEROES = dict(Fire=cinder, Storm=volt, Frost=mortician, Steel=tetanus, Blood=nocturne)
 for key, draw in HEROES.items():
-    for name, poses in anims(key).items(): add(f"{key}_{name}", *[draw(p).edge() for p in poses])
-    add(key + "_down", fallen(draw(pose(blink="x"))).edge())
+    for name, poses in anims(key).items(): add(f"{key}_{name}", *[props(draw(p), key, p).edge() for p in poses])
+    (x, y), up = MOVES[key]["chest"], MOVES[key]["up"]  # down: lying there, then reaching up for help
+    add(key + "_down", *[fallen(draw(pose(blink="x", t=t, arm=(((x + a[0] * up, y + a[1]), (x + a[2] * up, y + a[3])), ((x - 11, y + 7), (x - 9, y + 14)))))).edge() for t, a in ((0, (11, 5, 7, 11)), (.5, (14, -2, 23, -6)))])
+    sleeve, cuff, hand, r = GRIPS[key]; add(key + "_hand", fist(hand, MOVES[key]["claw"]))
+    s = Fine(26, 14, pad=2); s.limb(4, 6.5, 19, 6.5, r, r * .8, sleeve); s.limb(19, 6.5, 21, 6.5, r * .95, r * .95, cuff); add(key + "_arm", s.edge())
 
 # Portraits: the head from the standing pose.
 for key, (cx, cy) in dict(Fire=(40, 18), Storm=(43, 21), Frost=(43, 20), Steel=(53, 18), Blood=(43, 20)).items():
@@ -336,4 +399,4 @@ def refine():
 def bobs(): return {f"{k}_{a}": [((p["x"] + p["lean"] * .8) / 2, p["y"] / 2) for p in ps] for k in HEROES for a, ps in anims(k).items()}
 
 if __name__ == "__main__":
-    for k in HEROES: preview([f"{k}_{a}" for a in ("idle", "run", "dash", "quirk", "taunt", "down")], f"/tmp/h_{k}.png", 2, 8)
+    for k in HEROES: preview([f"{k}_{a}" for a in ("idle", "run", "back", "dash", "quirk", "taunt", "cast", "throw", "hurt", "tired", "up", "down")], f"/tmp/h_{k}.png", 2, 8)

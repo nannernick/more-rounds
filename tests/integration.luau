@@ -158,7 +158,7 @@ method("Sound", "Play", function(s)
 	if s.Looped then
 		s.TimePosition = s.PlaybackRegion.Min
 	end
-	local key = if s.Looped then s.Name .. "@" .. math.floor(s.PlaybackRegion.Min) else string.format("%.3f", s.PlaybackRegion.Min)
+	local key = if s.Looped then s.Name .. "@" .. math.floor(s.PlaybackRegion.Min) else s.SoundId:match("%d+$") .. string.format("@%.3f", s.PlaybackRegion.Min)
 	played[key] = (played[key] or 0) + 1
 end)
 method("Sound", "Stop", function(s)
@@ -221,6 +221,7 @@ end)
 local game = Instance.new("DataModel")
 local workspace = game:GetService("Workspace")
 workspace.CurrentCamera = Instance.new("Camera")
+Instance.new("Terrain").Parent = workspace
 local players = game:GetService("Players")
 me = Instance.new("Player")
 me.Name = "Tester"
@@ -550,6 +551,9 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 	end
 	local intro = load("src/client/Clock").now() - load("src/client/Hud").bossAt
 	once("intro_" .. (info.boss or ""), info.boss ~= nil and intro > 0.8 and intro < 1)
+	local act = World.actor(me)
+	once("land_" .. core, act.dropAt ~= nil and load("src/client/Clock").now() - act.dropAt > 0.26 and load("src/client/Clock").now() - act.dropAt < 0.32)
+	once("won_" .. core, act.winAt ~= nil and load("src/client/Clock").now() - act.winAt > 0.15 and load("src/client/Clock").now() - act.winAt < 0.25)
 	-- Stand still in a cleared room now and then: fidget, then taunt.
 	if screen == "" and info.phase == "clear" and info.kind == "start" and info.floor == 1 then
 		local a = World.actor(me)
@@ -584,10 +588,10 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 						lastClick = clock
 						if stepped then
 							once("menu_nightmare", true)
-							point(60, 54)
+							point(60, 54 + Draw.top)
 							dark = true
 						else
-							point(17, 25)
+							point(17, 25 + Draw.top)
 							stepped = true
 						end
 						clickMouse(true)
@@ -805,7 +809,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			if screen == "results" then
 				once("results_" .. runs, true)
 				runs = sent.results
-				point(Draw.width / 2, 238)
+				point(Draw.width / 2 - 170, 244) -- main menu
 				if runs < RUNS then
 					clickMouse(true)
 				end
@@ -865,6 +869,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			for _ in World.enemies do
 				count += 1
 			end
+			once("wave_two", sent.wave ~= nil and count >= 5)
 			once(`fight_{core}`, count >= 7 and clock - Game.phaseAt > 2.4 and s.core == core)
 			once("turret", core == "Steel" and Game.left(s.lock) > 2 and Game.left(s.lock) < 3.4)
 			once(`mod_{info.mod}`, info.mod ~= nil and count >= 5 and clock - Game.phaseAt > 2.8)
@@ -885,6 +890,9 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			end
 			local mine = World.actor(me)
 			for _, foe in World.enemies do
+				once("wind_" .. foe.kind, not foe.def.boss and foe.wasWind and foe.windAt ~= nil and load("src/client/Clock").now() - foe.windAt > 0.35)
+				once("strike_" .. foe.kind, (foe.kind == "Icebox" or foe.kind == "Boombox") and foe.lungeAt ~= nil and load("src/client/Clock").now() - foe.lungeAt < 0.12)
+				once("hyped", foe.hypeUntil ~= nil and foe.hypeUntil > load("src/client/Clock").now() + 2.9)
 				once("lunge", foe.lungeAt ~= nil and load("src/client/Clock").now() - foe.lungeAt < 0.1)
 			end
 			local b = World.boss
@@ -899,12 +907,17 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 				once("worm_under", b.hidden)
 				once("worm_rise", b.roseAt ~= nil and now - b.roseAt > 0.1 and now - b.roseAt < 0.2)
 				once("worm_dive", b.kind == "SandWorm" and b.wasCharging)
+				once("dazed_" .. b.kind, now < (b.dazedUntil or 0) - 0.5)
 			end
 			once("boss_hurt_" .. (info.boss or ""), World.boss ~= nil and World.boss.hp < 0.3 and World.boss.flags // 8 % 2 == 1)
 			once("dash_" .. core, load("src/client/Clock").now() - mine.dashAt < 0.12)
 			once("unique_" .. (s.unique or "none"), s.unique ~= nil and count >= 4 and clock - lastClick > 1.5)
 			local gameNow = load("src/client/Clock").now()
 			local cast = gameNow - (World.actor(me).castAt or -99)
+			local thrown = gameNow - (World.actor(me).throwAt or -99)
+			once("throw_" .. core, thrown > 0.02 and thrown < 0.07)
+			once("flinch_" .. core, gameNow - World.actor(me).hurtAt > 0.09 and gameNow - World.actor(me).hurtAt < 0.15)
+			once("perfect_" .. core, gameNow - Gun.perfectAt > 0.05 and gameNow - Gun.perfectAt < 0.12)
 			for i, t in { 0.12, 0.25, 0.4 } do
 				once(`cast{i}_{core}`, cast > t and cast < t + 0.08 and count >= 2)
 			end
@@ -1027,16 +1040,18 @@ for _, data in saved do
 	assert(ONE or count >= 9 and data.progress.loadout.Frost.core == "Casket", "parts were not saved")
 	print(`saved: Cinder XP {data.progress.xp.Fire}, {count} parts, sound {data.settings and data.settings.sound}`)
 end
-local effects, silent = load("src/shared/Sounds").Effects, {}
-for name, where in effects do
-	if not played[string.format("%.3f", where[1])] then
-		table.insert(silent, name)
+local silent = {}
+for file, effects in { effects = load("src/shared/Sounds").Effects, effects2 = load("src/shared/Sounds").Effects2 } do
+	for name, where in effects do
+		if not played[load("src/shared/AudioIds")[file] .. string.format("@%.3f", where[1])] then
+			table.insert(silent, name)
+		end
 	end
 end
 table.sort(silent)
 print("sounds never heard: " .. table.concat(silent, " "))
 for key, n in played do
-	if key:find("@") then
+	if key:find("^%a") then
 		print(`song {key} started {n} times`)
 	end
 end

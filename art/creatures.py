@@ -252,6 +252,54 @@ def Prickler(t, w, k):  # outlaw cactus: hat, bandolier, and it fires itself
     return lean(s, -4 * w - 3 * k, 57)
 
 
+# ---------------------------------------------------------------- cold storage
+def Icebox(t, w, k):  # a fridge that has been left open too often. The door is its mouth
+    s = small(); b = abs(S(t * TAU)) * 1.8 * (0 if w or k else 1) - 1.5 * w; M, IN, ICE = "#7fc8c4", "#d8f6ff", ["#4a86c8", "#8ad0f4", "#c8f0ff", "#ecfcff", "#ffffff"]; op = max(w, k ** .5 if k else 0)
+    walker(s, t, 27, 47 + b, 5, 5, 3.4, "#5d6272", "#3a4a66", 11, 7, still=w or k)
+    ay = S(t * TAU) * 2; s.limb(14, 31 + b, 7 - 2 * w, 38 + b + ay - 8 * w, 2.6, 2.4, MET); s.blob(6 - 2 * w, 40 + b + ay - 10 * w, 3.6, 3.6, "#c3cad8")  # far arm
+    s.plate(11, 5 + b, 34, 45, mix(M, INK, .32)); s.plate(14, 5 + b, 31, 45, M); s.rect(15, 5 + b, 29, 2, "#e8fffa"); s.px(14, 5 + b, INK); s.px(44, 5 + b, INK)
+    s.blob(19, 3 + b, 6, 2.6, ICE, .2); s.blob(28, 3 + b, 7, 3.4, ICE, .2); s.blob(39, 3 + b, 5, 2.4, ICE, .2); [s.poly("#c8f0ff", (x, 5 + b), (x + 4, 5 + b), (x + 2, 5 + b + h)) for x, h in ((16, 6), (22, 4), (36, 5), (41, 8))]  # snow on top
+    for x, d in ((25, 1), (36, -1)):  # eyes on the freezer door
+        s.blob(x, 14 + b, 4.4, 4.4 - 1.2 * w, "#ff8a96" if w or k else W, .4); s.rect(x + (0 if w else 1), 12.5 + b, 3, 4, INK); s.px(x + 1, 12 + b, W); s.line(x - 5, 9 + b + (d < 0) * 4 - (d < 0) * 0, x + 5, 9 + b + (d > 0) * 4, "#2a5a66", 3)
+    s.rect(14, 20 + b, 31, 2, INK)
+    if op < .2:
+        s.plate(15, 22 + b, 29, 27, mix(M, W, .12)); s.line(19, 26 + b, 19, 40 + b, "#c8fff4", 2); s.plate(39, 26 + b, 3, 12, LT)
+        s.poly(INK, (20, 34 + b), (37, 32 + b), (36, 39 + b), (22, 40 + b)); [s.poly(IN, (21 + q * 4, 34 + b - q * .4), (24 + q * 4, 34 + b - q * .4), (22.5 + q * 4, 38 + b - q * .4)) for q in range(4)]
+        s.grid(23, 43 + b, ["X.X", "XXX", ".X."], {"X": "#ff4d5e"}); s.rect(30, 42 + b, 6, 5, "#ffe27a"); s.rect(31, 44 + b, 4, 1, "#a8741e")
+    else:  # wide open: shelves, light, teeth
+        s.rect(15, 22 + b, 29, 27, INK); s.rect(17, 23 + b, 25, 25, "#4aa8e0"); s.rect(19, 24 + b, 21, 22, "#a8e8ff"); s.blob(30, 33 + b, 8, 7, ICE, .5)
+        s.rect(17, 40 + b, 25, 2, "#5d86b0"); s.blob(22, 38 + b, 3, 2.6, "#ff7a5a"); s.limb(33, 38 + b, 38, 38 + b, 2, 2, "#e0506a")
+        for q in range(6): s.poly("#f0fcff", (17 + q * 4.3, 22 + b), (21 + q * 4.3, 22 + b), (19 + q * 4.3, 29 + b + (q % 2) * 3)); s.poly("#c8f0ff", (17 + q * 4.3, 49 + b), (21 + q * 4.3, 49 + b), (19 + q * 4.3, 43 + b - (q % 2) * 2))
+        dx = 14 * op; s.poly(INK, (43, 20 + b), (47 + dx, 16 + b), (47 + dx, 54 + b), (43, 50 + b)); s.poly(mix(M, INK, .2), (44, 22 + b), (45 + dx, 18 + b), (45 + dx, 52 + b), (44, 48 + b)); s.poly("#d8f0f0", (46, 25 + b), (43 + dx, 22 + b), (43 + dx, 34 + b), (46, 33 + b)); s.poly("#d8f0f0", (46, 37 + b), (43 + dx, 38 + b), (43 + dx, 47 + b), (46, 45 + b)); s.plate(46 + dx, 28 + b, 3, 12, LT)
+    if w: [s.blob(24 + q * 5, 51 + b + S(t * 9 + q) * 2, 4, 2.4, ICE, .1) for q in range(4)]  # cold air spills out
+    if k:
+        for q in range(9): a = -.62 + q * .155; r = 14 + (q * 5 % 7) + 10 * (1 - k); s.limb(36 + C(a) * 6, 36 + b + S(a) * 6, 36 + C(a) * r * 1.15, 36 + b + S(a) * r * 1.1, 3.4 * k + .6, 1.2, ICE, .25 * (q % 2))
+        [s.rect(48 + (q * 7) % 16, 24 + b + (q * 11) % 25, 2, 2, W) for q in range(7)]
+    ny = 38 + b - ay; s.limb(45, 32 + b, 50 - 2 * w, ny - 9 * w, 2.6, 2.4, MET) if op < .2 else None; (s.blob(51 - 2 * w, ny + 2 - 9 * w, 3.8, 3.8, "#c3cad8") if op < .2 else None)
+    return lean(s, -4 * w + 5 * k, 57)
+
+
+# ---------------------------------------------------------------- the strip
+def Boombox(t, w, k):  # loud. Everyone near it moves faster while it plays
+    s = small(); beat = abs(S(t * TAU * 2)); b = -2.4 * beat * (1 - w) * (1 - k) + 5 * w - 7 * k; P, CY = "#e0408a", "#4fe0ff"
+    walker(s, t, 29, 45 + b, 6, 6, 3, "#3a3458", "#fff0d8", 11, 8, still=w or k); [s.rect(x, 55, 6, 1, P) for x in ((19, 36) if w or k else ())]
+    for d in (-1, 1): x = 31 + d * 27; h = S(t * TAU * d) * 3 - 12 * k + 3 * w; s.limb(31 + d * 21, 35 + b, x, 39 + b + h, 2.4, 2.2, "#3a3458"); s.blob(x, 40 + b + h, 3.4, 3.2, "#fff0d8")
+    s.limb(14, 20 + b, 18, 11 + b, 2, 2, MET); s.limb(18, 11 + b, 44, 11 + b, 2, 2, LT); s.limb(44, 11 + b, 48, 20 + b, 2, 2, MET); a = S(t * TAU) * 3; s.line(50, 19 + b, 56 + a, 3 + b, LT); s.blob(56 + a, 2 + b, 2, 2, "#ffc93c", .3)
+    s.plate(7, 18 + b, 49, 28, mix(P, INK, .35)); s.plate(7, 18 + b, 49, 26, P); s.rect(8, 19 + b, 47, 2, "#ffb0d8"); s.rect(8, 40 + b, 47, 3, "#5a1a4a")
+    [s.rect(10 + q * 4, 41 + b, 2, 1, CY if (q + int(t * 6)) % 3 else W) for q in range(11)]
+    pop = 1.6 * beat * (1 - w) - 2 * w + 3.4 * k
+    for x in (18, 45):  # the speakers are its eyes
+        s.blob(x, 31 + b, 9.6 + max(0, pop) * .4, 9.6 + max(0, pop) * .4, "#2b2440"); s.blob(x, 31 + b, 7.6 + pop * .5, 7.6 + pop * .5, "#6a5a90" if not (w or k) else "#ff7a5a", -.1); s.blob(x + 1, 31 + b, 4.2 + pop * .4, 4.2 + pop * .4, W if not k else "#fff6a0", .4); s.rect(x + 1, 29.5 + b, 3, 4, INK); s.px(x + 1, 29 + b, W)
+    s.line(9, 21 + b, 24, 25 + b + 2 * w, "#3a1030", 3); s.line(54, 21 + b, 39, 25 + b + 2 * w, "#3a1030", 3)
+    s.plate(27, 21 + b, 10, 6, INK); [s.rect(28 + q * 3, 26 + b - h, 2, h, (CY, "#ffe27a", "#ff8a5a")[q]) for q, h in enumerate((1 + int(3 * beat), 1 + int(3 * abs(S(t * TAU * 2 + 1))), 1 + int(3 * abs(S(t * TAU * 2 + 2)))))]  # level meters
+    o = 3 + 5 * k; s.rect(27, 31 + b, 10, 5 + o, INK); s.rect(28, 31 + b, 8, 2, "#fff6e0"); s.rect(28, 34 + b + o, 8, 1, "#fff6e0"); [s.rect(29 + q * 4, 32.5 + b + o * .4, 2, 2, CY) for q in range(2)]  # tape deck grin
+    if w: [s.line(x0, y0 + b, x1, y1 + b, "#ffe27a", 2) for x0, y0, x1, y1 in ((4, 14, 9, 17), (58, 14, 53, 17), (31, 3, 31, 7))]
+    if k:
+        for d in (-1, 1):
+            for q in range(2): r = 7 + q * 6 + 5 * (1 - k); [s.rect(31 + d * (24 + C(z / 9) * r * .8), 31 + b + S(z / 9) * r * 1.5, 2, 2, (CY, "#fff6a0")[q]) for z in range(-9, 10)]
+    return s
+
+
 # ---------------------------------------------------------------- bosses
 def big(): return Fine(160, 160, 8)
 def Warden(t, w, k):  # a walking jail, someone is still inside
@@ -370,11 +418,11 @@ def MotherThorn(t, w, kk):  # a rose that eats people
         for j in range(1, 11): a = j / 10; q = (82 + d * (a * (56 - 14 * w + 2 * kk) + S(t * TAU + j * .5) * 3), 104 - S(a * 2.6) * 34 - 26 * a * w + 14 * a * kk + a * 16); s.limb(*p, *q, 5.4 - a * 2, 5.2 - a * 2, G); (s.poly("#d8f08a", (q[0], q[1] - 3), (q[0] + d * 3, q[1] - 10), (q[0] + 3, q[1] - 2)) if j % 3 == 0 else None); p = q
         o = 4 + 2 * S(t * TAU * 2) + 6 * w; s.blob(p[0] + d * 5, p[1] - o * .5, 11, 7, "#4fc05a", .05, lambda X, Y, y=p[1]: Y < y); s.blob(p[0] + d * 5, p[1] + o * .5 + 1, 10, 6, "#c02a50", 0, lambda X, Y, y=p[1]: Y > y + 1); [s.poly("#fff6d0", (p[0] + d * 5 - 8 + k * 5, p[1] - 1), (p[0] + d * 5 - 5 + k * 5, p[1] - 1), (p[0] + d * 5 - 6.5 + k * 5, p[1] + 4)) for k in range(4)]
     s.limb(82, 132, 80 + sw, 84, 13, 10, G); [s.poly("#d8f08a", (x + sw * .5, y), (x + d * 9 + sw * .5, y - 5), (x + sw * .5, y + 5)) for x, y, d in ((70, 118, -1), (94, 110, 1), (71, 100, -1), (92, 94, 1))]
-    cx, cy = 80 + sw, 54
-    op = 1 + .05 * S(t * TAU) - .16 * w + .1 * kk
+    cx, cy = 80 + sw, 54 + 7 * w + 5 * kk
+    op = 1 + .05 * S(t * TAU) - .3 * w + .13 * kk
     for q in range(5): an = q / 5 * TAU + .3; s.poly("#24703a", (cx + C(an) * 30, cy + S(an) * 28), (cx + C(an + .16) * 50 * op, cy + S(an + .16) * 46 * op), (cx + C(an + .34) * 30, cy + S(an + .34) * 28))  # green behind the bloom
     for n, r0, ln, wd, col, off in ((6, 10, 47, 21, "#b01c58", .26), (6, 8, 37, 17, "#d62e74", .78), (5, 6, 28, 14, "#f55c98", .3)):
-        for q in list(range(0, n, 2)) + list(range(1, n, 2)): petal(s, cx, cy, q / n * TAU + off + S(t * TAU + q) * .035 - .2 * w, r0, ln * op, wd, col, .22 * S(t * TAU + q * 1.7) + .3 * w)
+        for q in list(range(0, n, 2)) + list(range(1, n, 2)): petal(s, cx, cy, q / n * TAU + off + S(t * TAU + q) * .035 - .4 * w, r0, ln * op, wd, col, .22 * S(t * TAU + q * 1.7) + .3 * w)
     s.blob(cx, cy, 22, 20, "#5a1030"); o = (1.5 * S(t * TAU * 2) if not wind else 0) - 1 + 5 * max(w, kk); s.blob(cx + 2, cy + 6, 17 + o * .4, 11 + o, "#2a0414", -.5)
     for k in range(9): a = math.pi * (.08 + k * .105); s.poly("#fff6d0", (cx + 2 + C(a) * (17 + o * .4) - 3, cy + 6 - S(a) * (11 + o)), (cx + 2 + C(a) * (17 + o * .4) + 3, cy + 6 - S(a) * (11 + o)), (cx + 2 + C(a) * 9, cy + 6 - S(a) * 3)); s.poly("#e8d8a8", (cx + 2 + C(a) * (17 + o * .4) - 3, cy + 6 + S(a) * (11 + o)), (cx + 2 + C(a) * (17 + o * .4) + 3, cy + 6 + S(a) * (11 + o)), (cx + 2 + C(a) * 9, cy + 6 + S(a) * 4))
     for x, y, r in ((-14, -12, 5), (-2, -17, 6), (11, -14, 5), (19, -6, 3.6)): s.blob(cx + x, cy + y, r, r, "#d8ff5a" if not wind else "#ff4a4a", .35); s.blob(cx + x + 1, cy + y, r * .35, r * .7, INK, -1)
@@ -452,7 +500,7 @@ def worm_mound(t):  # something big moving just under the floor
 
 
 
-SMALL = [Chaser, Shooter, Charger, Exploder, Sludge, Spitter, Dealer, Roller, Thorn, Buzzer, Drifter, Orbiter, Scarab, Stinger, Prickler]
+SMALL = [Chaser, Shooter, Charger, Exploder, Sludge, Spitter, Dealer, Roller, Thorn, Buzzer, Drifter, Orbiter, Scarab, Stinger, Prickler, Icebox, Boombox]
 BOSSES = [Warden, Grinder, Motherboard, RatKing, LadyLuck, MotherThorn, Stowaway, SandWorm]
 NAMES = [f.__name__ for f in SMALL + BOSSES]
 MOVE, WIND = 6, ((0, .45), (.33, .85), (.66, 1))

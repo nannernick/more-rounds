@@ -201,6 +201,25 @@ def p_holster(s):  # leather holster with a small pistol
 for name in ("Heavy", "Vented", "Needle", "Bayonet", "Extended", "Quick", "Hollow", "Leech", "Stock", "Tape", "Coil", "Holster"):
     s = Spr(26); o = Spr(24); F["p_" + name.lower()](o); s.paste(o, 1, 1); add("part_" + name, s.outline().thick())
 
+# ---------------------------------------------------------------- shop goods, same size as the item art
+def sh_item(s):  # taped-up box with a question mark
+    s.box(4, 13, 32, 24, "#a8653a", "#d99a66", "#6b3a20"); poly(s, "#8a4f2a", (4, 13), (9, 5), (31, 5), (36, 13)); poly(s, "#c98a5a", (5, 12), (9, 6), (18, 6), (17, 12)); s.rect(17, 5, 6, 32, "#e8d8a0"); s.rect(17, 5, 1, 32, W); s.rect(4, 13, 32, 1, "#5a2c14")
+    s.box(9, 17, 22, 17, "#5a2c14", "#3a1a0a", "#8a4f2a"); s.grid(13, 18, ["..GGGGGG..", ".GGllllGG.", ".GG....GG.", ".......GG.", ".....GGG..", "....GGG...", "....GG....", "..........", "....GG....", "....GG...."], {"G": G, "l": gl})
+    for x, y in ((3, 6), (35, 4), (38, 18)): s.line(x - 1, y, x + 1, y, gl); s.line(x, y - 1, x, y + 1, gl)
+def sh_upgrade(s):  # wrench over a bolt, with an arrow up
+    s.oval(28, 11, 10, 10, M); s.oval(27, 10, 8, 8, "#b4bccb"); poly(s, "#00000000", (29, 11), (24, 0), (40, 0), (40, 8)); s.oval(28, 11, 4, 4, "#00000000")
+    for i in range(20): s.rect(21 - i, 16 + i, 7, 2, "#b4bccb"); s.rect(21 - i, 16 + i, 2, 1, W); s.rect(26 - i, 16 + i, 2, 2, D)
+    s.oval(6, 34, 5, 5, M); s.oval(6, 34, 2, 2, INK); poly(s, "#4dff7a", (30, 22), (39, 31), (34, 31), (34, 38), (26, 38), (26, 31), (21, 31)); poly(s, "#c8ffd8", (30, 22), (34, 26), (26, 31), (22, 31)); s.rect(26, 36, 9, 2, "#1fa84e")
+def sh_repair(s):  # meat can, lid peeled open
+    s.box(6, 14, 28, 23, "#d8dee8", W, M); s.oval(20, 14, 14, 5, M); s.oval(20, 14, 12, 3.6, "#c8485a"); s.oval(17, 13, 6, 1.6, rl); s.oval(20, 37, 14, 2, M); s.rect(6, 18, 28, 15, R); s.rect(6, 18, 3, 15, rl); s.rect(31, 18, 3, 15, r)
+    s.rect(18, 20, 5, 11, W); s.rect(15, 23, 11, 5, W); poly(s, "#b4bccb", (30, 12), (33, 1), (39, 3), (36, 14)); s.line(33, 2, 31, 11, W); s.oval(36, 3, 2.4, 2.4, G); s.oval(36, 3, 1, 1, INK)
+def sh_secondary(s):  # green army crate with a gun sticking out
+    s.box(8, 6, 20, 6, M, L, D); s.box(26, 4, 5, 9, D, M, INK); s.rect(12, 3, 7, 3, D); s.oval(31, 8, 1.4, 2.6, INK); poly(s, "#7a4a2a", (9, 11), (15, 11), (13, 17), (7, 17))
+    s.box(3, 14, 34, 23, "#4f6b3a", "#8fb06a", "#28381c"); s.rect(3, 20, 34, 2, "#28381c"); s.rect(4, 22, 32, 1, "#6f8f4c"); s.box(15, 17, 10, 9, G, gl, g); s.rect(19, 20, 2, 4, INK)
+    for x in (5, 31): s.rect(x, 14, 3, 23, "#3a5228"); s.rect(x, 14, 1, 23, "#7a9a55")
+    [poly(s, G if k % 2 else INK, (9 + k * 4, 34), (13 + k * 4, 34), (15 + k * 4, 30), (11 + k * 4, 30)) for k in range(4)]
+for name in ("Item", "Upgrade", "Repair", "Secondary"): s = Spr(40); F["sh_" + name.lower()](s); add("big_" + name, s.outline().thick())
+
 # ---------------------------------------------------------------- lighting and new effects
 import random
 s = Spr(64)

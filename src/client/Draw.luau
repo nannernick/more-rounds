@@ -159,13 +159,26 @@ Draw.limit = 1500
 local EXTRA: { [string]: boolean } = { px = true, puff = true, glow = true, spark = true, casing = true, ray = true }
 local NONE: { [string]: any } = {}
 
--- x, y is the sprite's center. o: frame (from 1), flip, rot (degrees), scale, sx, sy, tint, alpha, white (silhouette), skin
+function Draw.size(name: string): Vector2
+	return Vector2.new(Art.Frames[name][2], Art.Frames[name][3])
+end
+
+function Draw.frames(name: string): number
+	return (#Art.Frames[name] - 3) // 2
+end
+
+-- x, y is the sprite's center. o: frame (from 1), flip, rot (degrees), scale, sx, sy, tint, alpha, white (silhouette), skin,
+-- cut { columns, rows, index from 0 }: only that piece of the picture, with x, y as the piece's center
 function Draw:sprite(name: string, x: number, y: number, z: number, o: any?)
 	local art = Art.Frames[name]
 	if not art then
 		error(`no sprite called {name}`)
 	end
 	local opt = o or NONE
+	if opt.cut then
+		self:piece(art, x, y, z, opt)
+		return
+	end
 	local sheet, w, h = art[1], art[2], art[3]
 	-- Sheets 3 and up hold players and enemies at double resolution.
 	local scale = (opt.scale or 1) * (if sheet >= 3 then 0.5 else 1)
@@ -215,6 +228,46 @@ function Draw:sprite(name: string, x: number, y: number, z: number, o: any?)
 		w, h = w * shrink, h * shrink
 		label.ImageRectOffset = Vector2.new(if flip then fx + w else fx, fy)
 		label.ImageRectSize = Vector2.new(if flip then -w else w, h)
+	end
+	self:place(item, x, y, dw, dh, z, rot, opt.tint or WHITE, alpha, "ImageLabel")
+end
+
+-- All pieces from one sheet share their labels.
+function Draw:piece(art: any, x: number, y: number, z: number, opt: any)
+	local sheet = art[1]
+	local cols, rows, i = opt.cut[1], opt.cut[2], opt.cut[3]
+	local cx, cy = i % cols, i // cols
+	local x0, y0 = math.floor(art[2] * cx / cols), math.floor(art[3] * cy / rows)
+	local w, h = math.floor(art[2] * (cx + 1) / cols) - x0, math.floor(art[3] * (cy + 1) / rows) - y0
+	local scale = (opt.scale or 1) * (if sheet >= 3 then 0.5 else 1)
+	local dw, dh, rot, alpha = w * scale * (opt.sx or 1), h * scale * (opt.sy or 1), opt.rot or 0, opt.alpha or 1
+	if self:hidden(x, y, dw, dh, rot, alpha) then
+		return
+	end
+	local white, skin = opt.white, opt.skin
+	local kind = if white then "white" else skin or "color"
+	local pool = poolIn(self, self.plain, `cut{sheet}{kind}`, "ImageLabel")
+	if pool.version ~= Sheet.version then
+		pool.version = Sheet.version
+		pool.content, pool.shrink = Sheet.get(sheet, kind)
+	end
+	local content, shrink = pool.content, pool.shrink
+	if not content then
+		return
+	end
+	local item = self:take(pool)
+	local label = item.label
+	if item.content ~= content then
+		item.content = content
+		item.fx = nil
+		label.ImageContent = content
+	end
+	local frame = (math.max(1, math.floor(opt.frame or 1)) - 1) % ((#art - 3) // 2)
+	local fx, fy, flip = art[4 + frame * 2] + x0, art[5 + frame * 2] + y0, opt.flip or false
+	if item.fx ~= fx or item.fy ~= fy or item.w ~= w or item.h ~= h or item.flip ~= flip then
+		item.fx, item.fy, item.w, item.h, item.flip = fx, fy, w, h, flip
+		label.ImageRectOffset = Vector2.new((if flip then fx + w else fx) * shrink, fy * shrink)
+		label.ImageRectSize = Vector2.new((if flip then -w else w) * shrink, h * shrink)
 	end
 	self:place(item, x, y, dw, dh, z, rot, opt.tint or WHITE, alpha, "ImageLabel")
 end

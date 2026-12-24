@@ -452,6 +452,7 @@ RunService.Heartbeat:Connect(function(dt)
 				p.dirty = false
 				s.stateAt = os.clock()
 				net:FireClient(plr, "state", sim:playerState(p))
+				plr:SetAttribute("Hp", p.hp / p.maxHp) -- for teammates' HUDs
 			end
 		end
 	end

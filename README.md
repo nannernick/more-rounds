@@ -17,12 +17,12 @@ To test co-op, use Studio's Test tab with 2-4 players and a local server.
 ## Sound and music
 Roblox only plays audio you have uploaded, so this is a one-time job:
 1. Go to create.roblox.com > Creations > Development Items > Audio > Upload Asset.
-2. Upload the 12 `.ogg` files from `audio/`.
+2. Upload the 13 `.ogg` files from `audio/`.
 3. Copy each asset id into `src/shared/AudioIds.luau`.
 
 Upload from the same account or group that owns the game, or the sounds will not be allowed to play in it. Until then effects use Roblox's built-in sounds and there is no music.
 
-`effects.ogg` holds every effect. Each song file holds a calm and a combat version of the same loop, which the game fades between. To change them, edit `audio/sfx.py` or `audio/music.py` and run `python3 audio/build.py` (needs numpy and ffmpeg), then upload the changed file again.
+`effects.ogg` and `effects2.ogg` hold every effect; until the second one is uploaded, older sounds stand in for the ones in it. Each song file holds a calm and a combat version of the same loop, which the game fades between. To add an effect or change a song, edit `audio/sfx2.py` or `audio/music.py` and run `cd audio && python3 build.py` (needs numpy and ffmpeg). It leaves files that already have an id alone. To change one of those, run `python3 build.py <name> --again`, upload the new file and replace its id.
 
 ## Controls
 | Action | Keyboard | Gamepad | Touch |
@@ -30,10 +30,10 @@ Upload from the same account or group that owns the game, or the sounds will not
 | Move | WASD | Left stick | Left thumbstick |
 | Aim / shoot | Mouse / hold left click | Right stick (R2 also fires) | Drag right side |
 | Dash | Space or Shift | A or LT | DASH |
-| Ability | Q | LB | Q |
-| Secondary | E or right click | RB | E |
+| Ability | Q | LB | Its icon |
+| Secondary | E or right click | RB | Its icon |
 | Reload | R | B | R |
-| Interact | F | X | GRAB |
+| Interact | F | X | Gold button |
 | Taunt | T | D-pad up | |
 | Gun setup (read only during a run) | G, or click the gun | D-pad down | tap the gun |
 | Pause | P or Tab | Y | II |
@@ -43,6 +43,8 @@ Point at anything you carry (hold on touch) to read what it does.
 Playing alone, pausing freezes the game. In co-op the menu opens but the fight goes on.
 
 **Timed reload:** press R to reload, then R again while the marker is in the gold window. It finishes instantly and that magazine does 30% more damage. Miss and it jams until the normal reload ends.
+
+**Things that work together:** Drum Mag rewards the last third of a magazine, or a gun close to overheating. Tetanus counts as fully hot during Lockdown. Drill Bits add damage for every enemy a bullet already went through. Tuning Fork spreads fire and chill. Brass Knuckles count for dashes and Shotgun Blast.
 
 ## Characters
 | Coin | Gun | Ability | Core parts |
@@ -60,10 +62,10 @@ Playing alone, pausing freezes the game. In co-op the menu opens but the fight g
 |---|---|---|---|
 | 1 | The Foundry | The Grinder | Scuttler, Gunner, Volatile, Rammer |
 | 2 | Toxic Sewer | The Rat King | Sludge (splits in two), Sewer Rat (lobs over cover) |
-| 3 | Buried Temple (desert) | Old Swallower, a sand worm | Scarab (rushes), Prickler (five needles), Stinger (lobs venom) |
-| 4 | Cold Storage | Motherboard | |
-| 5 | Haunted Casino | Lady Luck | Dealer (three cards), Bad Roll (charges three times) |
-| 6 | The Strip | The Warden | |
+| 3 | Buried Temple (desert) | Old Swallower, a sand worm | Scarab (rushes), Prickler (five needles), Stinger (three globs in a row) |
+| 4 | Cold Storage | Motherboard | Freezer (breathes a cone that slows you) |
+| 5 | Haunted Casino | Lady Luck | Dealer (deals three cards), Bad Roll (charges three times) |
+| 6 | The Strip | The Warden | Boombox (speeds up everyone near it) |
 | 7 | Overgrown Greenhouse | Mother Thorn | Flytrap (rooted, thorns through the floor), Hornet |
 | 8 | Space Station | The Stowaway | Drifter (blinks next to you), Watcher (beam) |
 
@@ -75,7 +77,7 @@ Each zone has its own floor hazard: steam vents, slime or quicksand that slows, 
 - A run is one chapter: 5 floors in one zone. Floors 1-4 end with a random smaller boss, floor 5 with the zone's own.
 - Beating a chapter ends the run and unlocks starting from the next one. Past the last zone they repeat, harder.
 - Starting later gives an item choice for every floor you skipped, up to 8.
-- Each floor is a random map with combat rooms (two waves each), one item room, one shop and one boss.
+- Each floor is a random map with combat rooms (two or three waves each, up to four in a Swarm), one item room, one shop and one boss.
 - One room per floor has a twist, marked on its door and the map: Swarm, Bounty, Volatile or Blackout. Clearing it pays 6 extra scrap.
 - Red barrels blow up when shot. Pits stop feet, not bullets.
 - Pause and click a cleared room on the map to teleport there. In co-op the team gets 4 seconds first, same as at a door.
@@ -127,6 +129,7 @@ src/client/
   Main.client   Frame loop, aiming, server events
   Draw, Sheet   Sprite renderer and art loading      Art, ArtSheet*   Generated, do not edit
   World, Bullets, Fx, View                           Everything in the room
+  Decor         How rooms look: floor, walls, doors, cover, pits, decoration
   Gun, GunArt   Ammo, reload and heat prediction; drawing guns with their parts
   Music, Sfx    Song choice and mixing, sound effects
   Tip           Description cards
@@ -138,10 +141,11 @@ The client shows shots instantly and reports hits. The server checks ammo, heat,
 
 ## Common changes
 - **Difficulty:** `Run.luau`. `CountBase` and `HpPerFloor` within a chapter, `HpPerChapter` between them, and `Nightmare`
-- **New chapter:** add a zone to `Zones.luau`, its look to `THEMES` in `art/world.py`, its song to `audio/music.py` and its boss to `Bosses` in `Run.luau`
+- **New chapter:** add a zone to `Zones.luau`, its look to `art/zones.py` and `STYLE` in `Decor.luau`, its song to `audio/music.py` and its boss to `Bosses` in `Run.luau`
 - **Gun feel:** `Cores.luau`. Reload window: `PerfectFrom` and `PerfectTo` in `Tuning.luau`
 - **Part strength and drop odds:** `Parts.luau`
-- **New enemy:** a function in `art/creatures.py` and a line in `Enemies.luau`. `python3 art/creatures.py 3 Name` previews every pose
+- **New enemy:** a function in `art/creatures.py` and a line in `Enemies.luau`. `python3 art/creatures.py 3 Name` previews every pose. Add it to a zone in `Zones.luau` with a role
+- **What rooms are made of:** `Mixes` and `ModMixes` in `Run.luau`; `cost` and `most` of each enemy in `Enemies.luau`
 - **New room:** add boxes to `Rooms.luau` (edges on multiples of 4). Add "wall" for part of the building or "pit" for a hole
 
 ## Tests
@@ -150,6 +154,8 @@ Needs [Lune](https://github.com/lune-org/lune).
 lune run tests/rules.luau          # cheating is rejected; reload, heat, items, parts and drop odds work
 lune run tests/save.luau           # nothing is lost or counted twice when saving fails
 lune run tests/run.luau 30         # bots play full runs and print win rates
+lune run tests/run.luau 12 7       # every character in one chapter
+lune run tests/audit.luau 7 5      # damage of every item, part, secondary and ability in chapter 7, floor 5. Run it after changing numbers
 lune run tests/integration.luau    # real client + server scripts through 12 shortened runs covering every chapter (about 6 minutes), saves frames
 lune run tests/integration.luau Fire 3   # one character in one chapter, 20 seconds
 python3 tests/shots.py shots       # turns those frames into PNG screenshots

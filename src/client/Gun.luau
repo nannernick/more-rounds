@@ -81,7 +81,7 @@ function Gun.step(dt: number, firing: boolean): boolean
 	if locked then
 		Gun.heat, Gun.overheatUntil = 0, 0
 	elseif Gun.heat > 0 and now - Gun.lastShot > T.HeatCoolDelay then
-		Gun.heat = math.max(0, Gun.heat - T.HeatCool * dt)
+		Gun.heat = math.max(0, Gun.heat - (s.cool or T.HeatCool) * dt)
 	end
 	Gun.spin = math.clamp(Gun.spin + (if firing and now >= Gun.overheatUntil then dt * 5 else -dt * 2), 0, 1)
 	if not firing or now < Gun.nextShot or now < Gun.overheatUntil or Gun.reloadAt then
@@ -104,7 +104,7 @@ function Gun.step(dt: number, firing: boolean): boolean
 			if Game.state.unique == "Meltdown" then
 				Gun.heat = 40
 			else
-				Gun.heat, Gun.overheatUntil = 0, now + T.OverheatTime
+				Gun.heat, Gun.overheatUntil = 0, now + s.overheat
 				Sfx.play("overheat")
 			end
 		end

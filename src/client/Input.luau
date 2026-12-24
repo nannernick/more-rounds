@@ -31,8 +31,8 @@ local mouseDown, triggerDown = false, false
 -- Shown on the controls page: { action, keyboard, gamepad, touch }
 Input.guide = {
 	{ "MOVE", "WASD", "LEFT STICK", "LEFT THUMB" }, { "AIM", "MOUSE", "RIGHT STICK", "RIGHT THUMB" }, { "SHOOT", "LEFT CLICK", "R2 OR AIM", "AIM" },
-	{ "DASH", "SPACE / SHIFT", "A OR L2", "DASH" }, { "ABILITY", "Q", "LB", "Q" }, { "SECONDARY", "E / RIGHT CLICK", "RB", "E" },
-	{ "RELOAD", "R", "B", "R" }, { "INTERACT", "F", "X", "GRAB" }, { "TAUNT", "T", "D-PAD UP", "-" }, { "GUN SETUP", "G", "D-PAD DOWN", "PAUSE MENU" }, { "PAUSE", "P / TAB", "Y", "II" },
+	{ "DASH", "SPACE / SHIFT", "A OR L2", "DASH" }, { "ABILITY", "Q", "LB", "ITS ICON" }, { "SECONDARY", "E / RIGHT CLICK", "RB", "ITS ICON" },
+	{ "RELOAD", "R", "B", "R" }, { "INTERACT", "F", "X", "GOLD BUTTON" }, { "TAUNT", "T", "D-PAD UP", "-" }, { "GUN SETUP", "G", "D-PAD DOWN", "TAP THE GUN" }, { "PAUSE", "P / TAB", "Y", "II" },
 }
 local aimTouch: InputObject? = nil
 local menuTouch: InputObject? = nil

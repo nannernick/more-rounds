@@ -158,6 +158,9 @@ Input.action = function(name: string)
 		end
 		return
 	end
+	if Game.menuOpen and Input.mode == "gamepad" and Menu.pad(name) then
+		return
+	end
 	if not Game.canAct() or Game.menuOpen or not root or not humanoid then
 		return
 	end
@@ -171,9 +174,7 @@ Input.action = function(name: string)
 			World.actor(me).dashAt = lastDash
 			send("dash", dashDir.X, dashDir.Z)
 			Sfx.play("dash")
-			for _ = 1, 3 do
-				Fx.puff(Game.pos.X + math.random() - 0.5, Game.pos.Z + 2, nil, 0.8)
-			end
+			Fx.dash(Game.pos.X, Game.pos.Z, dashDir.X, dashDir.Z, Game.color(Game.state.core))
 		end
 	elseif name == "ability" then
 		send("ability")
@@ -283,15 +284,22 @@ local function updateGun(dt: number)
 	World.actor(me).shotAt = Clock.now()
 	Fx.casing(px, pz, if math.cos(a) >= 0 then 1 else -1)
 	Sfx.play(if s.unique == "Dragon" or s.unique == "Railgun" then "shot_" .. s.unique else "shot_" .. s.core)
-	View.addShake(if s.stats.interval < 0.2 then 0.12 else 0.42)
-	if View.shake > 0.55 and s.stats.interval < 0.2 then
-		View.shake = 0.55
-	end
 end
 
 ---------------------------------------------------------------- server events
 
 local on: { [string]: (any) -> () } = {}
+
+-- Plays something after `time`, unless the game is paused, the room changes or the warning `id` is called off first.
+local function later(time: number, id: number?, play: () -> ())
+	local done = false
+	Fx.run(time + 0.25, function(_, t)
+		if not done and t * (time + 0.25) >= time then
+			done = true
+			play()
+		end
+	end, id)
+end
 
 function on.phase(info: any)
 	local old = Game.phase
@@ -331,7 +339,8 @@ function on.phase(info: any)
 	local mod = info.phase == "combat" and info.mod and Game.Rooms.Mods[info.mod]
 	if mod then
 		Hud.say(mod.name, 2, hex(mod.color), mod.desc)
-		Sfx.play("boss_phase", 0.5)
+		Sfx.play(if info.mod == "Blackout" then "blackout" else "twist")
+		Music.dip(0.7, 0.5)
 	end
 	Game.leaving = nil
 	if info.phase == "combat" and info.kind == "boss" then
@@ -339,6 +348,7 @@ function on.phase(info: any)
 		Sfx.play("boss_in")
 		Music.dip(1.2)
 	elseif info.phase == "lobby" then
+		Sfx.stop()
 		Menu.results = nil
 		table.clear(Game.cores)
 		table.clear(Game.downed)
@@ -354,7 +364,6 @@ function on.sync(d: any)
 	on.phase(d.phase)
 	for _, e in d.enemies do
 		World.add(e)
-	Sfx.play("spawn")
 	end
 	for _, pk in d.pickups do
 		Game.pickups[pk.id] = pk
@@ -424,6 +433,9 @@ function on.xp(d: any)
 	if d.up then
 		Fx.float(`LEVEL {d.level}!`, Game.pos.X, Game.pos.Z - 4, hex("#ffc93c"))
 		Sfx.play("level")
+		Fx.levelUp(function()
+			return Game.pos.X, Game.pos.Z
+		end)
 	end
 end
 
@@ -459,7 +471,7 @@ end
 
 function on.spawn(e: any)
 	World.add(e)
-	Sfx.play("spawn")
+	Sfx.play("spawn", nil, nil, e.x, e.z)
 end
 
 function on.die(d: any)
@@ -469,7 +481,13 @@ function on.die(d: any)
 		Sfx.play("boss_die")
 		Music.dip(2.4)
 	else
-		Sfx.play(if e and (e.elite or e.kind == "Charger") then "kill_big" else "kill")
+		Sfx.play(if e and (e.elite or e.kind == "Charger") then "kill_big" else "kill", nil, nil, d.x, d.z)
+		if e and e.trait == "bomb" then
+			Sfx.play("bomber", nil, nil, d.x, d.z)
+			later(0.8, nil, function()
+				Sfx.play("boom", 0.8, nil, d.x, d.z)
+			end)
+		end
 	end
 end
 
@@ -477,7 +495,7 @@ function on.warp(d: any)
 	local e = World.enemies[d.id]
 	if e then
 		e.samples = {}
-		Sfx.play("teleport", if e.def.boss then 1 else 0.5)
+		Sfx.play("teleport", if e.def.boss then 1 else 0.5, nil, e.x, e.z)
 	end
 end
 
@@ -490,7 +508,7 @@ function on.damage(list: { any })
 			if d[3] ~= "burn" then
 				World.flash(e)
 				if mine then
-					Sfx.play(if d[3] == "crit" then "crit" elseif e.flags // 16 % 2 == 1 then "shield" else "hit")
+					Sfx.play(if d[3] == "crit" then "crit" elseif e.flags // 16 % 2 == 1 then "shield" else "hit", nil, nil, e.x, e.z)
 				end
 			end
 		end
@@ -501,7 +519,7 @@ function on.shot(d: any)
 	if d.key ~= me then
 		local a = World.actor(d.key)
 		a.aim, a.shotAt = d.aim, Clock.now()
-		Sfx.play("shot_" .. d.core, 0.35)
+		Sfx.play("shot_" .. d.core, 0.35, nil, a.x, a.z)
 		Bullets.fire(d, false)
 	end
 end
@@ -523,13 +541,10 @@ function on.buff(d: any)
 	a.buff, a.buffAt, a.buffUntil = d.kind, Clock.now(), Clock.now() + d.time
 	if d.kind == "lockdown" then
 		View.addShake(0.8)
-		Sfx.play("lockdown")
+		Sfx.play("lockdown", if d.key == me then 1 else 0.6)
 		for _ = 1, 6 do
 			Fx.puff(a.x + math.random(-3, 3), a.z + 2, nil, 1)
 		end
-	end
-	if d.key == me then
-		Hud.say(string.upper(d.kind), 0.9, Game.color(Game.state.core))
 	end
 end
 
@@ -591,9 +606,32 @@ function on.noon(d: any)
 	Sfx.play("shot_Blood", if d.key == me then 0.9 else 0.4)
 end
 
+local wet: any = nil -- the last lump thrown: its landing makes its own sound
 function on.goo(d: any)
 	Fx.goo(d)
-	Sfx.play("enemy_shot")
+	Sfx.play("venom", nil, if d.style then 0.7 else 1, d.x1, d.z1)
+	later(d.time, nil, function()
+		Sfx.play("splat", nil, if d.style then 0.75 else 1, d.x2, d.z2)
+	end)
+	wet = d
+end
+
+-- A boombox dropped the bass: a wave rolls out and everyone it reached dances faster.
+function on.hype(d: any)
+	for _, id in d.ids do
+		local e = World.enemies[id]
+		if e then
+			e.hypeUntil = Clock.now() + d.time
+		end
+	end
+	for i = 0, 1 do
+		Fx.run(0.45 + i * 0.12, function(l, t)
+			local x, y = View.screen(d.x, d.z)
+			l:sprite("ring", x, y, 9, { scale = d.r * 8 / 64 * (1 - (1 - t) ^ 2), tint = hex(if i == 0 then "#ff5ab0" else "#4fe0ff"), alpha = 0.9 * (1 - t) })
+		end)
+	end
+	View.addShake(0.3)
+	Sfx.play("overcharge", 0.7)
 end
 
 -- Lady Luck's reels stop: the number of rings that are coming.
@@ -601,8 +639,57 @@ function on.jackpot(d: any)
 	local e = World.enemies[d.id]
 	if e then
 		e.roll, e.rollAt = d.n, Clock.now()
-		Sfx.play("rattle")
+		-- In step with World.drawReels.
+		Sfx.play("reels", nil, nil, e.x, e.z)
+		for k = 0, 2 do
+			later(0.35 + k * 0.22, nil, function()
+				Sfx.play("reel_stop", 0.8 + k * 0.1, 1 + k * 0.12, e.x, e.z)
+			end)
+		end
+		later(0.85, nil, function()
+			Sfx.play("jackpot", 0.55 + d.n * 0.15, 0.94 + d.n * 0.06)
+		end)
 	end
+end
+
+-- Her die tumbles over to you and shows how many spots will hit.
+function on.dice(d: any)
+	Sfx.play("rattle", 0.7)
+	Fx.run(d.time + 0.25, function(l, t)
+		local s = math.min(1, t * (d.time + 0.25) / (d.time * 0.7))
+		local x, y = View.screen(d.x1 + (d.x2 - d.x1) * s, d.z1 + (d.z2 - d.z1) * s)
+		l:sprite("shadow", x, y + 4, 10, { scale = 0.6, alpha = 0.4 })
+		l:sprite("die", x, y - 150 * s * (1 - s), 1597, { frame = if s < 1 then math.floor(s * 14) % 4 + 1 else d.n - 2, rot = s * 720, scale = 1.2, alpha = math.min(1, (1 - t) * 6) })
+	end)
+end
+
+-- A boss runs out of steam: stars go around its head while you can hit back.
+function on.daze(d: any)
+	local e = World.enemies[d.id]
+	if not e then
+		return
+	end
+	e.dazedUntil = Clock.now() + d.time
+	Sfx.play("overheat", 0.5)
+	Fx.run(d.time, function(l, t)
+		if World.enemies[d.id] ~= e then
+			return
+		end
+		local x, y = View.screen(e.x, e.z)
+		for i = 0, 3 do
+			local a = t * d.time * 5 + i * math.pi / 2
+			local back = math.sin(a) < 0
+			l:sprite("spark", x + math.cos(a) * 24, y - 42 + math.sin(a) * 6, if back then 1561 else 1600, { rot = a * 90, scale = if back then 0.6 else 0.85, tint = hex(if i % 2 == 0 then "#ffc93c" else "#ffffff"), alpha = math.min(1, (1 - t) * 5) })
+		end
+	end)
+end
+
+-- It ran into something, or came down hard.
+function on.crash(d: any)
+	Fx.ring({ x = d.x, z = d.z, r = d.r or 8, style = "enemy" })
+	Fx.burst(d.x, d.z, hex("#ffd9a0"), 18, 30)
+	View.addShake(1.4)
+	Sfx.play("boom")
 end
 
 -- The worm goes under or comes up.
@@ -616,14 +703,17 @@ function on.dig(d: any)
 		Fx.mark("splat", d.x, d.z, hex("#5a3f24"), 2.4, 0.5)
 		View.addShake(4)
 	end
-	Sfx.play(if d.up then "boom" else "door")
+	Sfx.play(if d.up then "worm_rise" else "worm_dig", nil, nil, d.x, d.z)
+	if d.up then
+		Music.dip(0.35, 0.5)
+	end
 end
 
 -- Quicksand: everything slides towards (x, z) for a while.
 local pull: any = nil
 function on.pull(d: any)
 	pull = { x = d.x, z = d.z, power = d.power, till = Clock.now() + d.time }
-	Sfx.play("charge")
+	Sfx.play("quicksand", nil, nil, d.x, d.z)
 	Fx.run(d.time, function(l, t)
 		local x, y = View.screen(d.x, d.z)
 		for i = 0, 5 do
@@ -633,9 +723,15 @@ function on.pull(d: any)
 	end)
 end
 
+local popped: any = nil -- the last barrel lit: the next blast there is its own
 function on.ring(d: any)
 	Fx.ring(d)
-	Sfx.play(if d.style == "Frost" then "ice" else "boom", if d.r and d.r < 7 then 0.5 else 1)
+	if popped and popped.x == d.x and popped.z == d.z then
+		Sfx.play("barrel_boom", nil, nil, d.x, d.z)
+		Music.dip(0.2, 0.55)
+	elseif d.style ~= "shock" or d.r > 5 then -- the small ones come with a teleport, which has its own sound
+		Sfx.play(if d.style == "Frost" then "ice" else "boom", if d.r and d.r < 7 then 0.5 else 1, nil, d.x, d.z)
+	end
 	View.addShake(0.35)
 end
 
@@ -662,6 +758,7 @@ function on.up(d: any)
 end
 
 function on.clear(d: any)
+	pull = nil
 	Bullets.clear(true)
 	Hud.say(if d.boss then "BOSS DOWN!" else "CLEAR", if d.boss then 2 else 0.9, hex("#4fd06b"))
 	Sfx.play("clear")
@@ -674,7 +771,7 @@ end
 function on.teleport()
 	View.slideX, View.slideY = 0, 0
 	fadeAt = Clock.now()
-	Sfx.play("start")
+	Sfx.play("warp")
 	for i = 1, 3 do
 		Fx.ring({ x = Game.pos.X, z = Game.pos.Z, r = 3 + i * 3, style = "Frost" })
 	end
@@ -682,11 +779,13 @@ end
 
 function on.bounty(d: any)
 	Fx.float(`+{d.amount} SCRAP`, Game.pos.X, Game.pos.Z, hex("#ffc93c"))
-	Sfx.play("buy")
+	later(0.35, nil, function() -- after the room's own fanfare
+		Sfx.play("bounty")
+	end)
 end
 
 function on.wave()
-	Sfx.play("spawn")
+	Sfx.play("wave")
 end
 
 function on.exit(d: any)
@@ -750,6 +849,7 @@ function on.part(d: any)
 			if not landed then
 				landed = true
 				View.addShake(0.4 + d.rarity * 0.25)
+				Music.dip(0.5 + d.rarity * 0.35, 0.4)
 				Sfx.play("drop_" .. ({ "common", "rare", "epic", "legendary", "legendary" })[d.rarity])
 				Fx.ring({ x = lx, z = lz, r = 5 + d.rarity * 2, style = "boom" })
 				Fx.burst(lx, lz, color, 8 + d.rarity * 6, 16)
@@ -813,8 +913,11 @@ function on.bossPhase(d: any)
 	Fx.ring({ x = d.x, z = d.z, r = 20, style = "enemy" })
 	View.addShake(1.2)
 	Sfx.play("boss_phase")
+	Music.dip(0.9, 0.35)
 	Game.bossPhase = d.phase
-	Hud.say(if d.phase == 3 then "MELTDOWN!" else "IT'S ANGRY!", 1.4, hex("#ff3d55"))
+	pull = nil
+	local boss = World.boss
+	Hud.say(if boss then boss.def.rage[d.phase - 1] else "IT'S ANGRY!", 1.4, hex(if boss then boss.def.color else "#ff3d55"))
 end
 
 function on.pickup(pk: any)
@@ -824,16 +927,23 @@ end
 -- You just got a secondary, from the shop or the floor.
 function on.weapon(d: any)
 	local w = Game.Secondaries[d.id]
-	Sfx.play("item")
+	Sfx.play("weapon")
+	if d.old then
+		later(0.4, nil, function()
+			Sfx.play("weapon_drop")
+		end)
+	end
 	showOff("icon_" .. d.id, hex("#ffc93c"), w.name, if d.old then `DROPPED {Game.Secondaries[d.old].name}` else nil, 1.6)
 	local card = Tip.secondary(d.id)
-	card.note = if Input.mode == "touch" then "USE IT WITH THE E BUTTON" else `USE IT WITH [{Input.label("secondary")}]`
+	card.note = if Input.mode == "touch" then "TAP ITS ICON TO USE IT" else `USE IT WITH [{Input.label("secondary")}]`
 	Hud.card(card)
 end
 
 function on.barrel(d: any)
 	local b = Game.barrels[d.id]
 	if b then
+		popped = b
+		Sfx.play("barrel_lit", nil, nil, b.x, b.z)
 		b.litAt = b.litAt or Clock.now()
 		Fx.run(0.18, function(_, t)
 			if t > 0.8 then
@@ -850,7 +960,7 @@ function on.vent(d: any)
 			v.at = Clock.now()
 		end
 	end
-	Sfx.play("burn")
+	Sfx.play(if Game.zone().hazard == "frost" then "vent_frost" else "vent", nil, nil, d.x, d.z)
 end
 
 function on.unpickup(d: any)
@@ -887,33 +997,96 @@ end
 
 function on.cast(d: any)
 	Fx.cast(d)
-	Sfx.play(({ Fire = "boom", Frost = "ice", Storm = "overcharge", Blood = "heal" })[d.core] or "lockdown")
+	Sfx.play(({ Fire = "boom", Frost = "ice", Storm = "overcharge", Blood = "heal" })[d.core] or "lockdown", if d.key == me then 1 else 0.6)
 	World.actor(d.key).castAt = Clock.now()
 end
 
 function on.arc(d: any)
 	Fx.arc(d.points, d.style)
 	if d.style == "shock" then
-		Sfx.play("zap")
+		Sfx.play("zap", nil, nil, d.points[#d.points - 1], d.points[#d.points])
 	end
 end
 
--- Enemy attacks: draw them, and give each its own sound.
-local function loud(draw: (any) -> (), sound: string): (any) -> ()
-	return function(d: any)
-		draw(d)
-		Sfx.play(sound)
+-- Enemy bullets: one sound for each volley, by what is flying.
+local SHOT: { [string]: string } = { needle = "needles", card = "card", chip = "card" }
+function on.bullets(list: { any })
+	Bullets.enemy(list)
+	local heard: { [string]: boolean } = {}
+	for _, b in list do
+		local sound = if b[7] > 1.5 then "saw" else SHOT[b[8]] or "enemy_shot"
+		if not heard[sound] then
+			heard[sound] = true
+			Sfx.play(sound, nil, nil, b[2], b[3])
+		end
 	end
 end
-on.bullets = loud(Bullets.enemy, "enemy_shot")
-on.warn = loud(Fx.warn, "warn")
-on.line = loud(Fx.line, "laser")
-on.lob = Fx.lob
-on.cone = Fx.cone
-on.wall = Fx.wall
-on.meteor = loud(Fx.meteor, "rain")
-on.turret = Fx.turret
-on.turretShot = Fx.turretShot
+
+function on.warn(d: any)
+	Fx.warn(d)
+	Sfx.play("warn", nil, nil, d.x, d.z)
+	-- Red ones land. The rest (blasts, vents, the worm, thrown lumps) make a sound of their own.
+	if d.danger and d.id and (d.r >= 10 or d.r < 5.6) then
+		if wet and wet.x2 == d.x and wet.z2 == d.z then
+			return
+		end
+		for _, v in Game.phase.vents or {} do
+			if v.x == d.x and v.z == d.z then
+				return
+			end
+		end
+		later(d.time, d.id, function()
+			Sfx.play(if d.r >= 10 then "slam" else "thud", nil, nil, d.x, d.z)
+		end)
+	end
+end
+
+function on.line(d: any)
+	Fx.line(d)
+	if d.beam then
+		-- The whine is 0.9 seconds long and ends as the beam fires.
+		local x = d.x + d.dx * d.len / 2
+		Sfx.play("beam_up", nil, 0.9 / d.time, x, d.z)
+		later(d.time, d.id, function()
+			Sfx.play("beam", nil, nil, x, d.z)
+		end)
+	end
+end
+
+function on.meteor(d: any)
+	Fx.meteor(d)
+	Sfx.play("rain", nil, nil, d.x, d.z)
+end
+
+function on.lob(d: any)
+	Fx.lob(d)
+	Sfx.play("lob", nil, nil, d.x1, d.z1)
+end
+
+function on.cone(d: any)
+	Fx.cone(d)
+	Sfx.play("blast", nil, nil, d.x, d.z)
+end
+
+function on.wall(d: any)
+	Fx.wall(d)
+	Sfx.play("wall_up", nil, nil, (d.x1 + d.x2) / 2, (d.z1 + d.z2) / 2)
+end
+
+function on.turret(d: any)
+	Fx.turret(d)
+	Sfx.play("turret_up", nil, nil, d.x, d.z)
+end
+
+function on.turretShot(d: any)
+	Fx.turretShot(d)
+	Sfx.play("turret_shot", nil, nil, d.x, d.z)
+end
+
+-- Whoever throws a secondary is seen throwing it.
+for _, name in { "lob", "cone", "wall", "turret" } do
+	on[name] = World.thrown(on[name])
+end
 
 net.OnClientEvent:Connect(function(name: string, data: any)
 	local f = on[name]
@@ -949,6 +1122,7 @@ local function stepMusic(dt: number)
 		end
 	end
 	Music.step(dt, song, heat, muffled, if p.nightmare and song ~= "menu" then 0.93 else 1)
+	Sfx.step(dt, if Clock.paused then 1 elseif s and s.down and song ~= "menu" then 0.6 else 0)
 end
 
 local camera = workspace.CurrentCamera
@@ -1019,7 +1193,7 @@ RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, 
 		Bullets.pending = {}
 	end
 	local max = Game.state and Game.state.stats.dashes or 1
-	Hud.dashes = math.min(max, Hud.dashes + dt / T.DashRecharge)
+	Hud.dashes = math.min(max, Hud.dashes + dt / (Game.state and Game.state.stats.recharge or T.DashRecharge))
 
 	Draw.drawn = 0
 	worldLayer:clear()
