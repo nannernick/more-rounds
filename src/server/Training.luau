@@ -136,7 +136,7 @@ return function(Sim: any)
 					t.tries += 1
 					note(self, "hot")
 				end
-				return t.tries >= 2 and p.overheatUntil <= self.time or t.peak >= 55 and p.overheatUntil <= self.time and p.heat < t.peak - 25
+				return t.tries >= 2 and p.overheatUntil <= self.time or t.peak >= 55 and p.overheatUntil <= self.time and p.heat < t.peak - 20
 			end,
 			finish = function(self)
 				self:clearTargets()

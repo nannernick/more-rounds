@@ -154,7 +154,7 @@ Input.action = function(name: string)
 		if page == "shop" then
 			Game.shopOpen = false
 			Sfx.play("ui")
-		elseif page ~= "arcade" and page ~= "choice" and page ~= "results" then
+		elseif page ~= "arcade" and page ~= "choice" and page ~= "offer" and page ~= "milestone" and page ~= "results" then
 			Menu.togglePause()
 		end
 		return

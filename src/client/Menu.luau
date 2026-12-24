@@ -1201,7 +1201,7 @@ local function results(l: any)
 	tallied = landed
 	if #rewards == 0 then
 		l:panel(rx, 58, rw, 60, 110, LINE, PLUM)
-		for i, line in { "NOTHING TO TAKE HOME", "BEAT A FLOOR'S BOSS FOR", "GUN PARTS AND TICKETS" } do
+		for i, line in { "NOTHING TO TAKE HOME", "BEAT A FLOOR'S BOSS FOR", "XP, TICKETS AND PARTS" } do
 			l:text(line, rx + rw / 2, 60 + i * 12, 120, if i == 1 then TEXT else DIM, { align = "c" })
 		end
 	end

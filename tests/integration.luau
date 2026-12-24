@@ -590,7 +590,12 @@ local function learn(screen: string, s: any, info: any): (number, number)
 	local cx = Draw.width / 2
 	local calm = now - learnAt > 0.7
 	if screen == "arcade" then
-		if not Menu.coinBusy() and calm then
+		if not Menu.coinBusy() and Menu.selected() ~= CORES[1] then
+			if frames % 20 == 0 then
+				press("D")
+				learnAt = now
+			end
+		elseif not Menu.coinBusy() and calm then
 			learnAt = now
 			if learned == 0 then
 				point(cx, Draw.height - 64) -- the coin, like anybody would
@@ -705,7 +710,7 @@ local function learn(screen: string, s: any, info: any): (number, number)
 			if again_ then
 				act("dash")
 			end
-		elseif step == "shoot" or step == "fight" or step == "heat" then
+		elseif step == "shoot" or step == "fight" or step == "heat" or step == "rage" then
 			local best, bestD = nil, 1e9
 			for _, e in World.enemies do
 				local d = math.sqrt((e.x - pos.X) ^ 2 + (e.z - pos.Z) ^ 2)
@@ -713,9 +718,10 @@ local function learn(screen: string, s: any, info: any): (number, number)
 					best, bestD = e, d
 				end
 			end
-			if best and not (step == "heat" and Gun.heat > 75) then
+			spots.cool = spots.cool or step == "heat" and Gun.heat > 75
+			if best and not spots.cool then
 				shootAt(best.x, best.z)
-				return go(best.x, best.z, 13)
+				return go(best.x, best.z, if s.stats.melee then 6 else 13)
 			end
 			shootAt()
 		elseif step == "reload" then
@@ -727,7 +733,7 @@ local function learn(screen: string, s: any, info: any): (number, number)
 			local _, b = next(Game.barrels)
 			if b then
 				shootAt(b.x, b.z)
-				return go(b.x, b.z, 17)
+				return go(b.x, b.z, if s.stats.melee then 5 else 17)
 			end
 		elseif step == "ability" then
 			if math.abs(pos.X) + math.abs(pos.Z) > 2 then
