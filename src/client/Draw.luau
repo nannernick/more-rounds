@@ -117,6 +117,14 @@ function Draw:place(item: any, x: number, y: number, w: number, h: number, z: nu
 	end
 end
 
+function Draw.size(name: string): Vector2
+	return Vector2.new(Art.Frames[name][2], Art.Frames[name][3])
+end
+
+function Draw.frames(name: string): number
+	return (#Art.Frames[name] - 3) // 2
+end
+
 -- x, y is the sprite's center. o: frame (from 1), flip, rot (degrees), scale, sx, sy, tint, alpha, white (silhouette), skin
 function Draw:sprite(name: string, x: number, y: number, z: number, o: any?)
 	local art = Art.Frames[name]

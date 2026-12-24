@@ -10,6 +10,7 @@ local Gun = require(script.Parent.Gun)
 local GunArt = require(script.Parent.GunArt)
 local Art = require(script.Parent.Art)
 local Sfx = require(script.Parent.Sfx)
+local Decor = require(script.Parent.Decor)
 local hex = Draw.hex
 
 local World = { enemies = {} :: { [number]: any }, boss = nil :: any, actors = {} :: { [any]: any } }
@@ -22,129 +23,30 @@ end
 
 ---------------------------------------------------------------- room
 
-local PI_KINDS: { [string]: string } = { start = "combat", combat = "combat", boss = "boss", item = "item", shop = "shop" }
-
 function World.theme(): number
 	return Game.zone().art
 end
 
 function World.drawRoom(l: any)
 	local info = Game.phase
-	local t = World.theme()
 	local cx, cy = View.x, View.y
 	local zone = Game.zone()
-	local seed = math.abs(info.x * 7 + info.y * 13 + info.floor * 5)
-	for ix = 0, 5 do
-		for iy = 0, 3 do
-			l:sprite("floor" .. t, cx - 160 + ix * 64, if iy == 3 then cy + 80 else cy - 80 + iy * 64, if iy == 3 then 1 else 2, { frame = (seed + ix * 3 + iy * 5 + ix * iy) % 4 + 1 })
-		end
-	end
-	for i = 0, 11 do
-		local pick = (seed + i * 5) % 7
-		l:sprite("wall" .. t, cx - 176 + i * 32, cy - 132, 3, { frame = if pick == 1 then 2 elseif pick == 4 then 3 else 1 })
-	end
-	-- The front wall covers the bottom of the last floor row.
-	for i = -13, 12 do
-		l:sprite("edge" .. t, cx + 8 + i * 16, cy + 120, 4)
-	end
-	for i = -10, 7 do
-		for _, side in { -1, 1 } do
-			l:sprite("edge" .. t, cx + side * 200, cy + i * 16, 4)
-		end
-	end
-	-- Soft shadow under the back wall.
-	l:rect(cx - 192, cy - 112, 384, 5, Color3.new(0, 0, 0), 4, 0.3)
-	local open = info.phase == "clear"
-	for dir, kind in info.doors do
-		local k = PI_KINDS[kind]
-		local frame = if open then 2 else 1
-		if dir == "N" then
-			l:sprite("door_" .. k, cx, cy - 132, 5, { frame = frame })
-		elseif dir == "S" then
-			l:sprite("gate_" .. k, cx, cy + 120, 5, { frame = frame, rot = 180 })
-		else
-			l:sprite("gate_" .. k, cx + (if dir == "E" then 200 else -200), cy, 5, { frame = frame, rot = if dir == "E" then 90 else -90 })
-		end
-		if open then
-			local bob = math.sin(Clock.now() * 6) * 2
-			local color = hex(if info.doorMods and info.doorMods[dir] then Game.Rooms.Mods[info.doorMods[dir]].color elseif kind == "boss" then "#ff3d55" elseif kind == "item" then "#ffc93c" elseif kind == "shop" then "#4fd06b" else "#ffffff")
-			local ax, ay, rot = 0, 0, 0
-			if dir == "N" then ax, ay, rot = 0, -104 - bob, 180 elseif dir == "S" then ax, ay, rot = 0, 104 + bob, 0 elseif dir == "E" then ax, ay, rot = 184 + bob, 0, -90 else ax, ay, rot = -184 - bob, 0, 90 end
-			l:sprite("arrow", cx + ax, cy + ay, 6, { rot = rot, tint = color })
-		end
-	end
-	for _, b in Game.boxes do
-		local x0, z0 = b[1] - b[3] / 2, b[2] - b[4] / 2
-		local px, py, pw, ph = cx + x0 * 4, cy + z0 * 4, b[3] * 4, b[4] * 4
-		if b[5] == "pit" then
-			-- A hole in the floor: lit far edge, something glowing at the bottom.
-			local glow = hex(zone.color)
-			l:rect(px, py, pw, ph, hex("#06040c"), 3)
-			l:rect(px, py, pw, 7, glow:Lerp(hex("#0d0a12"), 0.72), 4)
-			l:rect(px, py + 7, pw, 4, glow:Lerp(hex("#0d0a12"), 0.86), 4)
-			l:rect(px, py, pw, 1, glow:Lerp(hex("#0d0a12"), 0.3), 5)
-			l:rect(px, py + ph - 2, pw, 2, hex("#17121f"), 5)
-			l:rect(px, py, 2, ph, hex("#17121f"), 5)
-			l:rect(px + pw - 2, py, 2, ph, hex("#17121f"), 5)
-			if Settings.fancy == 1 then
-				for i = 1, math.floor(pw * ph / 700) + 2 do
-					local k = (Clock.now() * (0.12 + i % 3 * 0.05) + i * 0.37) % 1
-					l:rect(px + 5 + (i * 41) % (pw - 10), py + ph - 5 - k * (ph - 12), 1 + i % 2, 1 + i % 2, glow, 5, 0.7 * math.sin(k * math.pi))
-				end
-			end
-			continue
-		elseif b[5] == "wall" then
-			-- Part of the building.
-			l:rect(px - 2, py + ph, pw + 4, 5, Color3.new(0, 0, 0), 6, 0.35)
-			l:rect(px, py, pw, ph, hex("#0a0712"), 7)
-			for ix = 0, b[3] / 4 - 1 do
-				for iz = 0, b[4] / 4 - 1 do
-					if ix == 0 or iz == 0 or ix == b[3] / 4 - 1 or iz == b[4] / 4 - 1 then
-						l:sprite("edge" .. t, px + ix * 16 + 8, py + iz * 16 + 8, 8)
-					end
-				end
-			end
-			continue
-		end
-		l:rect(cx + x0 * 4 - 2, cy + (z0 + b[4]) * 4, b[3] * 4 + 4, 4, Color3.new(0, 0, 0), 6, 0.3)
-		for ix = 0, b[3] / 4 - 1 do
-			for iz = 0, b[4] / 4 - 1 do
-				-- Blocks stand 8 pixels tall.
-				l:sprite("cover" .. t, cx + (x0 + ix * 4) * 4 + 8, cy + (z0 + iz * 4) * 4 + 4, depth(z0 + iz * 4 + 3.5), { frame = (ix + iz + seed) % 2 + 1 })
-			end
-		end
-	end
+	Decor.shell(l)
+	Decor.boxes(l, depth)
 	local clock = Clock.now()
 	for _, v in info.vents or {} do
 		local x, y = View.screen(v.x, v.z)
 		local hot = clock - (v.at or -9)
-		if zone.hazard == "sand" then
-			-- Quicksand: rings sinking towards the middle.
-			local r = Game.Rooms.Vents.radius * 8 / 64
-			l:sprite("disc", x, y, 5, { scale = r * 1.06, tint = hex("#5a3f24"), alpha = 1 })
-			for i = 0, 3 do
-				local k = 1 - (clock * 0.35 + i / 4) % 1
-				l:sprite("disc", x, y + (1 - k) * 2, 9 - math.floor(k * 4), { scale = r * k, tint = hex(if i % 2 == 0 then "#c99a5c" else "#9a7040"), alpha = 1 })
-			end
-			l:sprite("disc", x, y + 2, 10, { scale = r * 0.16, tint = hex("#3a2616"), alpha = 1 })
+		if zone.hazard == "sand" then -- quicksand, turning inwards
+			l:sprite("sink", x, y, 5, { frame = 4 - math.floor(clock * 6) % 4 })
 			continue
 		elseif zone.hazard == "slime" then
-			local r = Game.Rooms.Vents.radius * 8 / 64
-			l:sprite("disc", x, y + 1, 5, { scale = r * 1.04, tint = hex("#24380f"), alpha = 1 })
-			l:sprite("disc", x, y, 6, { scale = r, tint = hex("#5c9422"), alpha = 1 })
-			l:sprite("disc", x - 4, y - 4, 7, { scale = r * 0.55, tint = hex("#83c234"), alpha = 1 })
-			for i = 1, 3 do
-				local k = (clock * 0.6 + i * 0.33 + v.x) % 1
-				l:sprite("disc", x + math.sin(i * 2.4 + v.x) * 11, y + math.cos(i * 2.4 + v.z) * 11, 8, { scale = 0.07 * math.sin(k * math.pi), tint = hex("#d8f5a0"), alpha = 1 })
-			end
+			l:sprite("slime", x, y, 5, { frame = math.floor(clock * 4 + v.x) % 4 + 1 })
 			continue
 		elseif zone.hazard == "laser" then
 			-- Emitters on both side walls mark the row.
 			for _, side in { -1, 1 } do
-				local ex = cx + side * 192
-				l:rect(ex - 4, y - 5, 8, 11, hex("#0d0a12"), 9)
-				l:rect(ex - 3, y - 4, 6, 9, hex("#8c94a8"), 10)
-				l:rect(ex - 2, y - 2, 4, 5, hex(if math.floor(clock * 3) % 2 == 0 then zone.color else "#3a3448"), 11)
+				l:sprite("emitter", cx + side * 192, y, 9, { frame = math.floor(clock * 3) % 2 + 1 })
 			end
 			continue
 		end
@@ -159,7 +61,7 @@ function World.drawRoom(l: any)
 		l:sprite("shadow", x, y + 6, 10, { scale = 0.8, alpha = 0.4 })
 		l:sprite("barrel", x, y - 4, depth(b.z), { frame = if lit then 2 else 1, sx = if lit then 1.1 else 1 })
 	end
-	-- Drifting embers, snow or sparks, and lamps along the back wall.
+	-- Drifting embers, snow or sparks.
 	if Settings.fancy == 1 then
 		local mote = hex(if info.nightmare then "#ff3d4d" else zone.mote)
 		for i = 1, 16 do
@@ -167,13 +69,6 @@ function World.drawRoom(l: any)
 			local mx = (i * 97 + clock * speed * (if i % 2 == 0 then 1 else -0.6)) % 384 - 192
 			local my = if zone.drift == "side" then (i * 53 + math.sin(clock + i) * 6) % 224 - 112 elseif zone.drift == "down" then (i * 53 + clock * (speed + 4)) % 224 - 112 else 112 - (i * 53 + clock * (speed + 4)) % 224
 			l:rect(math.floor(cx + mx + math.sin(clock + i) * 6), math.floor(cy + my), if i % 3 == 0 then 2 else 1, if i % 3 == 0 then 2 else 1, mote, 1570, 0.35 + 0.35 * math.sin(clock * 2 + i))
-		end
-		for i, lx in { -128, 128 } do
-			local flicker = 0.42 + 0.05 * math.sin(clock * 9 + i * 2) + (if math.sin(clock * 1.7 + i * 5) > 0.96 then -0.25 else 0)
-			local warm = hex(if info.nightmare then "#ff2a3a" else zone.lamp)
-			l:rect(cx + lx - 5, cy - 138, 10, 4, hex("#17121f"), 5)
-			l:rect(cx + lx - 4, cy - 137, 8, 3, warm:Lerp(WHITE, 0.6), 6, 0.6 + flicker)
-			Fx.glow(l, cx + lx, cy - 122, 74, warm, flicker, 5)
 		end
 	end
 	if info.mod == "Blackout" and info.phase == "combat" then
