@@ -11,6 +11,7 @@ local GunArt = require(script.Parent.GunArt)
 local Art = require(script.Parent.Art)
 local Sfx = require(script.Parent.Sfx)
 local Decor = require(script.Parent.Decor)
+local Melee = require(script.Parent.Melee)
 local hex = Draw.hex
 
 local World = { enemies = {} :: { [number]: any }, boss = nil :: any, lead = nil :: number?, actors = {} :: { [any]: any } }
@@ -157,13 +158,14 @@ local GUN: any = {
 	Frost = { feet = 10, hand = 2, out = 9, size = 36, kick = 8, climb = 11, settle = 0.38, fore = { 16, 7 }, mag = { -21, -14 }, pull = -0.7, shadow = 0.8 },
 	Steel = { feet = 10, hand = 0, out = 11, size = 36, kick = 2, climb = 2, settle = 0.09, fore = { -20, -18 }, shadow = 1, spins = true, smokes = true },
 	Blood = { feet = 10, hand = 3, out = 9, size = 36, kick = 3.5, climb = 20, settle = 0.17, fore = { 10, 8 }, shadow = 0.8 },
+	Samurai = { feet = 10, hand = 3, out = 6, size = 36, kick = 0, climb = 0, settle = 0.1, fore = { 0, 0 }, shadow = 0.85, blade = true }, -- see Melee.sword
 }
 local GUN_SCALE = 0.42
 -- The front hand during a reload: progress, then the offset from the magazine. It pulls the old one out and shoves a new one in.
 local RELOAD = { { 0.1, 0, 0 }, { 0.25, 0, 16 }, { 0.45, -20, 14 }, { 0.65, 0, 16 }, { 0.85, 0, 2 } }
 local CAST, THROW, HURT, FALL, HOP = 0.42, 0.26, 0.16, 0.24, 0.42
 
-local HAS_BACK: { [string]: boolean } = { Dragon = true, Phoenix = true, Railgun = true, Blink = true, Casket = true, Winter = true, Vein = true, Colony = true, Noon = true }
+local HAS_BACK: { [string]: boolean } = { Dragon = true, Phoenix = true, Railgun = true, Blink = true, Casket = true, Winter = true, Vein = true, Colony = true, Noon = true, Moon = true, Oni = true, Mirror = true }
 
 -- One character frame with their core part's outfit. o: skin, scale, sx, sy, alpha, flip, white, tint, flash (0-1, in their color)
 function World.body(l: any, core: string, anim: string, frame: number, unique: string?, x: number, y: number, z: number, o: any)
@@ -254,13 +256,15 @@ local function watch(a: any, plr: any, jumped: boolean, now: number)
 end
 
 -- Draws the arm that supports the gun, from the shoulder (x, y) to the hand (hx, hy).
-local function drawArm(l: any, core: string, skin: string?, x: number, y: number, hx: number, hy: number, armZ: number, handZ: number)
+local function drawArm(l: any, core: string, skin: string?, x: number, y: number, hx: number, hy: number, armZ: number, handZ: number?)
 	local dx, dy = hx - x, hy - y
 	local long = math.sqrt(dx * dx + dy * dy)
 	local flip = dx < 0
 	local k = math.max(0.35, 1 - 3.5 / math.max(long, 1)) -- the sleeve ends where the fist starts
 	l:sprite(core .. "_arm", x + dx * k * 0.5, y + dy * k * 0.5, armZ, { sx = math.clamp(long * k / 11, 0.4, 2.2), rot = math.deg(math.atan2(dy, dx)) + (if flip then 180 else 0), flip = flip, skin = skin })
-	l:sprite(core .. "_hand", hx, hy, handZ, { flip = flip, skin = skin })
+	if handZ then
+		l:sprite(core .. "_hand", hx, hy, handZ, { flip = flip, skin = skin })
+	end
 end
 
 function World.drawPlayers(l: any, dt: number)
@@ -297,6 +301,10 @@ function World.drawPlayers(l: any, dt: number)
 		local z = depth(nz)
 		local skin = Game.skins[plr]
 		local dashing = now - a.dashAt < Game.Tuning.DashTime
+		local stepping = now < (a.stepUntil or 0) -- Last Step
+		if stepping then
+			table.insert(a.trail, { x = nx, z = nz, at = now, facing = a.facing })
+		end
 		if dashing then
 			-- Lean into the dash, wherever you aim.
 			if math.abs(moveX) > 0.05 then
@@ -388,6 +396,8 @@ function World.drawPlayers(l: any, dt: number)
 			step = math.floor(a.step)
 		end
 		local anim, frame = "idle", math.floor(now * 6) % 6 + 1
+		local fists = Melee.gloves(a)
+		local cutPose, cutFrame = Melee.pose(a, moving)
 		if dashing then
 			anim, frame = "dash", math.floor(now * 14) % 2 + 1
 		elseif drop < FALL or ((drop < FALL + 0.3 or now - (a.upAt or -9) < 0.35) and not moving) then
@@ -396,6 +406,8 @@ function World.drawPlayers(l: any, dt: number)
 			anim, frame = "cast", if cast < 0.06 then 1 elseif cast < 0.14 then 2 elseif cast < 0.3 then 3 else 4
 		elseif throw < THROW then
 			anim, frame = "throw", if throw < 0.08 then 1 else 2
+		elseif cutPose and not fists then
+			anim, frame = cutPose, cutFrame
 		elseif hurt < HURT then
 			anim, frame = "hurt", 1
 		elseif moving then
@@ -415,7 +427,7 @@ function World.drawPlayers(l: any, dt: number)
 			end
 		end
 		-- Hands full, so the gun is put away. Shooting always brings it back.
-		local empty = anim == "taunt" or anim == "quirk" or (anim == "cast" and a.shotAt < a.castAt)
+		local empty = anim == "taunt" or anim == "quirk" or (anim == "cast" and a.shotAt < a.castAt and not g.blade)
 		local blink = hurt > HURT and hurt < Game.Tuning.HitInvuln and math.floor(now * 20) % 2 == 0
 		local alpha = if blink then 0.35 else 1 -- see-through rather than gone, so you never lose yourself
 		local shot = now - a.shotAt
@@ -450,7 +462,25 @@ function World.drawPlayers(l: any, dt: number)
 			-- The whole body gives a little with every shot.
 			World.body(l, core, anim, frame, unique, x - ax * recoil * math.min(2, g.kick / 4), cy, bodyZ, { flip = bodyFlip, flash = if hurt < 0.08 then 1 else 0, tint = WHITE, skin = skin, sx = sx, sy = sy, alpha = alpha })
 		end
-		if not empty or turret then
+		a.skin = skin
+		if g.blade and Melee.super(a) then
+			Melee.aura(l, a, x, cy, z, bx, by, if bodyFlip then -1 else 1, skin, mine)
+		end
+		if (g.blade or fists) and not turret then
+			-- A sword or gloves instead of a gun: see Melee.
+			if not empty then
+				local state = if mine then Game.state else nil
+				local hands = {
+					x = x + bx * 0.6, y = y - 3 + by - lift, z = z, facing = a.facing, moving = moving or dashing, alpha = alpha, skin = skin, dt = dt, quiet = Game.phase.phase ~= "combat",
+					rage = if state then (state.rage or 0) / 100 else a.heat or 0, fury = if state then state.fury or 0 else 0,
+				} :: any
+				function hands.arm(hx: number, hy: number, armZ: number, handZ: number?)
+					drawArm(l, core, skin, x + bx * 0.6 + a.facing * 2, y - 3 + by - lift, hx, hy, armZ, handZ)
+				end
+				(if fists then Melee.fists else Melee.sword)(l, a, hands)
+			end
+			a.heat = math.max(0, (a.heat or 0) - dt * 0.12)
+		elseif not empty or turret then
 			-- Mirror instead of turning upside down: flipping horizontally plus 180 degrees keeps the grip below.
 			local pose, progress = 1, if mine then Gun.progress() else nil
 			local hot = mine and now < Gun.overheatUntil
@@ -520,10 +550,11 @@ function World.drawPlayers(l: any, dt: number)
 				Fx.bit(nx, nz, Game.color(core), 6, 2, 16)
 			end
 		end
-		if shot < 0.07 then
+		local gunShot = not g.blade and not fists
+		if shot < 0.07 and gunShot then
 			Fx.glow(l, muzzleX, muzzleY, 40, Game.color(core), 0.75 * (1 - shot / 0.07), 1586)
 		end
-		if shot < 0.06 then
+		if shot < 0.06 and gunShot then
 			local big = if core == "Steel" then 0.75 else 1
 			l:sprite("muz_" .. core, muzzleX + math.cos(a.aim) * 4, muzzleY + math.sin(a.aim) * 4, 1596, { frame = shot / 0.02 + 1, rot = math.deg(a.aim), sx = big, sy = big })
 		end
@@ -741,6 +772,9 @@ function World.corpse(e: any, x: number, z: number)
 		View.kick(math.atan2(dz, dx), 1.2)
 	end
 	local cut = how.cut or { 3, 2 }
+	if e.slicedAt and Clock.now() - e.slicedAt < 0.4 and not how.flutter then
+		cut = { 1, 2 } -- a blade did this
+	end
 	if #cut == 2 and cut[1] * cut[2] > 6 and LOW then
 		cut = { 2, 2 }
 	end

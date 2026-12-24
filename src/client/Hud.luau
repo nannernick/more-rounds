@@ -18,6 +18,7 @@ local INK, TEXT, DIM = hex("#0d0a12"), hex("#f4ecd6"), hex("#a79fc0")
 local GOOD, BAD, GOLD = hex("#4fd06b"), hex("#ff3d55"), hex("#ffc93c")
 local WHITE, FILL, EMPTY = Color3.new(1, 1, 1), hex("#1d182a"), hex("#3a3448")
 local me = Players.LocalPlayer
+local superMax = 0 -- the longest the running super has been
 local step, steppedAt = 0, 0 -- game seconds since the last frame
 
 ---------------------------------------------------------------- small pieces
@@ -463,11 +464,65 @@ end
 
 ---------------------------------------------------------------- your gun
 
--- Rounds left, the reload window or heat. narrow: no room for words next to the count.
+-- How long a super lasts from the start, for its bar.
+local function superTime(): number
+	local s = Game.state
+	local left = Game.left(s.super)
+	if s.rage < 100 then -- from before this one
+		superMax = 0
+	end
+	superMax = math.max(superMax, left, Game.Cores[s.core].super.duration)
+	return superMax
+end
+
+-- Rounds left, the reload window, heat or rage. narrow: no room for words next to the count.
 local function drawAmmo(l: any, x: number, by: number, bw: number, alpha: number, narrow: boolean)
 	local s, now = Game.state, Clock.now()
 	local color, progress = Game.color(s.core), Gun.progress()
-	if s.stats.heat then
+	if Gun.fists() then
+		-- Time left on top, fury below.
+		local w, left, fury = Game.Secondaries.Gloves, Game.left(s.gloves), s.fury / 100
+		bar(l, x, by + 5, bw, 4, math.clamp(left / w.duration, 0, 1), if left < 2 and now % 0.3 < 0.15 then WHITE else GOLD, 22, alpha)
+		bar(l, x, by + 11, bw, 3, fury, if fury >= 1 and now % 0.2 < 0.1 then WHITE else hex("#ff8a2b"):Lerp(BAD, fury), 22, alpha)
+		l:text(if fury >= 1 then "FURIOUS" else "FURY", x, by - 5, 22, if fury >= 1 then hex("#ff8a2b") else TEXT, { alpha = alpha })
+		l:text(string.format("%.1fS", left), x + bw, by - 5, 22, GOLD, { align = "r", alpha = alpha })
+	elseif s.stats.melee then
+		local core, left = Game.Cores[s.core], Game.left(s.super)
+		if left > 0 then
+			-- The full bar runs out again.
+			local flick = math.floor(now * 14) % 2 == 0
+			local frac = math.clamp(left / superTime(), 0, 1)
+			bar(l, x, by + 5, bw, 9, frac, if flick then color else color:Lerp(WHITE, 0.6), 22, alpha)
+			for i = 0, 5 do -- fire along it
+				local fx = (i * 0.19 + now * 0.9) % 1
+				if fx < frac then
+					l:rect(math.floor(x + bw * fx), by + 1 + i % 2, 2, 3, if i % 2 == 0 then WHITE else color, 27, alpha)
+				end
+			end
+			l:text(core.gun, x, by - 6, 22, if flick then WHITE else color, { alpha = alpha })
+			if not narrow then
+				l:text(string.format("%.1fS", left), x + bw, by - 6, 22, TEXT, { align = "r", alpha = alpha })
+			end
+			return
+		end
+		local rage = s.rage / 100
+		local near = math.clamp((rage - 0.75) / 0.25, 0, 1) -- it glows before it goes
+		local pulse = near * (0.5 + 0.5 * math.sin(now * 16))
+		if near > 0 then
+			l:rect(x - 3, by + 2, bw + 6, 14, color, 21, 0.35 * pulse * alpha)
+		end
+		bar(l, x, by + 5, bw, 8, rage, color:Lerp(WHITE, 0.7 * pulse), 22, alpha)
+		for i = 1, 3 do
+			l:rect(x + math.floor(bw * i / 4), by + 5, 1, if i == 3 then 8 else 4, INK, 30, alpha)
+		end
+		if rage > 0.01 then
+			l:rect(math.floor(x + bw * rage) - 1, by + 4, 2, 10, WHITE, 28, alpha)
+		end
+		l:text(if near >= 0.6 then "LAST WARNING" elseif s.rage < 1 then "CALM" else "RAGE", x, by - 6, 22, if near > 0 then color:Lerp(WHITE, pulse) else TEXT, { alpha = alpha })
+		if not narrow or near < 0.6 then
+			l:text(tostring(math.floor(s.rage)), x + bw, by - 6, 22, DIM, { align = "r", alpha = alpha })
+		end
+	elseif s.stats.heat then
 		local hot = now < Gun.overheatUntil
 		local frac = if hot then (Gun.overheatUntil - now) / Game.state.stats.overheat else Gun.heat / 100
 		local c = if hot then (if math.floor(now * 10) % 2 == 0 then BAD else hex("#ffb0b8")) else GOLD:Lerp(BAD, math.clamp(frac, 0, 1))
@@ -513,6 +568,27 @@ local function drawGunArt(l: any, gx: number, gy: number, alpha: number, scale: 
 	local since = now - Gun.lastShot
 	local progress = Gun.progress()
 	local pose, tilt = 1, 0
+	if Gun.fists() then
+		-- Two gloves; the one that punches jumps.
+		local punch = math.max(0, 1 - since / 0.14)
+		l:sprite("hud_Gloves", gx + (if Gun.combo == 2 then 5 else -5) * punch, gy + (if Gun.combo == 3 then -6 else 0) * punch, 18, { frame = if s.fury >= 66 and (s.fury >= 100 or math.floor(now * 8) % 2 == 0) then 2 else 1, rot = (if Gun.combo == 2 then 8 else -8) * punch, alpha = alpha, scale = scale })
+		return
+	end
+	if s.stats.melee then
+		-- The edge heats up with him.
+		local flick, super = math.floor(now * 14) % 2, Game.left(s.super) > 0
+		local level = if super then 4 elseif s.rage >= 70 then 3 elseif s.rage >= 35 then 2 else 1
+		local cut = math.max(0, 1 - since / 0.16) ^ 2
+		tilt = (if Gun.combo == 2 then -9 elseif Gun.combo == 3 then 16 else 9) * cut
+		gx += 4 * cut
+		gy -= 4 * scale
+		gy += math.sin(now * 2.4) + (if super then math.random(-1, 1) * 0.5 else 0)
+		if level > 1 then
+			l:sprite("glow", gx + 16 * scale, gy - 8 * scale, 16, { sx = 1.6 * scale, sy = 0.7 * scale, tint = Game.color(s.core), alpha = alpha * (0.2 + level * 0.12) })
+		end
+		GunArt.draw(l, s.core, Game.loadout(s.core), gx, gy, 17, { frame = 1, coreFrame = if level == 1 then math.max(1, math.floor(now * 7) % 16 - 11) else level * 2 + 1 + flick, rot = tilt, alpha = alpha, scale = scale })
+		return
+	end
 	if s.stats.heat then
 		gy -= 2
 		local hot = now < Gun.overheatUntil
@@ -584,15 +660,15 @@ local function drawGun(l: any)
 			local lines = {}
 			for _, sl in Game.Parts.Slots do
 				local id = Game.loadout(s.core)[sl.id]
-				table.insert(lines, `{sl.name}: {if id then Game.Parts.get(id).name else "EMPTY"}`)
+				table.insert(lines, `{core.slotNames and core.slotNames[sl.id] or sl.name}: {if id then Game.Parts.get(id).name else "EMPTY"}`)
 			end
-			return { icon = "icon_ab_" .. s.core, name = core.gun, tone = color, sub = "YOUR GUN", desc = core.gunDesc, stats = lines, note = `[{Input.label("build")}] SEE THE FULL SETUP` }
+			return { icon = "icon_ab_" .. s.core, name = core.gun, tone = color, sub = if s.stats.melee then "YOUR SWORD" else "YOUR GUN", desc = core.gunDesc, stats = lines, note = `[{Input.label("build")}] SEE THE FULL SETUP` }
 		end)
 	end
 	l:text(`[{Input.label("build")}]`, x + w - 5, y + 4, 24, DIM, { align = "r", alpha = alpha * 0.8 })
 	slot(l, x + w - 24, sy, "icon_ab_" .. s.core, 0, color, 10, { alpha = alpha, key = "ability", left = Game.left(s.ability), max = s.abilityMax, active = running(), label = Input.label("ability") })
 	slot(l, x + w - 50, sy, s.secondary and "icon_" .. s.secondary, 0, if s.secondary then color else EMPTY, 10, {
-		alpha = alpha, key = "secondary", left = if s.secondary then Game.left(s.secondaryLeft) else 0, max = s.secondaryMax, label = if s.secondary then Input.label("secondary") else nil,
+		alpha = alpha, key = "secondary", active = if Gun.fists() then Game.left(s.gloves) / Game.Secondaries.Gloves.duration else nil, left = if s.secondary then Game.left(s.secondaryLeft) else 0, max = s.secondaryMax, label = if s.secondary then Input.label("secondary") else nil,
 	})
 end
 
@@ -754,9 +830,9 @@ local function drawTouch(l: any)
 	end
 	button("ability", W - 72, H - 25, 17, { icon = "icon_ab_" .. s.core, tint = color, left = Game.left(s.ability), max = s.abilityMax, active = running() })
 	if s.secondary then
-		button("secondary", W - 61, H - 63, 17, { icon = "icon_" .. s.secondary, tint = GOLD, left = Game.left(s.secondaryLeft), max = s.secondaryMax })
+		button("secondary", W - 61, H - 63, 17, { icon = "icon_" .. s.secondary, tint = GOLD, left = Game.left(s.secondaryLeft), max = s.secondaryMax, active = if Gun.fists() then Game.left(s.gloves) / Game.Secondaries.Gloves.duration else nil })
 	end
-	if s.stats.mag then
+	if s.stats.mag and not Gun.fists() then
 		local at = Gun.progress()
 		local gold = at ~= nil and not Gun.tried and at >= Game.Tuning.PerfectFrom and at <= Game.Tuning.PerfectTo
 		button("reload", W - 22, H - 73, 14, { text = "R", tint = if at then GOLD else TEXT, glow = gold, dim = Gun.jammed or not at and Gun.ammo >= s.stats.mag })
@@ -921,8 +997,9 @@ local function drawLessons(l: any)
 	local steps: { any } = {
 		{ "", if touch then "MOVE WITH YOUR LEFT THUMB" elseif pad then "MOVE WITH THE LEFT STICK" else "MOVE WITH WASD", walked > 12, true },
 		{ if touch then "" else Input.label("dash"), if touch then "TAP DASH. NOTHING CAN HIT YOU DURING IT" else "DASH. NOTHING CAN HIT YOU DURING IT", now - World.actor(me).dashAt < 1, true },
-		{ "", if touch then "HOLD THE RIGHT SIDE TO AIM AND SHOOT" elseif pad then "AIM AND SHOOT WITH THE RIGHT STICK" else "HOLD LEFT CLICK TO SHOOT", now - Gun.lastShot < 1, true },
-		if s.stats.heat then { "", "LET GO BEFORE THE GAUGE FILLS, OR YOUR GUN OVERHEATS", Gun.heat > 55, true }
+		{ "", if touch then "HOLD THE RIGHT SIDE TO AIM AND SHOOT" elseif pad then "AIM AND SHOOT WITH THE RIGHT STICK" else `HOLD LEFT CLICK TO {if s.stats.melee then "CUT" else "SHOOT"}`, now - Gun.lastShot < 1, true },
+		if s.stats.melee then { "", "EVERY HIT MAKES YOU ANGRIER AND FASTER. FILL THE BAR", s.rage > 40 or Game.left(s.super) > 0, next(World.enemies) ~= nil }
+			elseif s.stats.heat then { "", "LET GO BEFORE THE GAUGE FILLS, OR YOUR GUN OVERHEATS", Gun.heat > 55, true }
 			else { if touch then "" else Input.label("reload"), if touch then "TAP R TO RELOAD, AND AGAIN WHEN IT TURNS GOLD" else "RELOAD, THEN AGAIN IN THE GOLD FOR A BOOST", now - Gun.perfectAt < 1, Gun.ammo < s.stats.mag },
 		{ if touch then "" else Input.label("ability"), if touch then "TAP THE ROUND ICON: " .. Game.Cores[s.core].ability.name else "USE YOUR ABILITY: " .. Game.Cores[s.core].ability.name, Game.left(s.ability) > 0, next(World.enemies) ~= nil },
 	}
@@ -1000,7 +1077,21 @@ local function drawAimBar(l: any, cx: number, y: number)
 	local bh = if at then 8 else 4 -- taller while there is something to hit
 	l:rect(x - 1, y - 1, bw + 2, bh + 2, Color3.new(0, 0, 0), 86)
 	l:rect(x, y, bw, bh, hex("#332b42"), 87)
-	if s.stats.heat then
+	if Gun.fists() then
+		local left = Game.left(s.gloves) / Game.Secondaries.Gloves.duration
+		l:rect(x, y, bw * math.min(1, left), 2, GOLD, 88)
+		l:rect(x, y + 2, bw * s.fury / 100, 2, if s.fury >= 100 and now % 0.2 < 0.1 then WHITE else hex("#ff8a2b"), 88)
+	elseif s.stats.melee then
+		local super = Game.left(s.super)
+		local frac = if super > 0 then math.min(1, super / superTime()) else s.rage / 100
+		local hot = super > 0 or s.rage >= 80
+		local fill = if hot and math.floor(now * 12) % 2 == 0 then tint:Lerp(WHITE, 0.7) else tint
+		l:rect(x, y, bw * frac, 4, fill, 88)
+		l:rect(x, y, bw * frac, 1, fill:Lerp(WHITE, 0.5), 89)
+		for i = 1, 3 do
+			l:rect(x + math.floor(bw * i / 4), y, 1, 4, Color3.new(0, 0, 0), 90)
+		end
+	elseif s.stats.heat then
 		local hot = now < Gun.overheatUntil
 		local frac = if hot then (Gun.overheatUntil - now) / s.stats.overheat else math.clamp(Gun.heat / 100, 0, 1)
 		l:rect(x, y, bw * frac, 4, if hot then (if math.floor(now * 10) % 2 == 0 then BAD else TEXT) else GOLD:Lerp(BAD, frac), 88)
@@ -1154,7 +1245,7 @@ function Hud.draw(l: any)
 		if Settings.ammoBar ~= 0 then
 			drawAimBar(l, Input.pointer.X, math.floor(Input.pointer.Y + 8 + Settings.cross * 3))
 		end
-	elseif Settings.ammoBar ~= 0 and not s.down and (Gun.progress() or now - Gun.lastShot < 1 or now < Gun.overheatUntil) then
+	elseif Settings.ammoBar ~= 0 and not s.down and (Gun.progress() or now - Gun.lastShot < 1 or now < Gun.overheatUntil or Gun.fists() or s.stats.melee and s.rage > 0) then
 		local x, y = View.screen(Game.pos.X, Game.pos.Z)
 		drawAimBar(l, x, math.floor(y + 17))
 	end

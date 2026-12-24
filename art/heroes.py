@@ -436,6 +436,7 @@ def moves(key):
     if key in CASTS:  # Lockdown folds Tetanus into the turret instead
         out["cast"] = [orbs(hands(pose(t=.1 + .22 * i, y=y, lean=ln, fx=fx, legs=legs(*lg), hat=hat, blink=i == 0), front, back), r, q) for i, (y, ln, fx, lg, hat, front, back, r, q) in enumerate(CASTS[key])]
     if key == "Samurai":
+        for p in out["cast"][1:]: p["arm"] = None  # World draws the arm that holds the sword
         for n, ps in CUTS.items(): out[n] = [pose(t=.15 + i * .3, **k) for i, k in enumerate(ps)]
     return out
 
@@ -512,7 +513,8 @@ def aura(f):  # licks of green fire around him while he has stopped counting
     for i in range(9):
         x, h = 4 + i * 4.7, 17 + 15 * math.sin(i / 8 * math.pi) + 7 * math.sin(i * 2.4 + f * math.pi / 2); lean = (i - 4) * .5 + math.sin(f * math.pi / 2 + i) * 2
         for k in range(int(h)): q = k / h; w = 4.2 * (1 - q) ** .7 * (.7 + .3 * math.sin(q * 9 + i + f * 1.6)); s.rect(x + lean * q - w, 47 - k, w * 2, 1, JADE[1] if q < .3 else JADE[2] if q < .75 else JADE[3])
-        for k in range(int(h * .55)): q = k / h / .55; w = 1.8 * (1 - q); s.rect(x + lean * q * .5 - w, 47 - k, w * 2, 1, JADE[3] if q > .4 else JADE[4])
+        for k in range(4 + i % 3 * 2, int(h * .62)): q = k / h / .62; w = 1.7 * (1 - q); s.rect(x + lean * q * .5 - w, 47 - k, w * 2, 1, JADE[3])
+        s.rect(x - 5, 47 - i % 2 * 2, 10, 3, "#00000000")
     return s
 add("Samurai_aura", *[aura(f) for f in range(4)])
 

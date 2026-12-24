@@ -169,6 +169,10 @@ local function slotName(core: string, slot: any): string
 	return names and names[slot.id] or slot.name
 end
 
+local function weapon(core: string): string
+	return if Game.Cores[core].melee then "SWORD" else "GUN"
+end
+
 -- The arcade hall behind the machine, also behind every page of the main menu.
 local function hall(l: any)
 	local w, h = Draw.width, Draw.height
@@ -1356,7 +1360,7 @@ local function pausePage(l: any)
 	end
 	if textButton(l, "resume", "RESUME", 90, GOOD) then
 		Menu.open("")
-	elseif textButton(l, "build", "GUN SETUP", 120, Game.color(s.core)) then
+	elseif textButton(l, "build", weapon(s.core) .. " SETUP", 120, Game.color(s.core)) then
 		Menu.toggleBuild()
 	elseif textButton(l, "settings", "SETTINGS", 150, SLATE) then
 		Menu.open("settings")
@@ -1497,7 +1501,7 @@ end
 -- The workbench: your gun with four slots around it, and every part that fits the chosen slot.
 local function partsPage(l: any)
 	local looking = inRun()
-	backdrop(l, if looking then "GUN SETUP" else "GUN PARTS")
+	backdrop(l, weapon(if looking then Game.state.core else partsCore) .. (if looking then " SETUP" else " PARTS"))
 	local Parts, P, data = Game.Parts, Game.Progress, Game.progress
 	local cx, now = Draw.width / 2, os.clock()
 	if textButton(l, "back", "BACK", 239, GOOD) then
@@ -1618,7 +1622,7 @@ local function partsPage(l: any)
 		for k, line in Draw.wrap(part.desc, 92) do
 			l:text(line, x + 7, 186 + k * 9, 168, DIM)
 		end
-		statLines(l, Parts.lines(show, math.max(rarity, base)), x + 106, 176, 112, 168, "l")
+		statLines(l, Tip.partLines(show, math.max(rarity, base), core), x + 106, 176, 112, 168, "l")
 		local worn = loadout[partsSlot]
 		if rarity > 0 and worn and worn ~= show and not part.core then
 			l:text("INSTEAD OF", x + 106, 215, 168, DIM)
@@ -1832,7 +1836,7 @@ local function controlsPage(l: any)
 		l:text(row[1], cx - 142, y + step // 2 - 3, 168, TEXT)
 		l:text(row[column], cx + 142, y + step // 2 - 3, 168, GOLD, { align = "r" })
 	end
-	l:text("RELOAD: PRESS IT AGAIN IN THE GOLD WINDOW FOR A BOOST", cx, 214, 168, GOOD, { align = "c" })
+	l:text(if inRun() and Game.Cores[Game.state.core].melee then "EVERY HIT FILLS THE RAGE BAR. FULL, HE STOPS HOLDING BACK" else "RELOAD: PRESS IT AGAIN IN THE GOLD WINDOW FOR A BOOST", cx, 214, 168, GOOD, { align = "c" })
 	if press(l, "back", "BACK", cx - 73, 230, 146, 26, GOOD, 160) then
 		Menu.open(if inRun() then "pause" else "")
 	end

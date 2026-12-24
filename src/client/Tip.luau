@@ -37,13 +37,33 @@ function Tip.item(id: string, level: number): any
 	}
 end
 
+-- What a gun part's stats are called on a blade.
+local BLADE: { [string]: string } = {
+	["BULLET DAMAGE"] = "DAMAGE", ["FIRE RATE"] = "CUTTING SPEED", ["RELOAD OR COOLING SPEED"] = "RAGE GAINED", ["AMMO OR HEAT LIMIT"] = "RAGE GAINED",
+	["DAMAGE PER ENEMY PIERCED"] = "DAMAGE PER EXTRA ENEMY HIT", ["DAMAGE IN THE LAST THIRD"] = "DAMAGE IN THE LAST THIRD OF RAGE",
+}
+function Tip.partLines(id: string, rarity: number, core: string?): { string }
+	local lines: { string } = table.clone(Game.Parts.lines(id, rarity) :: any)
+	if core and Game.Cores[core].melee then
+		for i, line in lines do
+			for gun, blade in BLADE do
+				local from, to = line:find(gun, 1, true)
+				if from and to == #line then
+					lines[i] = line:sub(1, from - 1) .. blade
+				end
+			end
+		end
+	end
+	return lines
+end
+
 function Tip.part(id: string, rarity: number): any
 	local part = Game.Parts.get(id)
 	local r = Game.Parts.Rarities[rarity]
 	local slot = Game.Parts.slot(part.slot)
 	return {
 		icon = Tip.icon(id), name = part.name, tone = Game.rarityColor(rarity), sub = `{if r then r.name else "NOT FOUND"} {slot.name} PART`, desc = part.desc,
-		stats = Game.Parts.lines(id, math.max(1, rarity)), note = if part.core then `ONLY FITS {Game.Cores[part.core].name}` else "FITS ANY CHARACTER",
+		stats = Tip.partLines(id, math.max(1, rarity), Game.state and Game.state.core), note = if part.core then `ONLY FITS {Game.Cores[part.core].name}` else "FITS ANY CHARACTER",
 	}
 end
 

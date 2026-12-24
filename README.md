@@ -54,6 +54,9 @@ Playing alone, pausing freezes the game. In co-op the menu opens but the fight g
 | **Mortician** | Cold Slab, piercing and freezing | Last Rites | Avalanche, Open Casket, Dead Winter |
 | **Tetanus** | Big Regret, minigun that overheats | Lockdown (turns into a turret until it runs out or the room is cleared) | Second Regret, Meltdown, Red Hot Rounds |
 | **Nocturne** | Dead Ringers, twin revolvers | Last Call, drains everyone nearby | Open Vein, Bat Colony, High Noon |
+| **Ronin** | Last Warning, a sword | Last Step, crosses the room and cuts everyone on the way | Half Moon, Oni Mask, Mirror Edge |
+
+**Ronin** has no ammo. Hits, kills and cut bullets fill a rage bar that makes him faster, and it drains when he stops. When it is full the super starts by itself: faster, longer cuts that fly off the blade and heal him. Every third cut is a heavy one, and his cuts destroy enemy bullets.
 
 **Nocturne** pays half a health point per shot and that shot does 60% more damage. Below 30% health she stops paying and hits normally. Kills and Last Call give health back. Shooting in a cleared room is free.
 
@@ -130,7 +133,8 @@ src/client/
   Draw, Sheet   Sprite renderer and art loading      Art, ArtSheet*   Generated, do not edit
   World, Bullets, Fx, View                           Everything in the room
   Decor         How rooms look: floor, walls, doors, cover, pits, decoration
-  Gun, GunArt   Ammo, reload and heat prediction; drawing guns with their parts
+  Gun, GunArt   Ammo, reload, heat and swing prediction; drawing guns with their parts
+  Melee         The sword, its cuts, the super, Last Step and the boxing gloves
   Music, Sfx    Song choice and mixing, sound effects
   Tip           Description cards
   Hud, Menu     HUD, arcade menu, item cards, shop, results, pause, settings, gun parts, skins
