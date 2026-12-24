@@ -8,7 +8,7 @@ local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Options = require(Shared.Options)
-local Progress = require(Shared.Progress).use(require(Shared.Parts), require(Shared.Skins))
+local Progress = require(Shared.Progress).use(require(Shared.Parts), require(Shared.Skins), { Enemies = require(Shared.Enemies), Items = require(Shared.Items), Secondaries = require(Shared.Secondaries) })
 local Cores = require(Shared.Cores)
 
 local Save = {}
@@ -68,9 +68,12 @@ end
 local function merge(stored: any, mine: any, base: any, trustMine: boolean): any
 	local a, b = Progress.clean(stored, Cores.Order), Progress.clean(mine, Cores.Order)
 	local from = if trustMine then b else a
-	local out: any = { xp = {}, parts = table.clone(a.parts), loadout = from.loadout, skins = table.clone(a.skins), wearing = from.wearing }
+	local out: any = { xp = {}, parts = table.clone(a.parts), loadout = from.loadout, skins = table.clone(a.skins), wearing = from.wearing, seen = table.clone(a.seen) }
 	for id in b.skins do
 		out.skins[id] = true
+	end
+	for id in b.seen do
+		out.seen[id] = true
 	end
 	for _, name in Progress.Counters do
 		out[name] = math.max(a[name], b[name])
@@ -87,7 +90,7 @@ local function merge(stored: any, mine: any, base: any, trustMine: boolean): any
 	out = Progress.clean(out, Cores.Order)
 	-- Things this server has never heard of (it may be running an older version) are kept as they are.
 	local raw = if type(stored) == "table" then stored else {}
-	for field, known in { skins = require(Shared.Skins).get, parts = require(Shared.Parts).get, xp = function(id) return Cores[id] end, loadout = function(id) return Cores[id] end, wearing = function(id) return Cores[id] end } :: { [string]: (any) -> any } do
+	for field, known in { seen = Progress.kind, skins = require(Shared.Skins).get, parts = require(Shared.Parts).get, xp = function(id) return Cores[id] end, loadout = function(id) return Cores[id] end, wearing = function(id) return Cores[id] end } :: { [string]: (any) -> any } do
 		for id, value in if type(raw[field]) == "table" then raw[field] else {} do
 			if not known(id) then
 				out[field][id] = value

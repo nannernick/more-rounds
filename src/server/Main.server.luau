@@ -11,7 +11,7 @@ local Save = require(script.Parent.Save)
 local defs = {
 	Tuning = require(Shared.Tuning), Cores = require(Shared.Cores), Secondaries = require(Shared.Secondaries),
 	Items = require(Shared.Items), Enemies = require(Shared.Enemies), Run = require(Shared.Run),
-	Rooms = require(Shared.Rooms), Geo = require(Shared.Geo), Parts = require(Shared.Parts), Progress = require(Shared.Progress).use(require(Shared.Parts), require(Shared.Skins)),
+	Rooms = require(Shared.Rooms), Geo = require(Shared.Geo), Parts = require(Shared.Parts), Progress = require(Shared.Progress).use(require(Shared.Parts), require(Shared.Skins), { Enemies = require(Shared.Enemies), Items = require(Shared.Items), Secondaries = require(Shared.Secondaries) }),
 	Zones = require(Shared.Zones), Skins = require(Shared.Skins),
 }
 local T = defs.Tuning
@@ -43,9 +43,9 @@ sim = Sim.new(defs, os.time() + math.floor(os.clock() * 1000), function(name: st
 		place()
 	elseif name == "phase" then
 		Arena.build(sim)
-	elseif name == "progress" and only then
+	elseif (name == "progress" or name == "found") and only then
 		if not TEST then
-			Save.progress(only, data)
+			Save.progress(only, sim.players[only].progress)
 			if sessions[only] then
 				saveSoon(only, sessions[only]) -- so a crash costs seconds, not the run
 			end

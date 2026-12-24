@@ -146,6 +146,11 @@ return function(Sim: any)
 			e.bossPhase, e.step, e.nextAttack = 1, 0, self.time + 1.8
 		end
 		self.emit("spawn", self:enemyInfo(e))
+		for _, p in self.players do
+			if p.core then
+				self:discover(p, kind)
+			end
+		end
 		return e
 	end
 

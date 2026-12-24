@@ -176,6 +176,34 @@ function Hud.card(card: any)
 	end
 end
 
+-- New enemies share one small notice, which waits for the end of the fight like every card.
+function Hud.found(id: string)
+	for _, c in cards do
+		if c.found and c.age == 0 then
+			table.insert(c.found, id)
+			return
+		end
+	end
+	Hud.card({})
+	cards[#cards].found = { id }
+end
+
+local function drawFound(l: any, list: { string }, x: number, y: number, alpha: number)
+	local shown_ = math.min(3, #list)
+	local h = 18 + shown_ * 24 + (if #list > shown_ then 10 else 0)
+	l:rect(x, y, Tip.Width, h, INK, 50, 0.85 * alpha)
+	l:rect(x, y, Tip.Width, 1, GOLD, 51, alpha)
+	l:text("NEW IN THE COLLECTION", x + 6, y + 5, 56, GOLD, { alpha = alpha })
+	for i = 1, shown_ do
+		local def = Game.Enemies[list[i]]
+		l:sprite(list[i] .. "_move", x + 20, y + 2 + i * 24, 56, { frame = math.floor(Clock.now() * 7) % 6 + 1, scale = if def.boss then 0.3 else 0.6, alpha = alpha })
+		l:text(def.name, x + 38, y + i * 24, 56, hex(def.color):Lerp(WHITE, 0.45), { alpha = alpha })
+	end
+	if #list > shown_ then
+		l:text(`AND {#list - shown_} MORE`, x + 38, y + h - 11, 56, DIM, { alpha = alpha })
+	end
+end
+
 function Hud.clearCards()
 	table.clear(cards)
 end
@@ -198,10 +226,10 @@ local function drawCards(l: any, top: number)
 	while cards[i] do
 		local c = cards[i]
 		local card = c.card
-		if touch then
+		if touch and not c.found then
 			card = { icon = card.icon, name = card.name, tone = card.tone, desc = card.desc, note = card.note }
 		end
-		local h = Tip.height(card)
+		local h = if c.found then 28 + math.min(3, #c.found) * 24 else Tip.height(card)
 		if y + h > limit and i > 1 then
 			break
 		end
@@ -214,7 +242,12 @@ local function drawCards(l: any, top: number)
 		-- See-through while you are standing behind it.
 		local px, py = View.screen(Game.pos.X, Game.pos.Z)
 		local under = px < Tip.Width + 20 and py > y - 14 and py < y + h + 14
-		Tip.draw(l, card, 6 - (1 - slide) * (Tip.Width + 12), y, 50, nil, math.min(1, (8 - c.age) * 3) * (if under then 0.35 else 1))
+		local cardX, alpha = 6 - (1 - slide) * (Tip.Width + 12), math.min(1, (8 - c.age) * 3) * (if under then 0.35 else 1)
+		if c.found then
+			drawFound(l, c.found, cardX, y, alpha)
+		else
+			Tip.draw(l, card, cardX, y, 50, nil, alpha)
+		end
 		y += h + 4
 		i += 1
 	end

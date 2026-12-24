@@ -9,6 +9,7 @@ local GunArt = require(script.Parent.GunArt)
 local World = require(script.Parent.World)
 local Tip = require(script.Parent.Tip)
 local Hud = require(script.Parent.Hud)
+local Book = require(script.Parent.Book)
 local Options = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Options"))
 local hex = Draw.hex
 
@@ -399,6 +400,8 @@ local function arcade(l: any)
 			Menu.open("settings")
 		elseif press(l, "controls", "CONTROLS", w - 78, 31, 70, 20, SLATE, 60) then
 			Menu.open("controls")
+		elseif press(l, "book", "COLLECTION", w - 78, 54, 70, 20, if next(Game.unread) then GOLD else SLATE, 60) then
+			Menu.open("book")
 		end
 	end
 
@@ -1193,7 +1196,7 @@ end
 
 ---------------------------------------------------------------- pause, settings, controls
 
-local overlay = "" -- "" | "pause" | "settings" | "controls" | "quit" | "parts" | "skins"
+local overlay = "" -- "" | "pause" | "settings" | "controls" | "quit" | "parts" | "skins" | "book"
 local changed = false -- settings to send when the page closes
 local dragging: string? = nil
 
@@ -1356,11 +1359,13 @@ local function pausePage(l: any)
 	end
 	if textButton(l, "resume", "RESUME", 90, GOOD) then
 		Menu.open("")
-	elseif textButton(l, "build", "GUN SETUP", 120, Game.color(s.core)) then
+	elseif textButton(l, "build", "GUN SETUP", 116, Game.color(s.core)) then
 		Menu.toggleBuild()
-	elseif textButton(l, "settings", "SETTINGS", 150, SLATE) then
+	elseif textButton(l, "book", "COLLECTION", 142, if next(Game.unread) then GOLD else SLATE) then
+		Menu.open("book")
+	elseif textButton(l, "settings", "SETTINGS", 168, SLATE) then
 		Menu.open("settings")
-	elseif textButton(l, "controls", "CONTROLS", 180, SLATE) then
+	elseif textButton(l, "controls", "CONTROLS", 194, SLATE) then
 		Menu.open("controls")
 	elseif textButton(l, "quit", "MAIN MENU", 220, hex("#ff5a6e")) then
 		Menu.open("quit")
@@ -1591,7 +1596,7 @@ local function partsPage(l: any)
 			end
 		end
 		l:sprite(partIcon(id), rx + 19, ry + 17, 167, if rarity > 0 then { scale = if over then 1.15 else 1 } else { tint = Color3.new(0, 0, 0), alpha = 0.7 })
-		l:text(part.name, rx + 38, ry + 8, 168, if rarity > 0 then tone:Lerp(WHITE, 0.5) else hex("#6d6486"))
+		l:text(if Game.known(id) then part.name else "???", rx + 38, ry + 8, 168, if rarity > 0 then tone:Lerp(WHITE, 0.5) else hex("#6d6486"))
 		l:text(if rarity > 0 then Parts.Rarities[rarity].name else "NOT FOUND YET. BOSSES DROP IT", rx + 38, ry + 20, 168, if rarity > 0 then tone else hex("#5a5270"))
 		local note = if equipped then "EQUIPPED" elseif rarity == 0 then "" elseif looking then "" elseif locked then `LEVEL {slot.level}` elseif Game.fresh[id] then "NEW" elseif over then "EQUIP" else ""
 		l:text(note, rx + rw - 7, ry + 8, 168, if locked then BAD else GOLD, { align = "r" })
@@ -1608,9 +1613,11 @@ local function partsPage(l: any)
 
 	-- what the hovered or equipped part does
 	l:panel(x, 170, 222, 66, 160, if show then Game.rarityColor(data.parts[show] or 0) else hex("#4a3f6b"))
-	if show then
+	if show and not Game.known(show) then
+		l:text("???", x + 7, 176, 168, DIM)
+		l:text("BOSSES DROP GUN PARTS", x + 7, 195, 168, DIM)
+	elseif show then
 		local part, rarity = Parts.get(show), data.parts[show] or 0
-		-- Not found yet: show what the lowest rarity would give.
 		local base = if part.core then Parts.CoreRarity else 1
 		for k, line in Draw.wrap(part.name, 92) do
 			l:text(line, x + 7, 167 + k * 9, 168, Game.rarityColor(math.max(rarity, base)))
@@ -1843,7 +1850,7 @@ end
 Menu.key = 0
 function Menu.current(): string
 	local s, phase = Game.state, Game.phase.phase
-	if overlay ~= "" and (Game.playing() or (overlay == "settings" or overlay == "controls" or overlay == "parts" or overlay == "skins") and phase ~= "results") then
+	if overlay ~= "" and (Game.playing() or (overlay == "settings" or overlay == "controls" or overlay == "parts" or overlay == "skins" or overlay == "book") and phase ~= "results") then
 		return overlay
 	end
 	if phase == "results" then
@@ -1860,7 +1867,7 @@ end
 
 -- Where a gamepad starts on each screen.
 local START: { [string]: string } = {
-	arcade = "coin", choice = "card1", shop = "shop1", results = "again", pause = "resume", settings = "slider" .. Options[1].id, controls = "back", quit = "no", parts = "slotcore", skins = "skin1",
+	arcade = "coin", choice = "card1", shop = "shop1", results = "again", pause = "resume", settings = "slider" .. Options[1].id, controls = "back", quit = "no", parts = "slotcore", skins = "skin1", book = "entry1",
 }
 
 -- Blinking corners around the button a gamepad is on.
@@ -1906,7 +1913,7 @@ end
 
 function Menu.draw(l: any)
 	-- The run ended while a pause page was open.
-	if overlay ~= "" and not Game.playing() and ((overlay ~= "settings" and overlay ~= "controls" and overlay ~= "parts" and overlay ~= "skins") or Game.phase.phase == "results") then
+	if overlay ~= "" and not Game.playing() and ((overlay ~= "settings" and overlay ~= "controls" and overlay ~= "parts" and overlay ~= "skins" and overlay ~= "book") or Game.phase.phase == "results") then
 		overlay = ""
 	end
 	local now = Menu.current()
@@ -1951,6 +1958,10 @@ function Menu.draw(l: any)
 		partsPage(l)
 	elseif now == "skins" then
 		skinsPage(l)
+	elseif now == "book" then
+		if Book.page(l, { button = button, press = press, backdrop = backdrop, turned = turned }) then
+			Menu.open(if inRun() then "pause" else "")
+		end
 	elseif now == "controls" then
 		controlsPage(l)
 	elseif now == "quit" then

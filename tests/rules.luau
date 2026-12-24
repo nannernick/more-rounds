@@ -4,7 +4,7 @@ local Sim = require("../src/server/Sim") :: any
 local defs = {
 	Tuning = require("../src/shared/Tuning"), Cores = require("../src/shared/Cores"), Secondaries = require("../src/shared/Secondaries"),
 	Items = require("../src/shared/Items"), Enemies = require("../src/shared/Enemies"), Run = require("../src/shared/Run"),
-	Rooms = require("../src/shared/Rooms"), Parts = require("../src/shared/Parts"), Progress = (require("../src/shared/Progress") :: any).use(require("../src/shared/Parts"), require("../src/shared/Skins")),
+	Rooms = require("../src/shared/Rooms"), Parts = require("../src/shared/Parts"), Progress = (require("../src/shared/Progress") :: any).use(require("../src/shared/Parts"), require("../src/shared/Skins"), { Enemies = require("../src/shared/Enemies"), Items = require("../src/shared/Items"), Secondaries = require("../src/shared/Secondaries") }),
 	Zones = require("../src/shared/Zones"), Skins = require("../src/shared/Skins"), Geo = require("../src/shared/Geo"),
 }
 local function setup(core: string, items: { [string]: number }?, unique: string?): (any, any)
@@ -1334,6 +1334,101 @@ sim:burn(dummy(sim, 20, 0), 5, q)
 sim:removePlayer(2)
 wait(sim, 1)
 check("fires keep burning after their owner leaves", next(sim.enemies) ~= nil)
+
+-- The collection
+local told: { any } = {}
+sim = Sim.new(defs, 5, function(name, data, only)
+	if name == "found" then
+		table.insert(told, { data.id, data.kind, only })
+	end
+end)
+p, q = sim:addPlayer(1, "a"), sim:addPlayer(2, "b")
+sim:selectCore(1, "Fire")
+for _ = 1, 400 do
+	sim:step(1 / 30)
+end
+check("a run is going", sim.floor == 1 and sim.room)
+table.clear(told)
+p.progress.seen, sim.phase = {}, "combat"
+sim:spawn("Icebox", false, 30, 0)
+sim:spawn("Icebox", false, 30, 5)
+check("meeting an enemy adds it once, and says so once", p.progress.seen.Icebox and #told == 1 and told[1][1] == "Icebox" and told[1][2] == "enemy" and told[1][3] == 1)
+check("but not for someone still at the arcade", next(q.progress.seen) == nil)
+sim.phase = "clear"
+sim:selectCore(2, "Frost")
+check("joining a fight counts for what is still alive", q.progress.seen.Icebox)
+sim:spawn("Warden", false, 30, 0)
+check("bosses are their own kind", told[#told][1] == "Warden" and told[#told][2] == "boss" and p.progress.seen.Warden and q.progress.seen.Warden)
+sim.enemies, sim.enemyCount, sim.boss, sim.pickups, p.choices, p.x, p.z = {}, 0, nil, {}, {}, 0, 0
+local first, second = { id = 900, kind = "item", options = { "Fork", "Keg" } }, { id = 901, kind = "item", options = { "Coin" } }
+p.choices = { first, second }
+sim.phase = "combat"
+sim:lookAround(p)
+check("cards you cannot see yet do not count", not p.progress.seen.Fork)
+sim.phase = "clear"
+sim:lookAround(p)
+check("items on the cards in front of you do, the next offer does not", p.progress.seen.Fork and p.progress.seen.Keg and not p.progress.seen.Coin)
+p.items = { { id = "Drone", level = 1 } }
+sim:recompute(p)
+check("so does an item you hold", p.progress.seen.Drone)
+p.choices = { { id = 902, kind = "overclock", options = { "Power", "Vigor" } } }
+sim:lookAround(p)
+check("overclocks are not in the collection", not p.progress.seen.Power)
+p.choices = {}
+sim:addPickup("Saw", 20, 0)
+sim:lookAround(p)
+check("a gun across the room stays unknown", not p.progress.seen.Saw)
+p.x = 18
+sim:lookAround(p)
+check("standing next to it is enough", p.progress.seen.Saw)
+sim:takeSecondary(p, "Wall", 0, 0)
+check("so is getting one from a crate", p.progress.seen.Wall)
+sim.training = true
+sim:discover(p, "Turret")
+sim:spawn("Chaser", false, 30, 0)
+check("nothing counts during the tutorial", not p.progress.seen.Turret and not p.progress.seen.Chaser)
+sim.training = nil
+local P = defs.Progress
+check("owning a part is knowing it", not P.known(p.progress, "Heavy") and sim:givePart(1, "Heavy", 1) and P.known(p.progress, "Heavy"))
+local cleaned = P.clean({ seen = { Fork = true, Traits = true, Elite = true, Order = true, Power = true, use = true, [3] = true, Heavy = true, Warden = 1 } }, defs.Cores.Order)
+local left = 0
+for _ in cleaned.seen do
+	left += 1
+end
+check("only real things stay in the collection", left == 2 and cleaned.seen.Fork and cleaned.seen.Warden)
+check("saves from before it, and broken ones, load", next(P.clean({ best = 3 }, defs.Cores.Order).seen) == nil and next(P.clean({ seen = 5 }, defs.Cores.Order).seen) == nil)
+-- One list of ids for everything, so no two things may share one. And every enemy lives somewhere the page can point to.
+local kinds: { [string]: string } = {}
+local lives: { [string]: boolean } = {}
+for _, zone in defs.Zones do
+	lives[zone.boss] = true
+	for _, s in zone.spawns do
+		lives[s[1]] = true
+	end
+end
+local function only(id: string, kind: string)
+	check(`{id} is only one thing`, not kinds[id] and (kind == "part" or P.kind(id) == kind))
+	kinds[id] = kind
+end
+for id, d in defs.Enemies do
+	if P.kind(id) == "enemy" or P.kind(id) == "boss" then
+		only(id, if d.boss then "boss" else "enemy")
+		check(id .. " is in the collection with all its text", lives[id] and d.desc and d.attack and d.tip)
+		check(id .. " fits on its page", linesOf({ d.desc }, 186) + linesOf({ d.attack, d.tip }, 180) <= 6)
+	end
+end
+for _, id in Items.Order do
+	only(id, "item")
+	check(id .. " fits on its page", linesOf(Items[id].stats[1], 160) + linesOf(Items[id].stats[2], 160) + linesOf(Items[id].stats[3], 160) <= 11 and linesOf({ Items[id].desc }, 136) <= 4)
+end
+for _, id in defs.Secondaries.Order do
+	only(id, "secondary")
+end
+for id in defs.Parts do
+	if defs.Parts.get(id) then
+		only(id, "part")
+	end
+end
 
 -- Every zone points at things that exist.
 local artText = require("@lune/fs").readFile("src/client/Art.luau")

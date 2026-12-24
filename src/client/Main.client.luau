@@ -427,6 +427,17 @@ function on.progress(d: any)
 	Game.progress = d
 end
 
+-- Something new for the collection. Items, secondaries and parts are on a card already; the rest gets a notice after the fight.
+function on.found(d: any)
+	if Game.progress then
+		Game.progress.seen[d.id] = true
+	end
+	Game.unread[d.id] = true
+	if d.kind == "enemy" or d.kind == "boss" then
+		Hud.found(d.id)
+	end
+end
+
 function on.xp(d: any)
 	Game.xp = d
 	Fx.float(`+{d.amount} XP`, Game.pos.X, Game.pos.Z, hex("#7fdcff"))
@@ -831,6 +842,7 @@ function on.part(d: any)
 	local color = Game.rarityColor(d.rarity)
 	table.insert(Game.found, d)
 	Game.fresh[d.id] = true
+	Game.unread[d.id] = not d.old or nil
 	local wait = (d.n - 1) * HOLD
 	Game.lootUntil = math.max(Game.lootUntil, Clock.now() + FLY + wait + HOLD)
 	local sprite = if part.core then "big_" .. d.id else "part_" .. d.id

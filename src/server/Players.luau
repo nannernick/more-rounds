@@ -53,6 +53,7 @@ return function(Sim: any)
 		p.levels = {}
 		for _, it in p.items do
 			p.levels[it.id] = it.level
+			self:discover(p, it.id)
 		end
 		p.partStats = self.defs.Parts.total(p.progress, p.core)
 		local s = {} :: any
@@ -147,9 +148,43 @@ return function(Sim: any)
 		end
 		self.emit("core", { key = key, core = id, skin = p.progress.wearing[id], chapter = self.chapter, nightmare = self.nightmare })
 		self.emit("unique", { key = key, id = p.unique })
+		for _, e in self.enemies do -- joined in the middle of a fight
+			self:discover(p, e.kind)
+		end
 	end
 
 	------------------------------------------------------------ permanent progress
+
+	-- Adds something to the player's collection for good. Tells them only when it is new.
+	function Sim:discover(p: any, id: string)
+		local kind = self.defs.Progress.kind(id)
+		if self.training or not kind or p.progress.seen[id] then
+			return
+		end
+		p.progress.seen[id] = true
+		self.emit("found", { id = id, kind = kind }, p.key)
+	end
+
+	-- What you are being shown right now counts too: the cards of an item choice, and a secondary on the floor next to you.
+	function Sim:lookAround(p: any)
+		local choice = p.choices[1]
+		if choice and choice ~= p.shownChoice and self.phase == "clear" then
+			p.shownChoice = choice
+			for _, id in choice.options do
+				self:discover(p, id)
+			end
+		end
+		local best, bestD = nil, self.T.InteractRange ^ 2
+		for _, pk in if p.down then {} else self.pickups do
+			local d = (pk.x - p.x) ^ 2 + (pk.z - p.z) ^ 2
+			if d < bestD then
+				best, bestD = pk, d
+			end
+		end
+		if best then
+			self:discover(p, best.kind)
+		end
+	end
 
 	-- What your slotted gun parts add to a stat.
 	function Sim:part(p: any, stat: string): number
@@ -599,6 +634,7 @@ return function(Sim: any)
 	function Sim:takeSecondary(p: any, kind: string, x: number, z: number)
 		local old = p.secondary
 		p.secondary, p.secondaryAt = kind, 0
+		self:discover(p, kind)
 		p.dirty = true
 		if old then
 			x, z = self.Geo.resolve(x, z, 2, self.boxes, self.T.Half)
@@ -805,6 +841,7 @@ return function(Sim: any)
 			p.lastX, p.lastZ = p.x, p.z
 			p.speed += (math.min(moved, 60) - p.speed) * math.min(1, dt * 5)
 			self:stepRage(p, dt)
+			self:lookAround(p)
 			p.fireTokens = math.min(math.max(2, 0.35 * rate), p.fireTokens + dt * rate)
 			if p.dashes < p.stats.dashes then
 				p.dashes = math.min(p.stats.dashes, p.dashes + dt / p.stats.recharge)

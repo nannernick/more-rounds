@@ -110,6 +110,14 @@ On the main screen, click the gun to edit it. Each character's gun has four slot
 
 To try every part in Studio, set `TestParts = true` in `Tuning.luau`. It only works in Studio and nothing is saved while it is on.
 
+## Collection
+On the main menu and the pause menu: every enemy, boss, item, secondary and gun part you have come across, and how much of it that is. Whatever you have not is a black shape and "???", on this page and everywhere else.
+
+- An enemy or boss counts once you are in the room with it. An item counts when it is on a card in front of you, a secondary when you stand next to it, a gun part when you own it.
+- It belongs to your account, not to a character. New ones are saved in `seen` (a set of ids); gun parts are simply the ones you own. The tutorial does not count (`sim.training`).
+- What it says about enemies is in `Enemies.luau`: `desc`, `attack` and `tip`. The rest is the same text as on their cards. New enemies, items and parts show up by themselves, enemies once a zone spawns them.
+- Any screen that shows gear asks `Game.known(id)` first.
+
 ## Where things are
 ```
 art/            Python scripts that draw every sprite. Run `python3 art/build.py` after editing (needs Pillow).
@@ -134,6 +142,7 @@ src/client/
   Music, Sfx    Song choice and mixing, sound effects
   Tip           Description cards
   Hud, Menu     HUD, arcade menu, item cards, shop, results, pause, settings, gun parts, skins
+  Book          The collection
   Input, Game, Settings, Clock (game time, stops while paused)
 ```
 
@@ -144,7 +153,7 @@ The client shows shots instantly and reports hits. The server checks ammo, heat,
 - **New chapter:** add a zone to `Zones.luau`, its look to `art/zones.py` and `STYLE` in `Decor.luau`, its song to `audio/music.py` and its boss to `Bosses` in `Run.luau`
 - **Gun feel:** `Cores.luau`. Reload window: `PerfectFrom` and `PerfectTo` in `Tuning.luau`
 - **Part strength and drop odds:** `Parts.luau`
-- **New enemy:** a function in `art/creatures.py` and a line in `Enemies.luau`. `python3 art/creatures.py 3 Name` previews every pose. Add it to a zone in `Zones.luau` with a role
+- **New enemy:** a function in `art/creatures.py` and a line in `Enemies.luau` with its `desc`, `attack` and `tip`. `python3 art/creatures.py 3 Name` previews every pose. Add it to a zone in `Zones.luau` with a role
 - **What rooms are made of:** `Mixes` and `ModMixes` in `Run.luau`; `cost` and `most` of each enemy in `Enemies.luau`
 - **New room:** add boxes to `Rooms.luau` (edges on multiples of 4). Add "wall" for part of the building or "pit" for a hole
 

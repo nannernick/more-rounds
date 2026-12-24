@@ -1,7 +1,8 @@
 -- Runs the real Save.luau against a pretend DataStore that is slow, fails and loses answers.  lune run tests/save.luau
 local fs, luau, task = require("@lune/fs"), require("@lune/luau"), require("@lune/task")
 local Parts, Skins, Cores, Options = require("../src/shared/Parts") :: any, require("../src/shared/Skins") :: any, require("../src/shared/Cores") :: any, require("../src/shared/Options") :: any
-local Progress = (require("../src/shared/Progress") :: any).use(Parts, Skins)
+local finds = { Enemies = require("../src/shared/Enemies") :: any, Items = require("../src/shared/Items") :: any, Secondaries = require("../src/shared/Secondaries") :: any }
+local Progress = (require("../src/shared/Progress") :: any).use(Parts, Skins, finds)
 local passed = 0
 local function check(name: string, ok: any)
 	assert(ok, "FAILED: " .. name)
@@ -47,7 +48,7 @@ local function server(studio: boolean?): any
 			error("timed out")
 		end
 	end
-	local names: any = { Options = Options, Progress = Progress, Parts = Parts, Skins = Skins, Cores = Cores }
+	local names: any = { Options = Options, Progress = Progress, Parts = Parts, Skins = Skins, Cores = Cores, Enemies = finds.Enemies, Items = finds.Items, Secondaries = finds.Secondaries }
 	local shared_ = {}
 	for k in names do
 		shared_[k] = k
@@ -221,7 +222,7 @@ B.forget(onB)
 A.forget(onA)
 
 -- a loadout changed right before hopping
-data["6"] = { progress = { parts = { Heavy = 1, Vented = 1 }, xp = { Fire = 100 }, loadout = { Fire = { barrel = "Heavy" } } } }
+data["6"] = { progress = { parts = { Heavy = 1, Vented = 1 }, xp = { Fire = 1000 }, loadout = { Fire = { barrel = "Heavy" } } } }
 A, B, onA, onB = server(), server(), player(6), player(6)
 mine = A.load(onA).progress
 mine.loadout.Fire.barrel = "Vented"
@@ -232,6 +233,25 @@ earn(B, onB, seen, 1, 0)
 A.forget(onA)
 B.forget(onB)
 check("but does not write it over the new one", data["6"].progress.loadout.Fire.barrel == "Vented")
+
+-- the collection: two servers at once, an old save, and things only a newer version knows
+data["7"] = { progress = { ticketsEarned = 5, seen = { Fork = true, FutureFoe = true, [3] = true } } }
+A, B, onA, onB = server(), server(), player(7), player(7)
+mine, seen = A.load(onA).progress, B.load(onB).progress
+check("discoveries are loaded", mine.seen.Fork and seen.seen.Fork and not mine.seen.FutureFoe)
+mine.seen.Chaser = true
+A.progress(onA, mine)
+seen.seen.Warden = true
+B.progress(onB, seen)
+A.forget(onA)
+B.forget(onB)
+local book = data["7"].progress.seen
+check("two servers never lose one", book.Fork and book.Chaser and book.Warden)
+check("ones from a newer version are kept", book.FutureFoe)
+A, onA = server(), player(5)
+mine = A.load(onA).progress
+check("a save from before the collection starts empty", next(mine.seen) == nil)
+A.forget(onA)
 
 -- the store stops answering for a while: spending stops before others could take over
 A, onA = server(), player(6)

@@ -755,7 +755,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 				warping, warped = nil, true
 				Menu.open("")
 			end
-		elseif screen == "pause" or screen == "parts" and Game.playing() or screen == "settings" or screen == "controls" or screen == "quit" then
+		elseif screen == "pause" or screen == "parts" and Game.playing() or screen == "settings" or screen == "controls" or screen == "book" or screen == "quit" then
 			pauseFrames += 1
 			if pauseFrames == 1 then
 				frozenAt = Server.time
@@ -792,8 +792,19 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 				Menu.open("quit")
 			elseif pauseFrames == 170 then
 				once("quit", true)
+				Menu.open("book")
+				point(Draw.width / 2 - 100, 44) -- the bosses
+			elseif pauseFrames == 192 then
+				clickMouse(true)
+			elseif pauseFrames == 204 then
+				once("book", true)
+				point(Draw.width / 2, 250) -- back
+			elseif pauseFrames == 208 then
+				clickMouse(true)
+			elseif pauseFrames == 212 then
+				assert(screen == "pause", "the collection did not go back to the pause menu")
 				Menu.open("")
-			elseif pauseFrames > 200 then
+			elseif pauseFrames > 214 then
 				Menu.open("")
 			end
 		elseif screen ~= lastScreen then
@@ -936,6 +947,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 		local goal: any = nil
 		once("lesson_1", runs == 0 and screen == "" and info.phase ~= "lobby" and clock - Game.phaseAt > 0.6)
 		once("card_part", (sent.part or 0) > 0 and clock - partAt > 3.6 and clock - partAt < 4.6 and screen == "")
+		once("found", (sent.found or 0) > 0 and clock - Game.phaseAt > 1.2 and screen == "")
 		once("card", sent.weapon ~= nil and clock - lastClick > 1 and screen == "")
 		-- Point at the HUD for a moment in every cleared room.
 		local quiet = clock - Game.phaseAt
@@ -1033,6 +1045,7 @@ print(`fights: {cost.labels // cost.frames} labels and {cost.writes // cost.fram
 print(`{sheets} images made, never more than {math.floor(mostEditable / 1e6)} MB of them editable`)
 assert(next(saved), "nothing was saved")
 for _, data in saved do
+	assert(data.progress.seen.Chaser, "the collection was not saved")
 	local count = 0
 	for _ in data.progress.parts do
 		count += 1

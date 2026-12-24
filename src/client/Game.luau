@@ -14,7 +14,7 @@ local Game = {
 	Parts = require(Shared:WaitForChild("Parts")) :: any,
 	Skins = require(Shared:WaitForChild("Skins")) :: any,
 	Zones = require(Shared:WaitForChild("Zones")) :: any,
-	Progress = (require(Shared:WaitForChild("Progress")) :: any).use(require(Shared:WaitForChild("Parts")), require(Shared:WaitForChild("Skins"))),
+	Progress = (require(Shared:WaitForChild("Progress")) :: any).use(require(Shared:WaitForChild("Parts")), require(Shared:WaitForChild("Skins")), { Enemies = require(Shared:WaitForChild("Enemies")), Items = require(Shared:WaitForChild("Items")), Secondaries = require(Shared:WaitForChild("Secondaries")) }),
 
 	state = nil :: any, -- private player state (see Sim:playerState)
 	stateAt = 0,
@@ -33,6 +33,7 @@ local Game = {
 	progress = nil :: any, -- XP, owned parts and loadouts
 	found = {} :: { any }, -- parts dropped this run
 	fresh = {} :: { [string]: boolean }, -- parts not looked at yet
+	unread = {} :: { [string]: boolean }, -- discoveries not looked at in the collection yet
 	lootUntil = 0, -- parts are still flying around; screens wait for this
 	xp = nil :: any, -- { amount, total, level, up } from the last floor
 	bossPhase = 1,
@@ -58,6 +59,11 @@ end
 
 function Game.rarity(id: string): number
 	return Game.progress and Game.progress.parts[id] or 0
+end
+
+-- Whether you have discovered this enemy, item, secondary or part. Anything you have not may only be shown as a silhouette and "???".
+function Game.known(id: string): boolean
+	return Game.progress ~= nil and Game.Progress.known(Game.progress, id)
 end
 
 function Game.rarityColor(rarity: number): Color3
