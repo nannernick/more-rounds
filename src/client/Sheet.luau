@@ -1,129 +1,128 @@
 --!native
--- Turns the pixel data in ArtSheet1-13 into images at startup, so nothing needs uploading to Roblox.
--- In a published game this needs "Enable Mesh / Image APIs" (Creator Dashboard > Configure > Settings).
--- Prefer uploaded images? Upload the 26 PNG sheets in art/ and list their ids here, in this order:
--- sheet.png, sheet_white.png, sheet2.png, sheet2_white.png, sheet3.png, ... sheet13_white.png
+-- Turns the pixel data in the ArtSheet modules into images while the game runs, so nothing needs uploading to Roblox.
+-- In a published game this needs "Allow Mesh / Image APIs" (Studio: Experience Settings > Security).
+-- Prefer uploaded images? Upload the PNG sheets in art/ and list their ids here, in this order:
+-- sheet.png, sheet_white.png, sheet2.png, sheet2_white.png, sheet3.png, ... and so on
 local IDS: { string } = {} -- e.g. { "rbxassetid://1", "rbxassetid://2", ... }
 
+-- Published games get a small, device-dependent budget for EditableImages (people report 5-6 of 1024x1024; Studio has no limit).
+-- All the art is about 28 MB, so each image is turned into ordinary static content and its editable copy destroyed at once.
 local AssetService = game:GetService("AssetService")
+local Players = game:GetService("Players")
 local Art = require(script.Parent.Art)
-local SHEETS: { any } = {}
-for i = 1, 13 do
-	SHEETS[i] = require(script.Parent:WaitForChild("ArtSheet" .. i))
-end
 local Skins = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Skins"))
-local Sheet = { color = {} :: { any }, white = {} :: { any }, failed = false }
 
--- Returns the color pixels and, unless recoloring, a white copy.
--- recolor: changes palette entries (0-1 RGB in and out) for skins
-local function decode(sheet: any, recolor: ((number, number, number) -> (number, number, number))?): (buffer, buffer?)
-	local lookup = {}
-	for i, c in { string.byte("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", 1, 64) } do
-		lookup[c] = i - 1
+-- What is on each sheet is up to art/build.py. The ones with enemies come late: the game starts once everything else (font, menu,
+-- rooms, characters) is there.
+local COUNT = 0
+local late: { [number]: boolean } = {}
+for name, frame in Art.Frames do
+	COUNT = math.max(COUNT, frame[1])
+	if name:match("_move$") then
+		late[frame[1]] = true
 	end
-	local palette, whites = {}, {}
+end
+local CROWD = Art.Frames.Chaser_move[1] -- regular enemies
+
+local Sheet = {
+	version = 0, -- goes up whenever an image is added or replaced
+	progress = 0, -- of the loading screen, 0-1
+	ready = false,
+	late = late,
+	failed = nil :: string?, -- what to tell the player when there is no art at all
+}
+type Job = { i: number, kind: string } -- kind: "color", "white" (silhouettes for flashes and outlines) or a skin id
+type Made = { content: any, shrink: number, image: any }
+local made: { [string]: { [number]: Made } } = { color = {}, white = {} }
+local queue: { Job } = {}
+local asked: { [string]: { [number]: boolean } } = {}
+local source: { [number]: any } = {}
+
+---------------------------------------------------------------- decoding
+
+-- Loading works in slices, so the game keeps drawing.
+local slice, sliceAt = 0.012, os.clock()
+local function rest()
+	if os.clock() - sliceAt > slice then
+		task.wait()
+		sliceAt = os.clock()
+	end
+end
+
+local LOOKUP = table.create(256, 0)
+for i, c in { string.byte("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", 1, 64) } do
+	LOOKUP[c + 1] = i - 1
+end
+
+local function base64(text: buffer): buffer
+	local ok, out = pcall(function()
+		return game:GetService("EncodingService"):Base64Decode(text)
+	end)
+	if ok and typeof(out) == "buffer" then
+		return out
+	end
+	local len = buffer.len(text)
+	out = buffer.create(len // 4 * 3 + 1) -- each step writes one byte too many
+	for i = 0, len - 4, 4 do
+		local w = buffer.readu32(text, i)
+		local n = LOOKUP[bit32.band(w, 255) + 1] * 262144 + LOOKUP[bit32.extract(w, 8, 8) + 1] * 4096 + LOOKUP[bit32.extract(w, 16, 8) + 1] * 64 + LOOKUP[bit32.rshift(w, 24) + 1]
+		buffer.writeu32(out, i // 4 * 3, bit32.byteswap(n) // 256)
+		if i % 4096 == 0 then
+			rest()
+		end
+	end
+	return out
+end
+
+local function palette(sheet: any, kind: string, recolor: ((number, number, number) -> (number, number, number))?): { number }
+	local colors = {}
 	for i = 1, #sheet.Palette, 8 do
-		local r, g, b, a = tonumber(sheet.Palette:sub(i, i + 1), 16), tonumber(sheet.Palette:sub(i + 2, i + 3), 16), tonumber(sheet.Palette:sub(i + 4, i + 5), 16), tonumber(sheet.Palette:sub(i + 6, i + 7), 16)
-		assert(r and g and b and a)
-		if recolor and a > 0 then
+		local n = tonumber(sheet.Palette:sub(i, i + 7), 16) :: number
+		local r, g, b, a = n // 16777216, n // 65536 % 256, n // 256 % 256, n % 256
+		if kind == "white" then
+			r, g, b = 255, 255, 255
+		elseif recolor and a > 0 then
 			local nr, ng, nb = recolor(r / 255, g / 255, b / 255)
 			r, g, b = math.floor(nr * 255 + 0.5), math.floor(ng * 255 + 0.5), math.floor(nb * 255 + 0.5)
 		end
-		table.insert(palette, bit32.bor(r, bit32.lshift(g, 8), bit32.lshift(b, 16), bit32.lshift(a, 24)))
-		table.insert(whites, bit32.bor(0xffffff, bit32.lshift(a, 24)))
+		-- See-through stays 0: new buffers already are.
+		table.insert(colors, if a > 0 then r + g * 256 + b * 65536 + a * 16777216 else 0)
 	end
-	local size = Art.Width * sheet.Height
-	local color, white = buffer.create(size * 4), if recolor then nil else buffer.create(size * 4)
-	local at, run = 0, nil :: number?
-	-- base64 -> (run length, palette index) pairs
-	local function byte(v: number)
-		if not run then
-			run = v
-			return
+	return colors
+end
+
+-- (run length, palette index) pairs -> RGBA pixels
+local function decode(sheet: any, colors: { number }, step: ((number) -> ())?): buffer
+	local data = base64(buffer.fromstring(table.concat(sheet.Pixels)))
+	local size = Art.Width * sheet.Height * 4
+	local out = buffer.create(size)
+	local at = 0
+	for i = 0, buffer.len(data) - 2, 2 do
+		if at >= size then
+			break
 		end
-		local c, w = palette[v + 1], whites[v + 1]
-		if bit32.rshift(c, 24) > 0 then -- new buffers are already see-through
-			for i = at, at + run - 1 do
-				buffer.writeu32(color, i * 4, c)
+		local run, c = buffer.readu8(data, i) * 4, colors[buffer.readu8(data, i + 1) + 1]
+		if c > 0 then
+			for k = at, at + math.min(run, 32) - 4, 4 do
+				buffer.writeu32(out, k, c)
 			end
-			if white then
-				for i = at, at + run - 1 do
-					buffer.writeu32(white, i * 4, w)
-				end
+			local have = 32
+			while have < run do -- long runs: copy what is there, doubling each time
+				local n = math.min(have, run - have)
+				buffer.copy(out, at + have, out, at, n)
+				have += n
 			end
 		end
 		at += run
-		run = nil
-	end
-	for _, chunk in sheet.Pixels do
-		for i = 1, #chunk, 4 do
-			local a, b, c, d = string.byte(chunk, i, i + 3)
-			local n = bit32.bor(bit32.lshift(lookup[a], 18), bit32.lshift(lookup[b], 12), bit32.lshift(lookup[c] or 0, 6), lookup[d] or 0)
-			byte(bit32.rshift(n, 16))
-			if c ~= 61 then
-				byte(bit32.band(bit32.rshift(n, 8), 255))
+		if i % 8192 == 0 then
+			if step then
+				step(at / size)
 			end
-			if d ~= 61 then
-				byte(bit32.band(n, 255))
-			end
+			rest()
 		end
 	end
 	assert(at == size, "art data is damaged, run art/build.py again")
-	return color, white
-end
-
-if #IDS == #SHEETS * 2 then
-	for i in SHEETS do
-		Sheet.color[i], Sheet.white[i] = Content.fromUri(IDS[i * 2 - 1]), Content.fromUri(IDS[i * 2])
-	end
-else
-	local whites = {}
-	local function make(i: number, pixels: buffer): any
-		local size = Vector2.new(Art.Width, SHEETS[i].Height)
-		local image = AssetService:CreateEditableImage({ Size = size })
-		image:WritePixelsBuffer(Vector2.zero, size, pixels)
-		return Content.fromObject(image)
-	end
-	local LATE = 10 -- bosses. You cannot meet one in the first seconds, so they are made while the menu is up.
-	local ok, err = pcall(function()
-		for i = 1, LATE - 1 do
-			local color
-			color, whites[i] = decode(SHEETS[i])
-			Sheet.color[i] = make(i, color)
-		end
-	end)
-	-- The white copies (hit flashes, outlines) come second: a weak device that runs out of image memory loses those, not the game.
-	local function copy(i: number)
-		local fine, white = pcall(make, i, whites[i])
-		Sheet.white[i] = if fine then white else Sheet.color[i]
-		whites[i] = nil
-	end
-	if ok then
-		for i = 1, LATE - 1 do
-			copy(i)
-		end
-		for i = LATE, #SHEETS do
-			Sheet.color[i], Sheet.white[i] = Sheet.color[1], Sheet.white[1]
-		end
-		task.spawn(function()
-			for i = LATE, #SHEETS do
-				task.wait(0.1)
-				local fine = pcall(function()
-					local color
-					color, whites[i] = decode(SHEETS[i])
-					Sheet.color[i] = make(i, color)
-				end)
-				if fine then
-					task.wait()
-					copy(i)
-				end
-			end
-		end)
-	end
-	if not ok then
-		Sheet.failed = true
-		warn("MORE ROUNDS! could not create its art. Turn on 'Allow Mesh / Image APIs' in the game settings. " .. tostring(err))
-	end
+	return out
 end
 
 -- See shared/Skins.luau for what the numbers mean.
@@ -153,26 +152,244 @@ local function painter(skin: any): (number, number, number) -> (number, number, 
 	end
 end
 
--- The color sheet in a skin's colors, made the first time someone wears it. At most one per frame or so: until its turn comes
--- the normal colors are returned, with false.
-local dyed: { [string]: any } = {}
-local dyedAt = 0
-function Sheet.dye(i: number, id: string): (any, boolean)
-	local key = `{i}{id}`
-	if not dyed[key] then
-		if os.clock() - dyedAt < 0.04 then
-			return Sheet.color[i], false
-		end
-		local ok, content = pcall(function()
-			local size = Vector2.new(Art.Width, SHEETS[i].Height)
-			local image = AssetService:CreateEditableImage({ Size = size })
-			image:WritePixelsBuffer(Vector2.zero, size, (decode(SHEETS[i], painter(Skins.get(id)))))
-			return Content.fromObject(image)
-		end)
-		dyed[key] = if ok then content else Sheet.color[i]
-		dyedAt = os.clock()
-	end
-	return dyed[key], true
+---------------------------------------------------------------- images
+
+local baking = 0 -- images on their way to becoming static
+
+-- Swaps in the static copy and frees the editable one.
+local function settle(m: Made, static: any)
+	local image = m.image
+	m.content, m.image = static, nil
+	Sheet.version += 1
+	task.spawn(function()
+		task.wait() -- two frames, so nothing on screen still uses it
+		task.wait()
+		image:Destroy()
+	end)
 end
+
+local refused = false -- the API itself is off
+-- Returns nil when this device has no room left.
+local function create(size: Vector2): any
+	for _ = 1, 20 do
+		local ok, image = pcall(function()
+			return AssetService:CreateEditableImage({ Size = size })
+		end)
+		if ok and image then
+			return image
+		elseif not ok then
+			refused = Sheet.version == 0
+			warn("MORE ROUNDS! could not create an image: " .. tostring(image))
+		end
+		if baking == 0 then
+			break
+		end
+		task.wait(0.1) -- another one is about to be freed
+	end
+	return nil
+end
+
+-- A new static image shows nothing until it has loaded once, so it loads on tiny labels behind everything first.
+local warmer: ScreenGui? = nil
+local patience = 4
+local function warm(content: any): boolean
+	if not warmer then
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "Warmup"
+		gui.DisplayOrder = -100
+		gui.IgnoreGuiInset = true
+		gui.ResetOnSpawn = false
+		gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+		warmer = gui
+	end
+	local label = Instance.new("ImageLabel")
+	label.Size = UDim2.fromOffset(4, 4)
+	label.BackgroundTransparency = 1
+	label.ImageContent = content
+	label.Parent = warmer
+	local from = os.clock()
+	repeat
+		task.wait()
+	until label.IsLoaded or os.clock() - from > patience
+	if not label.IsLoaded then
+		patience = 1 -- this client may never tell: do not wait that long every time
+	end
+	return label.IsLoaded -- the label stays, so the image is not unloaded again
+end
+
+local canBake = true
+local function bake(m: Made)
+	if not canBake then
+		return
+	end
+	baking += 1
+	local ok, result, static = pcall(function(): (any, any)
+		return AssetService:CreateDataModelContentAsync(Content.fromObject(m.image))
+	end)
+	if ok and result == Enum.CreateContentResult.Success and static then
+		-- Never swap to something this client has not proven it can show.
+		if warm(static) then
+			settle(m, static)
+		end
+	else
+		canBake = false
+		warn("MORE ROUNDS! keeps its images editable: " .. tostring(result))
+	end
+	baking -= 1
+end
+
+-- Every other pixel, a quarter of the memory. Only for the double resolution sheets (3 and up).
+local function halve(pixels: buffer, height: number): (buffer, number)
+	local w, h = Art.Width // 2, math.ceil(height / 2)
+	local out = buffer.create(w * h * 4)
+	for y = 0, h - 1 do
+		local from, to = y * 2 * Art.Width * 4, y * w * 4
+		for x = 0, w - 1 do
+			buffer.writeu32(out, to + x * 4, buffer.readu32(pixels, from + x * 8))
+		end
+		rest()
+	end
+	return out, h
+end
+
+local function build(job: Job, step: ((number) -> ())?): boolean
+	local i, kind = job.i, job.kind
+	local sheet = source[i]
+	if not sheet then
+		sheet = require(script.Parent:WaitForChild("ArtSheet" .. i)) :: any
+		source[i] = sheet
+		rest()
+	end
+	local skin = Skins.get(kind)
+	local pixels = decode(sheet, palette(sheet, kind, if skin then painter(skin) else nil), step)
+	local size, shrink = Vector2.new(Art.Width, sheet.Height), 1
+	-- Without static copies everything has to fit at once, so bosses are made small right away.
+	local tight = not canBake and late[i] and i ~= CROWD
+	local image = if tight then nil else create(size)
+	if not image and i > 2 and kind ~= "white" and not refused then
+		local small, h = halve(pixels, sheet.Height)
+		pixels, size, shrink = small, Vector2.new(Art.Width // 2, h), 0.5
+		image = create(size)
+	end
+	if not image then
+		return false
+	end
+	image:WritePixelsBuffer(Vector2.zero, size, pixels)
+	made[kind] = made[kind] or {}
+	local m: Made = { content = Content.fromObject(image), shrink = shrink, image = image }
+	made[kind][i] = m
+	Sheet.version += 1
+	task.spawn(bake, m)
+	-- Never more than a few editable at once.
+	while baking >= 3 do
+		task.wait()
+	end
+	return true
+end
+
+---------------------------------------------------------------- loading
+
+local function want(i: number, kind: string)
+	asked[kind] = asked[kind] or {}
+	if made[kind] and made[kind][i] then
+		return
+	end
+	if not asked[kind][i] then
+		asked[kind][i] = true
+		table.insert(queue, { i = i, kind = kind })
+	elseif kind == "color" and #queue > 1 and queue[1].i ~= i then
+		-- Someone is looking at it right now: it goes next.
+		for k, job in queue do
+			if job.i == i and job.kind == kind then
+				table.insert(queue, 1, table.remove(queue, k) :: Job)
+				break
+			end
+		end
+	end
+end
+
+-- The image to use for a sheet right now, how much smaller than normal it is, and whether it is the one asked for.
+-- Until a silhouette or skin is ready you get the normal colors; until those are ready, nil. Ask again when `version` changes.
+function Sheet.get(i: number, kind: string): (any, number, boolean)
+	local m = made[kind] and made[kind][i]
+	if m then
+		return m.content, m.shrink, true
+	end
+	want(i, kind)
+	local plain = made.color[i]
+	if plain then
+		return plain.content, plain.shrink, false
+	end
+	return nil, 1, false
+end
+
+local function load()
+	local first = {}
+	for i = 1, COUNT do
+		if not late[i] and not made.color[i] then
+			table.insert(first, i)
+		end
+	end
+	for n, i in first do
+		local fine, err = pcall(function()
+			assert(build({ i = i, kind = "color" }, function(part)
+				Sheet.progress = (n - 1 + part) / #first
+			end), "no room")
+		end)
+		if not fine then
+			warn(`MORE ROUNDS! has no art for sheet {i}: {err}`)
+			if i == 1 then
+				Sheet.failed = if refused
+					then "The art could not load. The game owner needs to turn on Allow Mesh / Image APIs in the game settings."
+					else "This device ran out of memory for images. Close other apps and join again."
+				return
+			end
+		end
+	end
+	Sheet.progress, Sheet.ready = 1, true
+	-- From here on somebody may be playing.
+	slice = 0.004
+	want(CROWD, "color")
+	for i in late do
+		want(i, "color")
+	end
+	want(CROWD, "white") -- regular enemies flash and have outlines from the first fight on
+	while true do
+		-- Real colors before silhouettes and skins, in case there is no room for everything.
+		local job = queue[1]
+		for _, other in queue do
+			if other.kind == "color" then
+				job = other
+				break
+			end
+		end
+		if job then
+			local fine, result = pcall(build, job, nil)
+			table.remove(queue, table.find(queue, job))
+			if not fine or not result then
+				warn(`MORE ROUNDS! could not make sheet {job.i} ({job.kind}): {if fine then "no room" else result}`)
+				if job.kind == "color" then
+					-- Enemies are boxes until this works.
+					task.delay(10, function()
+						table.insert(queue, job)
+					end)
+				end
+			end
+			task.wait()
+		else
+			task.wait(0.05)
+		end
+		sliceAt = os.clock()
+	end
+end
+
+if #IDS == COUNT * 2 then
+	for i = 1, COUNT do
+		made.color[i] = { content = Content.fromUri(IDS[i * 2 - 1]), shrink = 1, image = nil }
+		made.white[i] = { content = Content.fromUri(IDS[i * 2]), shrink = 1, image = nil }
+	end
+	Sheet.version = 1
+end
+task.spawn(load)
 
 return Sheet

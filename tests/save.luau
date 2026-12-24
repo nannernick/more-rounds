@@ -19,6 +19,7 @@ local function copy(v: any): any
 	return out
 end
 
+local now = 0 -- added to the clock, to let holds run out
 local data: { [string]: any } = {}
 local fake = { delay = 0.02, failGet = 0, failSet = 0, loseAnswer = 0 }
 local function server(studio: boolean?): any
@@ -37,7 +38,10 @@ local function server(studio: boolean?): any
 			fake.failSet -= 1
 			error("set failed")
 		end
-		data[key] = copy(fn(copy(data[key])))
+		local new = fn(copy(data[key]))
+		if new ~= nil then -- returning nothing cancels the update
+			data[key] = copy(new)
+		end
 		if fake.loseAnswer > 0 then
 			fake.loseAnswer -= 1
 			error("timed out")
@@ -56,7 +60,7 @@ local function server(studio: boolean?): any
 		ReplicatedStorage = { WaitForChild = function() return shared_ end },
 	}
 	return luau.load(fs.readFile("src/server/Save.luau"), {
-		environment = { game = { GetService = function(_, s) return services[s] end }, require = function(k) return names[k] end, task = {
+		environment = { os = { clock = function() return os.clock() + now end, time = function() return os.time() + math.floor(now) end }, game = { GetService = function(_, s) return services[s] end }, require = function(k) return names[k] end, task = {
 			wait = function(t) return task.wait(math.min(t, 0.05)) end, spawn = task.spawn,
 		} },
 	})()
@@ -158,6 +162,85 @@ earn(A, q, mine, 1, 0)
 A.forget(q)
 local kept = data["2"].progress
 check("unknown skins, parts and XP are kept", kept.skins.FutureSkin and kept.skins.BlueBlood and kept.parts.FutureBarrel == 4 and kept.xp.FutureHero == 900 and kept.ticketsEarned == 2001)
+
+-- earning something while a save is on its way
+A, fake.delay = server(), 0.05
+local w = player(4)
+mine = A.load(w).progress -- the live table, as in the game
+earn(A, w, mine, 10, 0)
+task.spawn(A.write, w)
+earn(A, w, mine, 5, 0)
+task.wait(0.15)
+A.forget(w)
+check("earning during a save is not counted twice", data["4"].progress.ticketsEarned == 15)
+check("leaving lets go of the save", data["4"].hold == nil)
+fake.delay = 0.01
+
+-- hopping to another server to spend the same tickets again
+A, B = server(), server()
+local onA, onB = player(5), player(5)
+data["5"] = { progress = { ticketsEarned = 500 } }
+mine = A.load(onA).progress
+check("the first server holds the save", A.ready(onA))
+mine.ticketsSpent += 450
+mine.skins.BlueBlood = true
+mine.wearing.Storm = nil
+A.progress(onA, mine)
+local caught
+local seen = B.load(onB).progress
+check("the second one shows it but may not spend", Progress.tickets(seen) == 500 and not B.ready(onB))
+task.spawn(B.hold, onB, function(newer)
+	caught = newer
+end)
+task.wait(0.3)
+check("still not while the first is running", caught == nil and not B.ready(onB))
+earn(B, onB, seen, 7, 0)
+A.forget(onA)
+task.wait(0.3)
+check("it takes over once the first lets go", caught ~= nil and B.ready(onB))
+check("and sees what was spent, plus what was earned meanwhile", Progress.tickets(caught) == 57)
+B.forget(onB)
+check("nothing was spent twice", data["5"].progress.ticketsEarned == 507 and data["5"].progress.ticketsSpent == 450)
+
+-- a server that crashed never lets go
+A, B = server(), server()
+A.load(onA)
+onB = player(5)
+B.load(onB)
+check("a crashed server blocks spending", not B.ready(onB))
+now = 200
+task.spawn(B.hold, onB, function() end)
+task.wait(0.3)
+check("but only for a few minutes", B.ready(onB))
+check("the old server may not spend any more", not A.ready(onA))
+local late = A.load(onA).progress
+earn(A, onA, late, 3, 0)
+A.write(onA)
+check("what it still saves is added, and it stays without the hold", data["5"].progress.ticketsEarned == 510 and not A.ready(onA) and data["5"].hold ~= nil)
+B.forget(onB)
+A.forget(onA)
+
+-- a loadout changed right before hopping
+data["6"] = { progress = { parts = { Heavy = 1, Vented = 1 }, xp = { Fire = 100 }, loadout = { Fire = { barrel = "Heavy" } } } }
+A, B, onA, onB = server(), server(), player(6), player(6)
+mine = A.load(onA).progress
+mine.loadout.Fire.barrel = "Vented"
+A.progress(onA, mine)
+seen = B.load(onB).progress
+check("the second server starts with the old loadout", seen.loadout.Fire.barrel == "Heavy")
+earn(B, onB, seen, 1, 0)
+A.forget(onA)
+B.forget(onB)
+check("but does not write it over the new one", data["6"].progress.loadout.Fire.barrel == "Vented")
+
+-- the store stops answering for a while: spending stops before others could take over
+A, onA = server(), player(6)
+A.load(onA)
+now += 100
+check("no spending on an old hold", not A.ready(onA))
+A.write(onA, true)
+check("until it is renewed", A.ready(onA))
+A.forget(onA)
 
 -- Studio without API access
 A, fake.failGet = server(true), 1e9

@@ -1,6 +1,5 @@
 -- In-run HUD: portrait and health, items, the animated gun, minimap, boss bar, messages and crosshair.
 local Players = game:GetService("Players")
-local GuiService = game:GetService("GuiService")
 local Draw = require(script.Parent.Draw)
 local Game = require(script.Parent.Game)
 local Input = require(script.Parent.Input)
@@ -1102,7 +1101,7 @@ function Hud.draw(l: any)
 	cooling("secondary", if s.secondary then Game.left(s.secondaryLeft) else 0)
 	local touch = Input.mode == "touch"
 	-- Phones: thumbs cover the lower corners, so everything moves to the top, below Roblox's own buttons.
-	local top = if touch then math.floor(GuiService:GetGuiInset().Y / Draw.scale) + 4 else 34
+	local top = if touch then Draw.top + 4 else math.max(34, Draw.top)
 	if touch then
 		drawPlayer(l, 6, top, top + 41, "touch")
 		top += 70

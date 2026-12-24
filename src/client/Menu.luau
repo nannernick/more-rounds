@@ -345,13 +345,14 @@ local function arcade(l: any)
 		local newcomer = best == 0 and (not data or Game.Progress.tickets(data) == 0)
 		local zone = Game.zone(chapter)
 		local tone = if nightmare then BAD else hex(zone.color)
+		l.y = Draw.top -- clear of Roblox's own buttons
 		l:panel(8, 8, 122, 34, 60, tone, tone:Lerp(INK, 0.86))
 		l:text(`CHAPTER {chapter}`, 69, 14, 66, TEXT, { align = "c" })
 		local teaser = false
 		for _, dir in { -1, 1 } do
 			local can = chapter + dir >= 1 and chapter + dir <= best + 1
 			local ax = if dir < 0 then 17 else 121
-			local over, click = button(if dir < 0 then "chapterDown" else "chapterUp", ax - 9, 8, 18, 34)
+			local over, click = button(if dir < 0 then "chapterDown" else "chapterUp", ax - 9, 8 + Draw.top, 18, 34)
 			if dir > 0 and not can then
 				l:sprite("lock", ax - 1, 25, 67, { alpha = if over then 1 else 0.6 })
 				teaser = over
@@ -374,7 +375,7 @@ local function arcade(l: any)
 		l:text(if teaser then "BEAT THIS FIRST" else zone.short, 69, 27, 66, tone, { align = "c" })
 		local open = chapter <= best
 		if not newcomer then -- one thing less to wonder about on the first visit
-			local over, click = button("nightmare", 8, 45, 122, 28)
+			local over, click = button("nightmare", 8, 45 + Draw.top, 122, 28)
 			local red = hex("#ff8a96")
 			l:panel(8, 45, 122, 28, 60, if nightmare then BAD elseif over and open then WHITE else LINE, if nightmare then hex("#4a0a18") else PLUM)
 			if not open then
@@ -393,6 +394,7 @@ local function arcade(l: any)
 			l:sprite("ticket", 19, 84, 66)
 			l:text(`{Game.Progress.tickets(data)}`, 33, 80, 66, hex("#ff8ad0"))
 		end
+		l.y = 0
 		if press(l, "settings", "SETTINGS", w - 78, 8, 70, 20, SLATE, 60) then
 			Menu.open("settings")
 		elseif press(l, "controls", "CONTROLS", w - 78, 31, 70, 20, SLATE, 60) then

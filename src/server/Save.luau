@@ -1,5 +1,7 @@
 -- Saves settings and character progress. If saving is unavailable (unpublished game, or Studio without
 -- API access) everything still works and resets next time.
+-- Only one server at a time holds a player's save. The others can still add to it, but tickets and crates can only be spent
+-- where it is held. A server lets go when the player leaves. If it crashed, its hold runs out by itself.
 -- Each save adds what was earned since the last one to what is stored, so two servers, or a load that failed at first, never erase anything.
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
@@ -11,7 +13,10 @@ local Cores = require(Shared.Cores)
 
 local Save = {}
 -- base: the counters already included in the store. sent, sentId: the last attempt, in case it went through but the answer got lost.
-type Record = { settings: any, progress: any, base: any, sent: any, sentId: string?, loaded: boolean, dirty: boolean, busy: boolean }
+type Record = { settings: any, progress: any, base: any, sent: any, sentId: string?, loaded: boolean, dirty: boolean, busy: boolean, id: string, heldAt: number?, leaving: boolean, look: string }
+local HOLD = 150 -- seconds until a hold that nobody renews is free for others
+local RENEW = 45
+local SPEND = 60 -- no spending this long after the last renewal: what was spent must be stored before others can take over
 local records: { [Player]: Record } = {}
 local store: any = nil
 pcall(function()
@@ -41,6 +46,18 @@ local function counts(data: any): any
 		out[name] = data[name]
 	end
 	return out
+end
+
+-- Loadout and outfit as one string. The stored ones only give way to ours if the player changed something here.
+local function look(data: any): string
+	local out = {}
+	for _, core in Cores.Order do
+		table.insert(out, data.wearing[core] or "")
+		for _, slot in { "core", "barrel", "mag", "grip" } do
+			table.insert(out, data.loadout[core][slot] or "")
+		end
+	end
+	return table.concat(out, ",")
 end
 
 local function nothing(): any
@@ -81,13 +98,55 @@ local function merge(stored: any, mine: any, base: any, trustMine: boolean): any
 end
 Save.merge = merge -- for tests
 
+-- Takes, keeps or gives back this record's hold on stored data. Returns whether it is ours now.
+local function hold(r: Record, data: any): boolean
+	local h = data.hold
+	local mine = type(h) == "table" and h.id == r.id
+	if not mine and type(h) == "table" and type(h.at) == "number" and math.abs(os.time() - h.at) < HOLD then
+		return false
+	end
+	data.hold = if r.leaving then nil else { id = r.id, at = os.time() }
+	return not r.leaving
+end
+
+-- Tries to become the server that holds the save, and catches up with what the last one stored.
+local function claim(plr: Player, r: Record): boolean
+	while r.busy do
+		task.wait(0.1)
+	end
+	if r.leaving or records[plr] ~= r then
+		return false
+	end
+	r.busy = true
+	local from, got, data = os.clock(), false, nil :: any
+	local ok = pcall(function()
+		store:UpdateAsync(tostring(plr.UserId), function(old)
+			old = if type(old) == "table" then old else {}
+			got = hold(r, old)
+			data = old
+			return if got then old else nil -- nil changes nothing
+		end)
+	end)
+	r.busy = false
+	if not ok or not got then
+		return false
+	end
+	-- A save whose answer got lost may be in there already.
+	local base = if r.sentId and data.saveId == r.sentId then r.sent else r.base
+	r.progress = Progress.clean(merge(data.progress, r.progress, base, r.loaded and look(r.progress) ~= r.look), Cores.Order)
+	r.base, r.sent, r.sentId = counts(Progress.clean(data.progress, Cores.Order)), nil, nil
+	r.settings = r.settings or cleanSettings(data.settings)
+	r.heldAt, r.look = from, look(r.progress)
+	return true
+end
+
 -- Returns the player's record once it has loaded, or nil if they left. While the store is not answering it keeps trying, and
 -- `waiting` is called after the first few failures.
 function Save.load(plr: Player, waiting: (() -> ())?): Record?
 	if records[plr] then
 		return records[plr]
 	end
-	local r: Record = { settings = nil, progress = Progress.clean(nil, Cores.Order), base = nothing(), sent = nil, sentId = nil, loaded = false, dirty = false, busy = false }
+	local r: Record = { settings = nil, progress = Progress.clean(nil, Cores.Order), base = nothing(), sent = nil, sentId = nil, loaded = false, dirty = false, busy = false, id = HttpService:GenerateGUID(false), heldAt = nil, leaving = false, look = "" }
 	records[plr] = r
 	local try = 0
 	while store and records[plr] == r do
@@ -96,12 +155,16 @@ function Save.load(plr: Player, waiting: (() -> ())?): Record?
 			return store:GetAsync(tostring(plr.UserId))
 		end)
 		if ok then
-			data = if type(data) == "table" then data else {}
-			r.settings = r.settings or cleanSettings(data.settings)
-			-- Keeps anything earned while this was loading.
-			local stored = Progress.clean(data.progress, Cores.Order)
-			r.progress = Progress.clean(merge(data.progress, r.progress, r.base, false), Cores.Order)
-			r.base, r.sent, r.sentId = counts(stored), nil, nil
+			if not claim(plr, r) then
+				-- Another server still holds it. Playing is fine, spending waits (see Save.hold).
+				data = if type(data) == "table" then data else {}
+				r.settings = r.settings or cleanSettings(data.settings)
+				-- Keeps anything earned while this was loading.
+				local base = if r.sentId and data.saveId == r.sentId then r.sent else r.base
+				r.progress = Progress.clean(merge(data.progress, r.progress, base, false), Cores.Order)
+				r.base, r.sent, r.sentId = counts(Progress.clean(data.progress, Cores.Order)), nil, nil
+				r.look = look(r.progress)
+			end
 			r.loaded = true
 			break
 		end
@@ -118,10 +181,35 @@ function Save.load(plr: Player, waiting: (() -> ())?): Record?
 	return if records[plr] == r then r else nil
 end
 
--- False while a published game has not managed to read this player's save. Spending waits for that.
+-- Whether tickets and crates may be spent here: not before the save has loaded, nor while another server holds it.
 function Save.ready(plr: Player): boolean
 	local r = records[plr]
-	return store == nil or r ~= nil and r.loaded
+	return store == nil or r ~= nil and r.loaded and r.heldAt ~= nil and os.clock() - r.heldAt < SPEND
+end
+
+-- Runs while the player is here: keeps the hold, or waits for another server to let go. `caughtUp` gets the progress whenever
+-- it had to be read again.
+function Save.hold(plr: Player, caughtUp: (any) -> ())
+	local r = records[plr]
+	local try = 0
+	while store and r and r.loaded and records[plr] == r and not r.leaving do
+		if r.heldAt then
+			try = 0
+			task.wait(if os.clock() - r.heldAt > RENEW then 8 else RENEW - 5 + math.random() * 10)
+			if records[plr] == r and not r.leaving then
+				Save.write(plr, true)
+			end
+			if r.heldAt and os.clock() - r.heldAt > HOLD then
+				r.heldAt = nil -- others may have taken it
+			end
+		else
+			try += 1
+			task.wait(math.min(15, 1 + try * 2))
+			if records[plr] == r and claim(plr, r) then
+				caughtUp(r.progress)
+			end
+		end
+	end
 end
 
 function Save.settings(plr: Player, data: any)
@@ -138,14 +226,18 @@ function Save.progress(plr: Player, data: any)
 	end
 end
 
-function Save.write(plr: Player)
+-- always: also when nothing changed, to renew or give back the hold
+function Save.write(plr: Player, always: boolean?)
 	local r = records[plr]
-	if not store or not r or not r.dirty or r.busy then
+	if not store or not r or r.busy or not (r.dirty or always) then
 		return
 	end
 	r.busy, r.dirty = true, false
+	local from, held = os.clock(), false
 	local lastId, last = r.sentId, r.sent
-	local id, now = HttpService:GenerateGUID(false), counts(r.progress)
+	-- A copy: what is earned while this is on its way belongs to the next save.
+	local mine = Progress.clean(r.progress, Cores.Order)
+	local id, now, dressed = HttpService:GenerateGUID(false), counts(mine), look(mine)
 	r.sentId, r.sent = id, now
 	local base = r.base
 	local ok = pcall(function()
@@ -154,15 +246,18 @@ function Save.write(plr: Player)
 			-- The previous attempt looked failed but did arrive: don't add it twice.
 			base = if lastId and old.saveId == lastId then last else r.base
 			-- If loading failed, keep the stored loadout and settings instead of overwriting them with blanks.
-			old.progress = merge(old.progress, r.progress, base, r.loaded)
+			old.progress = merge(old.progress, mine, base, r.loaded and dressed ~= r.look)
 			old.settings = r.settings or old.settings
 			old.saveId = id
+			held = hold(r, old)
 			return old
 		end)
 	end)
 	r.busy = false
 	if ok then
 		r.base, r.sent, r.sentId = now, nil, nil
+		r.look = if r.loaded then dressed else r.look
+		r.heldAt = if held then from else nil
 	else
 		r.base, r.dirty = base, true
 	end
@@ -171,14 +266,17 @@ end
 -- Keeps trying until everything is stored.
 function Save.flush(plr: Player)
 	local r = records[plr]
+	if r then
+		r.leaving = true
+	end
 	for try = 1, 6 do
 		while r and r.busy do
 			task.wait(0.1)
 		end
-		if not store or not r or not r.dirty then
+		if not store or not r or not (r.dirty or r.heldAt) then
 			return
 		end
-		Save.write(plr)
+		Save.write(plr, true)
 		if r.dirty then
 			task.wait(try)
 		end
@@ -198,7 +296,7 @@ function Save.close()
 	local stop = os.clock() + 25
 	local function pending(): boolean
 		for _, r in records do
-			if store and (r.busy or r.dirty) then
+			if store and (r.busy or r.dirty or r.heldAt) then
 				return true
 			end
 		end

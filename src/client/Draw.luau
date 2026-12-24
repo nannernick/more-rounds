@@ -4,7 +4,12 @@ local Players = game:GetService("Players")
 local Art = require(script.Parent.Art)
 local Sheet = require(script.Parent.Sheet)
 
-local Draw = { scale = 4, width = 480, height = 270 }
+local Draw = {
+	scale = 4, width = 480, height = 270,
+	origin = Vector2.zero, -- where the layers start, in the coordinates that touches and the mouse are reported in
+	drawn = 0, -- labels used this frame, all layers
+	top = 0, -- how far down Roblox's own buttons in the top left reach, in art pixels
+}
 Draw.__index = Draw
 local WHITE = Color3.new(1, 1, 1)
 local cache: { [string]: Color3 } = {}
@@ -19,10 +24,17 @@ function Draw.hex(h: string): Color3
 end
 
 -- Art is designed for a 480x270 view. Whole-number scales keep pixels square where the screen allows it.
-function Draw.resize(view: Vector2)
+-- gui: one of the layers. They stay clear of notches and rounded corners, so they can be smaller than the screen.
+function Draw.resize(gui: ScreenGui, full: Vector2)
+	local view = gui.AbsoluteSize
+	if view.X < 1 or view.Y < 1 then
+		view = full -- not laid out yet
+	end
+	Draw.origin = gui.AbsolutePosition
 	local fit = math.min(view.X / 480, view.Y / 270)
 	Draw.scale = if fit >= 3 then math.floor(fit) elseif fit >= 1.5 then math.floor(fit * 2) / 2 else math.max(0.5, math.floor(fit * 4) / 4)
 	Draw.width, Draw.height = view.X / Draw.scale, view.Y / Draw.scale
+	Draw.top = math.ceil(math.max(0, -Draw.origin.Y) / Draw.scale)
 end
 
 function Draw.layer(name: string, order: number): any
@@ -34,17 +46,19 @@ function Draw.layer(name: string, order: number): any
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Global
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	-- zoom scales the whole layer around (zoomX, zoomY); x and y shift it.
-	return setmetatable({ gui = gui, pools = {}, x = 0, y = 0, zoom = 1, zoomX = 0, zoomY = 0, lift = 0, alpha = 1 }, Draw)
+	return setmetatable({ gui = gui, list = {}, plain = {}, white = {}, skins = {}, count = 0, x = 0, y = 0, zoom = 1, zoomX = 0, zoomY = 0, lift = 0, alpha = 1 }, Draw)
 end
 
 function Draw:clear()
-	for _, pool in self.pools do
+	self.count = 0
+	for _, pool in self.list do
 		pool.used = 0
 	end
 end
 
 function Draw:finish()
-	for _, pool in self.pools do
+	Draw.drawn += self.count
+	for _, pool in self.list do
 		for i = pool.used + 1, pool.shown do
 			pool[i].label.Visible = false
 			pool[i].visible = false
@@ -53,24 +67,31 @@ function Draw:finish()
 	end
 end
 
-function Draw:take(key: string, class: string): any
-	local pool = self.pools[key]
+-- Labels are kept per sprite, so most of them already look right when they are used again.
+local function poolIn(self: any, group: any, name: string, class: string): any
+	local pool = group[name]
 	if not pool then
-		pool = { used = 0, shown = 0 }
-		self.pools[key] = pool
+		pool = { used = 0, shown = 0, class = class }
+		group[name] = pool
+		table.insert(self.list, pool)
 	end
+	return pool
+end
+
+function Draw:take(pool: any): any
 	pool.used += 1
+	self.count += 1
 	local item = pool[pool.used]
 	if not item then
-		local label = Instance.new(class) :: any
+		local label = Instance.new(pool.class) :: any
 		label.BorderSizePixel = 0
 		label.AnchorPoint = Vector2.new(0.5, 0.5)
-		if class == "ImageLabel" then
+		if pool.class == "ImageLabel" then
 			label.BackgroundTransparency = 1
 			label.ResampleMode = Enum.ResamplerMode.Pixelated
 		end
 		label.Parent = self.gui
-		item = { label = label, visible = true }
+		item = { label = label, visible = true, version = -1 }
 		pool[pool.used] = item
 	end
 	if not item.visible then
@@ -79,6 +100,21 @@ function Draw:take(key: string, class: string): any
 	end
 	pool.shown = math.max(pool.shown, pool.used)
 	return item
+end
+
+-- Nothing of it would be on screen. Never leaves out something you could see: rotated sprites count as their full diagonal.
+function Draw:hidden(x: number, y: number, w: number, h: number, rot: number, alpha: number): boolean
+	if alpha * self.alpha <= 0.004 then
+		return true
+	end
+	local zoom = self.zoom
+	x, y = (x + self.x - self.zoomX) * zoom + self.zoomX, (y + self.y - self.zoomY) * zoom + self.zoomY
+	w, h = math.abs(w) * zoom / 2, math.abs(h) * zoom / 2
+	if rot ~= 0 then
+		w += h
+		h = w
+	end
+	return x + w < -1 or y + h < -1 or x - w > Draw.width + 1 or y - h > Draw.height + 1
 end
 
 -- Only touch properties that changed: setting them is the expensive part.
@@ -107,15 +143,21 @@ function Draw:place(item: any, x: number, y: number, w: number, h: number, z: nu
 		label.Rotation = rot
 	end
 	local clear = 1 - alpha * self.alpha
-	if item.color ~= color or item.clear ~= clear then
-		item.color, item.clear = color, clear
-		if class == "ImageLabel" then
-			label.ImageColor3, label.ImageTransparency = color, clear
-		else
-			label.BackgroundColor3, label.BackgroundTransparency = color, clear
-		end
+	local image = class == "ImageLabel"
+	if item.color ~= color then
+		item.color = color
+		label[if image then "ImageColor3" else "BackgroundColor3"] = color
+	end
+	if item.clear ~= clear then
+		item.clear = clear
+		label[if image then "ImageTransparency" else "BackgroundTransparency"] = clear
 	end
 end
+
+-- Small decoration. When a frame already has more than Draw.limit labels, no more of it is added.
+Draw.limit = 1500
+local EXTRA: { [string]: boolean } = { px = true, puff = true, glow = true, spark = true, casing = true, ray = true }
+local NONE: { [string]: any } = {}
 
 function Draw.size(name: string): Vector2
 	return Vector2.new(Art.Frames[name][2], Art.Frames[name][3])
@@ -132,69 +174,118 @@ function Draw:sprite(name: string, x: number, y: number, z: number, o: any?)
 	if not art then
 		error(`no sprite called {name}`)
 	end
-	local opt = o or {}
+	local opt = o or NONE
 	if opt.cut then
 		self:piece(art, x, y, z, opt)
 		return
 	end
-	local item = self:take(if opt.white then name .. "*" elseif opt.skin then name .. "@" .. opt.skin else name, "ImageLabel")
+	local sheet, w, h = art[1], art[2], art[3]
+	-- Sheets 3 and up hold players and enemies at double resolution.
+	local scale = (opt.scale or 1) * (if sheet >= 3 then 0.5 else 1)
+	local dw, dh, rot, alpha = w * scale * (opt.sx or 1), h * scale * (opt.sy or 1), opt.rot or 0, opt.alpha or 1
+	if self:hidden(x, y, dw, dh, rot, alpha) or self.count >= Draw.limit and EXTRA[name] then
+		return
+	end
+	local white, skin = opt.white, opt.skin
+	local pool
+	if white then
+		pool = poolIn(self, self.white, name, "ImageLabel")
+	elseif skin then
+		local group = self.skins[skin]
+		if not group then
+			group = {}
+			self.skins[skin] = group
+		end
+		pool = poolIn(self, group, name, "ImageLabel")
+	else
+		pool = poolIn(self, self.plain, name, "ImageLabel")
+	end
+	if pool.version ~= Sheet.version then
+		pool.version = Sheet.version
+		pool.content, pool.shrink = Sheet.get(sheet, if white then "white" elseif skin then skin else "color")
+	end
+	local content, shrink = pool.content, pool.shrink
+	if not content then
+		-- Its art is still loading. Bodies are boxes until then, so nobody gets hit by something invisible.
+		if Sheet.late[sheet] and not white then
+			self:rect(x - dw * 0.3, y - dh * 0.3, dw * 0.6, dh * 0.6, Draw.hex("#0d0a12"), z, alpha)
+			self:rect(x - dw * 0.3 + 2, y - dh * 0.3 + 2, dw * 0.6 - 4, dh * 0.6 - 4, Draw.hex("#8a3a4a"), z, alpha)
+		end
+		return
+	end
+	local item = self:take(pool)
 	local label = item.label
-	local w, h = art[2], art[3]
 	local frame = (math.max(1, math.floor(opt.frame or 1)) - 1) % ((#art - 3) // 2)
 	local flip = opt.flip or false
+	if item.content ~= content then
+		item.content = content
+		item.frame = nil
+		label.ImageContent = content
+	end
 	if item.frame ~= frame or item.flip ~= flip then
-		if item.frame == nil then
-			label.ImageContent = if opt.white then Sheet.white[art[1]] else Sheet.color[art[1]]
-			item.undyed = opt.skin ~= nil
-		end
 		item.frame, item.flip = frame, flip
-		local fx, fy = art[4 + frame * 2], art[5 + frame * 2]
+		local fx, fy = art[4 + frame * 2] * shrink, art[5 + frame * 2] * shrink
+		w, h = w * shrink, h * shrink
 		label.ImageRectOffset = Vector2.new(if flip then fx + w else fx, fy)
 		label.ImageRectSize = Vector2.new(if flip then -w else w, h)
 	end
-	if item.undyed then
-		local content, ready = Sheet.dye(art[1], opt.skin)
-		if ready then
-			label.ImageContent = content
-			item.undyed = false
-		end
-	end
-	-- Sheets 3 and up hold players and enemies at double resolution.
-	local scale = (opt.scale or 1) * (if art[1] >= 3 then 0.5 else 1)
-	self:place(item, x, y, w * scale * (opt.sx or 1), h * scale * (opt.sy or 1), z, opt.rot or 0, opt.tint or WHITE, opt.alpha or 1, "ImageLabel")
+	self:place(item, x, y, dw, dh, z, rot, opt.tint or WHITE, alpha, "ImageLabel")
 end
 
+-- All pieces from one sheet share their labels.
 function Draw:piece(art: any, x: number, y: number, z: number, opt: any)
-	local item = self:take(if opt.white then `cut{art[1]}*` else `cut{art[1]}`, "ImageLabel")
-	local label = item.label
-	if not item.drawn then
-		item.drawn = true
-		label.ImageContent = if opt.white then Sheet.white[art[1]] else Sheet.color[art[1]]
-	end
+	local sheet = art[1]
 	local cols, rows, i = opt.cut[1], opt.cut[2], opt.cut[3]
-	local frame = (math.max(1, math.floor(opt.frame or 1)) - 1) % ((#art - 3) // 2)
 	local cx, cy = i % cols, i // cols
 	local x0, y0 = math.floor(art[2] * cx / cols), math.floor(art[3] * cy / rows)
 	local w, h = math.floor(art[2] * (cx + 1) / cols) - x0, math.floor(art[3] * (cy + 1) / rows) - y0
+	local scale = (opt.scale or 1) * (if sheet >= 3 then 0.5 else 1)
+	local dw, dh, rot, alpha = w * scale * (opt.sx or 1), h * scale * (opt.sy or 1), opt.rot or 0, opt.alpha or 1
+	if self:hidden(x, y, dw, dh, rot, alpha) then
+		return
+	end
+	local white, skin = opt.white, opt.skin
+	local kind = if white then "white" else skin or "color"
+	local pool = poolIn(self, self.plain, `cut{sheet}{kind}`, "ImageLabel")
+	if pool.version ~= Sheet.version then
+		pool.version = Sheet.version
+		pool.content, pool.shrink = Sheet.get(sheet, kind)
+	end
+	local content, shrink = pool.content, pool.shrink
+	if not content then
+		return
+	end
+	local item = self:take(pool)
+	local label = item.label
+	if item.content ~= content then
+		item.content = content
+		item.fx = nil
+		label.ImageContent = content
+	end
+	local frame = (math.max(1, math.floor(opt.frame or 1)) - 1) % ((#art - 3) // 2)
 	local fx, fy, flip = art[4 + frame * 2] + x0, art[5 + frame * 2] + y0, opt.flip or false
 	if item.fx ~= fx or item.fy ~= fy or item.w ~= w or item.h ~= h or item.flip ~= flip then
 		item.fx, item.fy, item.w, item.h, item.flip = fx, fy, w, h, flip
-		label.ImageRectOffset = Vector2.new(if flip then fx + w else fx, fy)
-		label.ImageRectSize = Vector2.new(if flip then -w else w, h)
+		label.ImageRectOffset = Vector2.new((if flip then fx + w else fx) * shrink, fy * shrink)
+		label.ImageRectSize = Vector2.new((if flip then -w else w) * shrink, h * shrink)
 	end
-	local scale = (opt.scale or 1) * (if art[1] >= 3 then 0.5 else 1)
-	self:place(item, x, y, w * scale * (opt.sx or 1), h * scale * (opt.sy or 1), z, opt.rot or 0, opt.tint or WHITE, opt.alpha or 1, "ImageLabel")
+	self:place(item, x, y, dw, dh, z, rot, opt.tint or WHITE, alpha, "ImageLabel")
 end
 
 -- x, y is the top-left corner.
 function Draw:rect(x: number, y: number, w: number, h: number, color: Color3, z: number, alpha: number?)
-	self:place(self:take("#", "Frame"), x + w / 2, y + h / 2, w, h, z, 0, color, alpha or 1, "Frame")
+	if not self:hidden(x + w / 2, y + h / 2, w, h, 0, alpha or 1) then
+		self:place(self:take(poolIn(self, self.plain, "#", "Frame")), x + w / 2, y + h / 2, w, h, z, 0, color, alpha or 1, "Frame")
+	end
 end
 
 -- A thick line between two points.
 function Draw:line(x1: number, y1: number, x2: number, y2: number, thick: number, color: Color3, z: number, alpha: number?)
 	local dx, dy = x2 - x1, y2 - y1
-	self:place(self:take("#", "Frame"), (x1 + x2) / 2, (y1 + y2) / 2, math.sqrt(dx * dx + dy * dy), thick, z, math.deg(math.atan2(dy, dx)), color, alpha or 1, "Frame")
+	local x, y, long, rot = (x1 + x2) / 2, (y1 + y2) / 2, math.sqrt(dx * dx + dy * dy), math.deg(math.atan2(dy, dx))
+	if not self:hidden(x, y, long, thick, rot, alpha or 1) then
+		self:place(self:take(poolIn(self, self.plain, "#", "Frame")), x, y, long, thick, z, rot, color, alpha or 1, "Frame")
+	end
 end
 
 -- Pixel-art panel: outline, bevel and fill.
@@ -213,18 +304,42 @@ end
 
 ---------------------------------------------------------------- text
 
-function Draw.textWidth(text: string, size: number?): number
+-- What does not change from frame to frame is only worked out once. Emptied now and then, because some texts are counters.
+local function remember(make: (string) -> any): (string) -> any
+	local known, count = {}, 0
+	return function(key)
+		local v = known[key]
+		if v == nil then
+			if count > 600 then
+				table.clear(known)
+				count = 0
+			end
+			v = make(key)
+			known[key] = v
+			count += 1
+		end
+		return v
+	end
+end
+local upper = remember(string.upper)
+local widthOf = remember(function(text)
 	local w = 0
 	for i = 1, #text do
 		w += (Art.FontWidths[string.byte(text, i) - 31] or 2) + 1
 	end
-	return math.max(0, w - 1) * (size or 1)
+	return math.max(0, w - 1)
+end)
+
+function Draw.textWidth(text: string, size: number?): number
+	return widthOf(text) * (size or 1)
 end
+
+local glyph = { frame = 1, tint = WHITE, alpha = 1, scale = 1 } -- one table for every letter
 
 -- x is the left edge, or the center / right edge with align "c" / "r". y is the top of the letters.
 function Draw:text(text: string, x: number, y: number, z: number, color: Color3?, o: any?)
-	text = string.upper(text)
-	local opt = o or {}
+	text = upper(text)
+	local opt = o or NONE
 	local size = opt.size or 1
 	local at = x
 	if opt.align == "c" then
@@ -232,18 +347,33 @@ function Draw:text(text: string, x: number, y: number, z: number, color: Color3?
 	elseif opt.align == "r" then
 		at -= Draw.textWidth(text, size)
 	end
-	local tint, alpha = color or WHITE, opt.alpha or 1
+	glyph.tint, glyph.alpha, glyph.scale = color or WHITE, opt.alpha or 1, size
 	for i = 1, #text do
 		local code = string.byte(text, i) - 31
 		local width = Art.FontWidths[code]
 		if width and code > 1 then
-			self:sprite("font", at + 2.5 * size, y + 4 * size, z, { frame = code, tint = tint, alpha = alpha, scale = size })
+			glyph.frame = code
+			self:sprite("font", at + 2.5 * size, y + 4 * size, z, glyph)
 		end
 		at += ((width or 2) + 1) * size
 	end
 end
 
+local wrapped: { [number]: { [string]: { string } } } = {}
+local wrappedCount = 0
 function Draw.wrap(text: string, width: number, size: number?): { string }
+	local most = width / (size or 1)
+	if wrappedCount > 400 then
+		table.clear(wrapped)
+		wrappedCount = 0
+	end
+	local known = wrapped[most]
+	if not known then
+		known = {}
+		wrapped[most] = known
+	elseif known[text] then
+		return known[text]
+	end
 	local lines, line = {}, ""
 	for word in string.upper(text):gmatch("%S+") do
 		local try = if line == "" then word else line .. " " .. word
@@ -255,6 +385,8 @@ function Draw.wrap(text: string, width: number, size: number?): { string }
 		end
 	end
 	table.insert(lines, line)
+	known[text] = lines
+	wrappedCount += 1
 	return lines
 end
 

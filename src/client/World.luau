@@ -13,7 +13,7 @@ local Sfx = require(script.Parent.Sfx)
 local Decor = require(script.Parent.Decor)
 local hex = Draw.hex
 
-local World = { enemies = {} :: { [number]: any }, boss = nil :: any, actors = {} :: { [any]: any } }
+local World = { enemies = {} :: { [number]: any }, boss = nil :: any, lead = nil :: number?, actors = {} :: { [any]: any } }
 local WHITE = Color3.new(1, 1, 1)
 
 -- Things standing lower on the screen draw in front.
@@ -837,11 +837,21 @@ end
 
 -- Matches the layout written in server/Main.server.luau.
 function World.snapshot(b: buffer)
-	local now = Clock.now()
-	for at = 0, buffer.len(b) - 10, 10 do
+	-- Stamped with the server's clock, so packets that arrive unevenly still play back evenly. `lead` turns its time into ours:
+	-- it follows the fastest packets, and slowly gives in when the connection really got slower.
+	local sentAt = buffer.readu32(b, 0) / 1000
+	local lead = Clock.now() - sentAt
+	if not World.lead or math.abs(lead - World.lead) > 1 or lead < World.lead then
+		World.lead = lead
+	else
+		World.lead += (lead - World.lead) * 0.05
+	end
+	local now = sentAt + World.lead
+	for at = 4, buffer.len(b) - 10, 10 do
 		local e = World.enemies[buffer.readu16(b, at)]
-		if e then
-			table.insert(e.samples, { t = now, x = buffer.readi16(b, at + 2) / 100, z = buffer.readi16(b, at + 4) / 100 })
+		local newest = if e then e.samples[#e.samples] else nil
+		if e and not (newest and newest.sent >= sentAt and newest.sent < sentAt + 1) then -- packets can overtake each other
+			table.insert(e.samples, { sent = sentAt, t = if newest then math.max(newest.t + 0.001, now) else now, x = buffer.readi16(b, at + 2) / 100, z = buffer.readi16(b, at + 4) / 100 })
 			if #e.samples > 5 then
 				table.remove(e.samples, 1)
 			end
