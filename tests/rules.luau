@@ -833,6 +833,45 @@ for level = 1, Items.MaxLevel do
 	says(Items.Spinner.stats[level][1], math.round((1 - s:secondaryCooldown(w) / defs.Secondaries.Blast.cooldown) * 100), "Spinner")
 end
 
+-- Cards only have room for so many lines
+local widths = {}
+for n in require("@lune/fs").readFile("src/client/Art.luau"):match("FontWidths = (%b{})"):gmatch("%d+") do
+	table.insert(widths, tonumber(n))
+end
+local function widthOf(text: string): number
+	local w = -1
+	for i = 1, #text do
+		w += (widths[text:byte(i) - 31] or 2) + 1
+	end
+	return w
+end
+local function linesOf(list: { string }, width: number): number
+	local n = 0
+	for _, stat in list do
+		local line = nil
+		for word in stat:gsub("^!", ""):upper():gmatch("%S+") do
+			if line and widthOf(line .. " " .. word) <= width then
+				line ..= " " .. word
+			else
+				n, line = n + 1, word
+			end
+		end
+	end
+	return n
+end
+for _, id in Items.Order do
+	for level = 1, Items.MaxLevel do
+		check(id .. " fits on its card", linesOf({ Items[id].desc }, 112) + linesOf(Items[id].stats[level], 116) <= 7)
+	end
+end
+for id in defs.Parts do
+	if defs.Parts.get(id) then
+		for r = if defs.Parts.get(id).core then 3 else 1, 4 do
+			check(`{id} fits in the gun setup, rarity {r}: {linesOf(defs.Parts.lines(id, r), 112)}`, linesOf(defs.Parts.lines(id, r), 112) <= 6)
+		end
+	end
+end
+
 -- Synergies
 sim, p = setup("Frost", { Drill = 3 })
 local line = { dummy(sim, 10, 0), dummy(sim, 18, 0) }

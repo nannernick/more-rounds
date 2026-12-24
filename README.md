@@ -44,6 +44,8 @@ Playing alone, pausing freezes the game. In co-op the menu opens but the fight g
 
 **Timed reload:** press R to reload, then R again while the marker is in the gold window. It finishes instantly and that magazine does 30% more damage. Miss and it jams until the normal reload ends.
 
+**Things that work together:** Drum Mag rewards the last third of a magazine, or a gun close to overheating. Tetanus counts as fully hot during Lockdown. Drill Bits add damage for every enemy a bullet already went through. Tuning Fork spreads fire and chill. Brass Knuckles count for dashes and Shotgun Blast.
+
 ## Characters
 | Coin | Gun | Ability | Core parts |
 |---|---|---|---|
@@ -150,6 +152,8 @@ Needs [Lune](https://github.com/lune-org/lune).
 lune run tests/rules.luau          # cheating is rejected; reload, heat, items, parts and drop odds work
 lune run tests/save.luau           # nothing is lost or counted twice when saving fails
 lune run tests/run.luau 30         # bots play full runs and print win rates
+lune run tests/run.luau 12 7       # every character in one chapter
+lune run tests/audit.luau 7 5      # damage of every item, part, secondary and ability in chapter 7, floor 5. Run it after changing numbers
 lune run tests/integration.luau    # real client + server scripts through 12 shortened runs covering every chapter (about 6 minutes), saves frames
 lune run tests/integration.luau Fire 3   # one character in one chapter, 20 seconds
 python3 tests/shots.py shots       # turns those frames into PNG screenshots

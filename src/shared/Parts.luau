@@ -27,7 +27,7 @@ local Parts = {
 	Text = {
 		damage = "BULLET DAMAGE", rate = "FIRE RATE", reload = "RELOAD OR COOLING SPEED", ammo = "AMMO OR HEAT LIMIT", health = "MAX HEALTH",
 		speed = "MOVE SPEED", ability = "ABILITY RECHARGE", secondary = "SECONDARY RECHARGE", close = "DAMAGE UP CLOSE", crit = "CRIT CHANCE",
-		heal = "HEALTH PER KILL", pierce = "PIERCE", through = "DAMAGE FOR EACH ENEMY PIERCED", last = "DAMAGE IN THE LAST THIRD OF IT",
+		heal = "HEALTH PER KILL", pierce = "PIERCE", through = "DAMAGE PER ENEMY PIERCED", last = "DAMAGE IN THE LAST THIRD",
 	} :: { [string]: string },
 	Flat = { heal = true, pierce = true } :: { [string]: boolean },
 
@@ -54,17 +54,17 @@ local Parts = {
 		Blood = { "Vein", "Colony", "Noon" },
 	} :: { [string]: { string } },
 	Dragon = { name = "DRAGON THROAT", desc = "Your shotgun becomes a flamethrower", text = { "+460% FIRE RATE", "+2 PIERCE", "45 AMMO", "!-64% BULLET DAMAGE", "!3 BULLETS PER SHOT" } },
-	Phoenix = { name = "PHOENIX HEART", grows = true, desc = "Come back from the dead in a blast of fire", text = { "REVIVE AT 50% HEALTH", "ONCE PER FLOOR", "150 BLAST DAMAGE", "BURNING KILLS SPREAD FIRE" } },
+	Phoenix = { name = "PHOENIX HEART", grows = true, desc = "Come back from the dead in a blast of fire", text = { "REVIVE AT 50% HEALTH", "ONCE PER FLOOR", "150 BLAST DAMAGE", "KILLS SPREAD FIRE" } },
 	Meteor = { name = "FALLING STAR", grows = true, desc = "Flame Ring also calls down meteors", text = { "+5 METEORS", "90 DAMAGE EACH", "SETS TARGETS ON FIRE" } },
 	Railgun = { name = "RAIL SPINE", desc = "Your rifle becomes a railgun", text = { "+650% BULLET DAMAGE", "PIERCES EVERYTHING", "EVERY HIT CHAINS", "!-85% FIRE RATE", "!6 AMMO" } },
 	Tesla = { name = "TESLA HEART", grows = true, desc = "You constantly shock anyone who gets close", text = { "22 DAMAGE TWICE A SECOND", "HITS 3 ENEMIES" } },
 	Blink = { name = "BLINK DRIVE", grows = true, desc = "Your dashes explode with lightning", text = { "45 DAMAGE AT BOTH ENDS", "HITS CHAIN FOR 1.2S" } },
 	Avalanche = { name = "AVALANCHE", desc = "Your shots burst into ice", text = { "50% SPLASH DAMAGE", "+25 CHILL TO EVERYONE HIT" } },
-	Casket = { name = "OPEN CASKET", grows = true, desc = "Frozen kills release hunting ghosts", text = { "+2 GHOSTS PER KILL", "BOSSES RELEASE THEM WHEN THEY FREEZE", "70 DAMAGE EACH", "CHILLS TARGETS" } },
+	Casket = { name = "OPEN CASKET", grows = true, desc = "Frozen kills release hunting ghosts", text = { "+2 GHOSTS PER KILL", "+2 PER FROZEN BOSS", "70 DAMAGE EACH", "CHILLS TARGETS" } },
 	Winter = { name = "DEAD WINTER", desc = "Freezing one enemy freezes the crowd", text = { "+1S FREEZE TIME", "+55 CHILL TO NEARBY", "+30% DAMAGE TO THE FROZEN" } },
 	Twin = { name = "SECOND REGRET", desc = "A second minigun", text = { "+1 BULLET PER SHOT", "!+30% HEAT" } },
 	Meltdown = { name = "MELTDOWN", grows = true, desc = "Overheating explodes instead of locking your gun", text = { "160 BLAST DAMAGE", "NEVER LOCKS UP" } },
-	RedHot = { name = "RED HOT ROUNDS", desc = "The hotter your gun, the harder it hits", text = { "+2 PIERCE", "UP TO +100% BULLET DAMAGE", "LOCKDOWN COUNTS AS FULLY HOT" } },
+	RedHot = { name = "RED HOT ROUNDS", desc = "The hotter your gun, the harder it hits", text = { "+2 PIERCE", "UP TO +100% BULLET DAMAGE", "LOCKDOWN IS FULLY HOT" } },
 	Vein = { name = "OPEN VEIN", desc = "The closer to death, the harder you hit", text = { "UP TO +120% BULLET DAMAGE", "!SHOTS CAN TAKE YOU TO 1 HEALTH" } },
 	Colony = { name = "BAT COLONY", grows = true, desc = "Bats pour out of the barrels", text = { "A BAT EVERY 5TH HIT", "45 DAMAGE EACH", "EACH BRINGS BACK 1 HEALTH" } },
 	Noon = { name = "HIGH NOON", grows = true, desc = "Last Call also empties both guns at everyone in sight", text = { "+12 AIMED SHOTS", "42 DAMAGE EACH", "COSTS NO HEALTH" } },
@@ -137,7 +137,7 @@ function Parts.lines(id: string, rarity: number): { string }
 		end
 	end
 	if part.grows then
-		table.insert(out, "DAMAGE GROWS WITH EVERY FLOOR")
+		table.insert(out, "GROWS EACH FLOOR")
 	end
 	return out
 end
