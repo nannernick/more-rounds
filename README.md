@@ -129,6 +129,7 @@ src/client/
   Main.client   Frame loop, aiming, server events
   Draw, Sheet   Sprite renderer and art loading      Art, ArtSheet1-13   Generated, do not edit
   World, Bullets, Fx, View                           Everything in the room
+  Decor         How rooms look: floor, walls, doors, cover, pits, decoration
   Gun, GunArt   Ammo, reload and heat prediction; drawing guns with their parts
   Music, Sfx    Song choice and mixing, sound effects
   Tip           Description cards
@@ -140,7 +141,7 @@ The client shows shots instantly and reports hits. The server checks ammo, heat,
 
 ## Common changes
 - **Difficulty:** `Run.luau`. `CountBase` and `HpPerFloor` within a chapter, `HpPerChapter` between them, and `Nightmare`
-- **New chapter:** add a zone to `Zones.luau`, its look to `THEMES` in `art/world.py`, its song to `audio/music.py` and its boss to `Bosses` in `Run.luau`
+- **New chapter:** add a zone to `Zones.luau`, its look to `art/zones.py` and `STYLE` in `Decor.luau`, its song to `audio/music.py` and its boss to `Bosses` in `Run.luau`
 - **Gun feel:** `Cores.luau`. Reload window: `PerfectFrom` and `PerfectTo` in `Tuning.luau`
 - **Part strength and drop odds:** `Parts.luau`
 - **New enemy:** a function in `art/creatures.py` and a line in `Enemies.luau`. `python3 art/creatures.py 3 Name` previews every pose. Add it to a zone in `Zones.luau` with a role
