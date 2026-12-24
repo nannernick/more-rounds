@@ -2,6 +2,7 @@
 -- simple auto-player. Catches wrong property names, bad types, remote mix-ups and runtime errors.
 --   lune run tests/integration.luau            everything
 --   lune run tests/integration.luau Fire 3     only one run: that character, that chapter
+--   GEAR=Ball,Skates,Watch lune run ...        hands you these items (level 3) and secondaries (one after the other) in every fight
 -- Screenshots go to /tmp/shots, or to the folder in the SHOTS environment variable.
 local fs, luau, roblox = require("@lune/fs"), require("@lune/luau"), require("@lune/roblox")
 local process = require("@lune/process")
@@ -144,6 +145,11 @@ method("PhysicsService", "CollisionGroupSetCollidable", function() end)
 method("StarterGui", "SetCore", function() end)
 method("StarterGui", "SetCoreGuiEnabled", function() end)
 method("Humanoid", "SetStateEnabled", function() end)
+local moved: any = nil -- what Ice Skates asked the character to do
+method("Humanoid", "Move", function(_, v)
+	assert(v.Magnitude <= 1.001, "faster than walking")
+	moved = v
+end)
 local saved: { [string]: any } = {}
 method("DataStoreService", "GetDataStore", function()
 	return {
@@ -384,6 +390,7 @@ load = function(path: string)
 		end,
 	} :: any
 	env.CFrame = CFrameEnv
+	env.ME = me -- the property would hand out a copy, which no table knows
 	env.Content = { fromObject = function(o) return o end, fromUri = function(o) return o end }
 	env.TweenInfo = { new = function() return {} end }
 	for k, v in roblox :: any do
@@ -398,6 +405,7 @@ load = function(path: string)
 	if file:find("AudioIds") then
 		source = source:gsub("= 0,", "= 1,") -- pretend everything is uploaded
 	end
+	source = source:gsub("Players%.LocalPlayer([^%w:])", "ME%1")
 	-- The Shared folder is loaded from disk instead of ReplicatedStorage.
 	source = source:gsub('game:GetService%("ReplicatedStorage"%):WaitForChild%("Shared"%)', "SHARED"):gsub('ReplicatedStorage:WaitForChild%("Shared"%)', "SHARED")
 	source = source:gsub("plr%.UserId", "1234"):gsub("%.IsPlaying", ':GetAttribute("Playing")'):gsub("t%.%a+%.IsLoaded", "true"):gsub("label%.IsLoaded", "true"):gsub("gui%.AbsoluteSize", "full"):gsub("gui%.AbsolutePosition", "Vector2.new(0, -58)") -- Lune cannot read these
@@ -508,6 +516,18 @@ local function once(name: string, when: boolean)
 		taken[name] = true
 		shot(name)
 	end
+end
+local gearItems, gearSeconds, gearNext, heading = {}, {}, 1, Vector3.new(0, 0, 0)
+for id in (process.env.GEAR or ""):gmatch("%w+") do
+	if Game.Secondaries[id] then
+		table.insert(gearSeconds, id)
+	else
+		assert(Game.Items[id], id)
+		table.insert(gearItems, { id = id, level = 3 })
+	end
+end
+load("src/client/Skates").steer = function()
+	return heading
 end
 local labels = 0
 local cost = { frames = 0, labels = 0, writes = 0, most = 0, mostWrites = 0, seconds = 0 } -- of drawing, during fights
@@ -693,7 +713,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 				local mine = Server.players[me].progress
 				if bench == 1 then
 					once("parts_new", true)
-					mine.xp.Frost = 1500
+					mine.xp.Frost = 1e5
 					for id, rarity in { Casket = 4, Avalanche = 3, Heavy = 1, Bayonet = 4, Vented = 2, Extended = 3, Leech = 2, Stock = 2, Coil = 4 } do
 						Server:givePart(me, id, rarity)
 					end
@@ -705,20 +725,20 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 					point(cx - 228 + 200, 75 + 15) -- barrel slot
 					clickMouse(true)
 				elseif bench == 4 then
-					point(cx + 100, 88 + 3 * 37 + 10) -- Bayonet
+					point(cx + 160, 88 + 29 + 10) -- Bayonet
 					clickMouse(true)
 				elseif bench == 5 then
 					once("parts_barrel", true)
 					point(cx - 228 + 200, 75 + 70) -- mag slot
 					clickMouse(true)
 				elseif bench == 6 then
-					point(cx + 100, 88 + 10) -- Long Mag
+					point(cx + 50, 88 + 10) -- Long Mag
 					clickMouse(true)
 				elseif bench == 7 then
 					point(cx - 228 + 15, 75 + 70) -- grip slot
 					clickMouse(true)
 				elseif bench == 8 then
-					point(cx + 100, 88 + 2 * 37 + 10) -- Charge Coil
+					point(cx + 50, 88 + 29 + 10) -- Charge Coil
 					clickMouse(true)
 				elseif bench == 9 then
 					once("parts_full", true)
@@ -847,6 +867,35 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			press("P")
 		end
 		mortal = runs >= RUNS - 1 or info.floor >= 5
+		local owner = Server.players[me]
+		if #gearItems > 0 and not owner.levels[gearItems[1].id] then
+			owner.items = copy(gearItems)
+			Server:recompute(owner)
+			owner.dirty = true
+		end
+		if #gearSeconds > 0 and Server.time > owner.secondaryAt and clock - Game.phaseAt > 1.5 and frames % 40 == 1 then
+			owner.secondary, owner.secondaryAt, owner.dirty = gearSeconds[gearNext], 0, true
+			gearNext = gearNext % #gearSeconds + 1
+		elseif #gearSeconds > 0 then
+			owner.secondaryAt = math.min(owner.secondaryAt, Server.time + 3.4)
+		end
+		if process.env.GEAR then
+			local C, a = load("src/client/Clock"), World.actor(me)
+			local chord, thrown = C.now() - (a.chordAt or -9), C.now() - (a.throwAt or -9)
+			for i = 1, 4 do
+				once(`gear_chord{i}`, sent.chord == i and chord > 0.12 and chord < 0.2)
+			end
+			for i, left in { 2.93, 1.7, 0.4 } do
+				once(`gear_stop{i}`, C.stopped() > 0 and C.stopped() < left)
+			end
+			once("gear_thaw", taken.gear_stop3 and C.stopped() <= 0)
+			once("gear_saw_out", s.secondary == "Saw" and sent.saw ~= nil and thrown > 0.35 and thrown < 0.45)
+			once("gear_saw_back", s.secondary == "Saw" and sent.saw ~= nil and thrown > 0.8 and thrown < 0.9)
+			once("gear_mines", (sent.mine or 0) > (sent.unmine or 0) and s.secondary == "Mines" and thrown > 1)
+			once("gear_skates", a.skates ~= nil and a.speed > 20)
+			once("gear_magnet", load("src/client/Bullets").look.Magnet ~= nil and clock - Game.phaseAt > 3 and C.now() - a.shotAt > 0.05 and C.now() - a.shotAt < 0.12)
+			once("gear_ball", sent.ball ~= nil and clock - Game.phaseAt > 2.5)
+		end
 		local best, bestD = nil, 1e9
 		for _, e in World.enemies do
 			local d = math.sqrt((e.x - pos.X) ^ 2 + (e.z - pos.Z) ^ 2)
@@ -996,7 +1045,9 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 	end
 	-- Stand-in for Roblox physics.
 	local walk = character:FindFirstChild("Humanoid").WalkSpeed
-	root.AssemblyLinearVelocity = Vector3.new(gx * walk, 0, gz * walk)
+	heading = Vector3.new(gx, 0, gz)
+	root.AssemblyLinearVelocity = if moved then Vector3.new(moved.X * walk, 0, moved.Z * walk) else Vector3.new(gx * walk, 0, gz * walk)
+	moved = nil
 	run.PreSimulation:Fire(DT)
 	local v = root.AssemblyLinearVelocity
 	local x, z = Game.Geo.resolve(pos.X + v.X * DT, pos.Z + v.Z * DT, 1.4, Game.boxes, Game.Tuning.Half)

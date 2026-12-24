@@ -60,6 +60,10 @@ sim = Sim.new(defs, os.time() + math.floor(os.clock() * 1000), function(name: st
 		for _, s in sessions do
 			s.pull, s.pullUntil = data.power, os.clock() + data.time + 0.6 -- it starts later on their screen
 		end
+	elseif name == "timestop" then
+		for _, s in sessions do
+			s.pullUntil += data.time -- quicksand waits too
+		end
 	end
 	if only then
 		net:FireClient(only, name, data)
@@ -453,6 +457,8 @@ RunService.Heartbeat:Connect(function(dt)
 				s.stateAt = os.clock()
 				net:FireClient(plr, "state", sim:playerState(p))
 				plr:SetAttribute("Hp", p.hp / p.maxHp) -- for teammates' HUDs
+				plr:SetAttribute("Balls", sim:has(p, "Ball")) -- and what they see around you
+				plr:SetAttribute("Skates", sim:has(p, "Skates"))
 			end
 		end
 	end

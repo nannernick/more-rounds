@@ -33,7 +33,7 @@ function World.drawRoom(l: any)
 	local zone = Game.zone()
 	Decor.shell(l)
 	Decor.boxes(l, depth)
-	local clock = Clock.now()
+	local clock = Clock.foe()
 	for _, v in info.vents or {} do
 		local x, y = View.screen(v.x, v.z)
 		local hot = clock - (v.at or -9)
@@ -55,6 +55,8 @@ function World.drawRoom(l: any)
 			Fx.glow(l, x, y, 24, hex(zone.color), 0.25 + 0.1 * math.sin(clock * 3 + v.x), 6)
 		end
 	end
+	local mote = clock -- for what hangs in the air
+	clock = Clock.now()
 	for _, b in Game.barrels do
 		local x, y = View.screen(b.x, b.z)
 		local lit = b.litAt ~= nil and math.floor(clock * 20) % 2 == 0
@@ -63,12 +65,12 @@ function World.drawRoom(l: any)
 	end
 	-- Drifting embers, snow or sparks.
 	if Settings.fancy == 1 then
-		local mote = hex(if info.nightmare then "#ff3d4d" else zone.mote)
+		local tint = hex(if info.nightmare then "#ff3d4d" else zone.mote)
 		for i = 1, 16 do
 			local speed = 5 + i % 4 * 3
-			local mx = (i * 97 + clock * speed * (if i % 2 == 0 then 1 else -0.6)) % 384 - 192
-			local my = if zone.drift == "side" then (i * 53 + math.sin(clock + i) * 6) % 224 - 112 elseif zone.drift == "down" then (i * 53 + clock * (speed + 4)) % 224 - 112 else 112 - (i * 53 + clock * (speed + 4)) % 224
-			l:rect(math.floor(cx + mx + math.sin(clock + i) * 6), math.floor(cy + my), if i % 3 == 0 then 2 else 1, if i % 3 == 0 then 2 else 1, mote, 1570, 0.35 + 0.35 * math.sin(clock * 2 + i))
+			local mx = (i * 97 + mote * speed * (if i % 2 == 0 then 1 else -0.6)) % 384 - 192
+			local my = if zone.drift == "side" then (i * 53 + math.sin(mote + i) * 6) % 224 - 112 elseif zone.drift == "down" then (i * 53 + mote * (speed + 4)) % 224 - 112 else 112 - (i * 53 + mote * (speed + 4)) % 224
+			l:rect(math.floor(cx + mx + math.sin(mote + i) * 6), math.floor(cy + my), if i % 3 == 0 then 2 else 1, if i % 3 == 0 then 2 else 1, tint, 1570, 0.35 + 0.35 * math.sin(mote * 2 + i))
 		end
 	end
 	if info.mod == "Blackout" and info.phase == "combat" then
@@ -263,6 +265,54 @@ local function drawArm(l: any, core: string, skin: string?, x: number, y: number
 	l:sprite(core .. "_hand", hx, hy, handZ, { flip = flip, skin = skin })
 end
 
+-- Spike Balls circle at the same angle as on the server, whose clock comes with every snapshot.
+local ORBIT, SPIN = 7.5, 2.8
+local function drawBalls(l: any, count: number, x: number, z: number)
+	local now = Clock.now()
+	local turn = (now - (World.lead or 0)) * SPIN
+	for i = 1, count do
+		local at = turn + i / count * math.pi * 2
+		local bx, bz = x + math.cos(at) * ORBIT, z + math.sin(at) * ORBIT
+		local sx, sy = View.screen(bx, bz)
+		for k = 1, 3 do -- a smear behind it
+			local tx, ty = View.screen(x + math.cos(at - k * 0.13) * ORBIT, z + math.sin(at - k * 0.13) * ORBIT)
+			l:sprite("mace", tx, ty, depth(bz) - 2, { white = true, tint = hex("#aab6d4"), alpha = 0.26 - k * 0.06, scale = 1 - k * 0.08 })
+		end
+		local px, py = View.screen(x, z)
+		for k = 2, 6 do -- the chain sags a little and trails behind the swing
+			local f = k / 7
+			local lag = at - (1 - f) * 0.25
+			l:sprite("link", px + math.cos(lag) * ORBIT * 4 * f, py + math.sin(lag) * ORBIT * 4 * f + 3 * math.sin(f * math.pi), depth(z + math.sin(lag) * ORBIT * f) - 1, { rot = math.deg(lag) + (if k % 2 == 0 then 0 else 90) })
+		end
+		l:sprite("shadow", sx, sy + 9, 10, { scale = 0.7, alpha = 0.4 })
+		l:sprite("mace", sx, sy, depth(bz) + 1, { frame = math.floor(now * 12) % 2 + 1 })
+	end
+end
+
+-- Marks and flying ice under someone on Ice Skates.
+local function skate(a: any, x: number, z: number, speed: number)
+	if not a.skateX then
+		a.skateX, a.skateZ = x, z
+	end
+	local lx, lz = a.skateX, a.skateZ
+	local dx, dz = x - lx, z - lz
+	local far = math.sqrt(dx * dx + dz * dz)
+	if far > 9 then
+		a.skateX, a.skateZ = x, z
+	elseif far > 1.2 then
+		dx, dz = dx / far, dz / far
+		Fx.skated(lx, lz, x, z, speed > 20)
+		if a.glideX and dx * a.glideX + dz * a.glideZ < 0.88 then
+			Fx.spray(x, z, a.glideX, a.glideZ)
+			if Clock.now() - (a.scrapedAt or -9) > 0.35 then
+				a.scrapedAt = Clock.now()
+				Sfx.play("scrap_slide", 0.9, 1.5, x, z)
+			end
+		end
+		a.skateX, a.skateZ, a.glideX, a.glideZ = x, z, dx, dz
+	end
+end
+
 function World.drawPlayers(l: any, dt: number)
 	local now = Clock.now()
 	for _, plr in Players:GetPlayers() do
@@ -282,6 +332,9 @@ function World.drawPlayers(l: any, dt: number)
 			a.speed = a.speed * 0.7 + far / math.max(dt, 1e-3) * 0.3
 		end
 		a.x, a.z = nx, nz
+		if not mine then -- your own come with your state
+			a.balls, a.skates = plr:GetAttribute("Balls") or 0, plr:GetAttribute("Skates") or 0
+		end
 		watch(a, plr, jumped, now)
 		if mine then
 			a.aim = Game.aim
@@ -380,9 +433,13 @@ function World.drawPlayers(l: any, dt: number)
 		local weak = mine and Game.state and Game.state.hp and Game.state.hp > 0 and Game.state.hp < Game.state.maxHp * 0.25
 		local step = math.floor(a.step)
 		if moving then
-			a.step += dt * 14 * math.clamp(a.speed / 20, 0.6, 1.5)
+			local slides = (a.skates or 0) > 0
+			if slides then -- long strides, and none at all while coasting
+				skate(a, nx, nz, a.speed)
+			end
+			a.step += dt * 14 * math.clamp(a.speed / 20, 0.6, 1.5) * (if not slides then 1 elseif a.coasting then 0 else 0.45)
 			-- Dust where a foot comes down: twice per cycle.
-			if math.floor(a.step / 4) ~= math.floor(step / 4) then
+			if not slides and math.floor(a.step / 4) ~= math.floor(step / 4) then
 				Fx.puff(nx - math.sign(moveX) * 0.5, nz + 2.3, nil, 0.45)
 			end
 			step = math.floor(a.step)
@@ -450,7 +507,37 @@ function World.drawPlayers(l: any, dt: number)
 			-- The whole body gives a little with every shot.
 			World.body(l, core, anim, frame, unique, x - ax * recoil * math.min(2, g.kick / 4), cy, bodyZ, { flip = bodyFlip, flash = if hurt < 0.08 then 1 else 0, tint = WHITE, skin = skin, sx = sx, sy = sy, alpha = alpha })
 		end
-		if not empty or turret then
+		if (a.balls or 0) > 0 then
+			drawBalls(l, a.balls, nx, nz)
+		end
+		local rocking = now < (a.guitarUntil or 0) and not turret
+		if rocking then
+			-- The guitar hangs in front of the body. It jumps with every chord and the right hand never stops.
+			local hit = math.max(0, 1 - (now - (a.chordAt or -9)) / 0.18)
+			local lean = -16 - 14 * hit + math.sin(now * 9) * 3
+			local rot, scale = lean * a.facing, 0.68
+			local c, s = math.cos(math.rad(rot)), math.sin(math.rad(rot))
+			local cx, gy2 = x + a.facing * 3 + bx * 0.5, y + 3 + by - lift - hit * 3
+			local function on(px: number, py: number): (number, number)
+				return cx + (px * a.facing * c - py * s) * scale, gy2 + (px * a.facing * s + py * c) * scale
+			end
+			l:sprite("guitar", cx, gy2, bodyZ + 5, { flip = flipped, rot = rot, scale = scale, alpha = alpha })
+			local strum = math.sin(now * 34) * 5
+			local fx, fy = on(9 + math.floor(now * 5) % 3 * 4, 0)
+			drawArm(l, core, skin, x + a.facing * 4, y - 3 + by - lift, fx, fy, bodyZ + 4, bodyZ + 6)
+			local hx, hy = on(-10, -1 + strum)
+			drawArm(l, core, skin, x - a.facing * 4, y - 3 + by - lift, hx, hy, bodyZ + 6, bodyZ + 7)
+			muzzleX, muzzleY = on(24, -1)
+			if math.random() < dt * 12 then
+				local side, kind = math.random() - 0.5, math.random(1, 2)
+				Fx.extra(0.6, function(l2, t)
+					local sx, sy = View.screen(nx, nz)
+					l2:sprite(`note_{kind}`, sx + side * 40 * (0.4 + t), sy - 18 - t * 22, 1604, { rot = side * 60 * t, scale = 0.7, tint = Game.color(core), alpha = 1 - t })
+				end)
+			end
+			a.busyAt = now
+		end
+		if (not empty or turret) and not rocking then
 			-- Mirror instead of turning upside down: flipping horizontally plus 180 degrees keeps the grip below.
 			local pose, progress = 1, if mine then Gun.progress() else nil
 			local hot = mine and now < Gun.overheatUntil
@@ -541,6 +628,70 @@ function World.drawPlayers(l: any, dt: number)
 	end
 end
 
+---------------------------------------------------------------- stopped time
+
+World.LIFT = 700 -- above enemies and cover, below shots: players are drawn up there, in color, while the rest stands still
+local stopAt, stopTime, stopKey, wasStopped, thawAt, ticked = -9, 1, nil :: any, false, -9, 0
+function World.stopTime(key: any, time: number)
+	local a = actor(key)
+	if Clock.stopped() <= 0 then
+		stopAt = Clock.now()
+	end
+	Clock.stopFoes(time)
+	stopTime, stopKey, ticked = Clock.now() + Clock.stopped() - stopAt, key, 0
+	Fx.tick(a.x, a.z, false)
+end
+
+-- The room goes grey under a big clock whose hand runs around once.
+function World.drawStop(l: any)
+	local now, left = Clock.now(), Clock.stopped()
+	if left <= 0 then
+		if wasStopped then
+			wasStopped, thawAt = false, now
+			local a = actor(stopKey)
+			Fx.tick(a.x, a.z, true)
+			Sfx.play("teleport", 1.2, 1.3)
+		end
+	else
+		wasStopped = true
+	end
+	local k = if left > 0 then math.min(1, (now - stopAt) / 0.14) else math.max(0, 1 - (now - thawAt) / 0.16)
+	if k <= 0 then
+		return
+	end
+	k = math.floor(k * 5 + 0.5) / 5
+	l:rect(-10, -10, Draw.width + 20, Draw.height + 20, hex("#6f7890"), World.LIFT - 10, 0.5 * k)
+	l:rect(-10, -10, Draw.width + 20, Draw.height + 20, hex("#0c1024"), World.LIFT - 9, 0.34 * k)
+	local x, y, z = View.x, View.y, World.LIFT - 8
+	local size = 0.7 + 0.3 * k
+	l:sprite("dial", x, y, z, { scale = size * 1.3, tint = hex("#dff4ff"), alpha = 0.4 * k })
+	if left <= 0 then
+		return
+	end
+	local part = math.clamp((now - stopAt) / stopTime, 0, 1)
+	-- Steps like a real second hand, with a little overshoot.
+	local steps = 24
+	local whole = math.floor(part * steps)
+	local turn = (whole + math.min(1, (part * steps - whole) * 5)) / steps * math.pi * 2 - math.pi / 2
+	local c, s = math.cos(turn), math.sin(turn)
+	for i = 0, whole do -- what has run out so far
+		local a = i / steps * math.pi * 2 - math.pi / 2
+		l:rect(math.floor(x + math.cos(a) * 66) - 2, math.floor(y + math.sin(a) * 66) - 2, 5, 5, hex("#5ff0ff"), z + 1, 0.75)
+	end
+	l:line(x - c * 14, y - s * 14, x + c * 82, y + s * 82, 7, hex("#0d0a12"), z + 1, 0.7)
+	l:line(x - c * 13, y - s * 13, x + c * 80, y + s * 80, 4, WHITE, z + 2, 0.9)
+	l:rect(x - 5, y - 5, 10, 10, hex("#0d0a12"), z + 3)
+	l:rect(x - 3, y - 3, 6, 6, hex("#5ff0ff"), z + 4)
+	-- the countdown, and a tick each second that hurries at the end
+	local beat = if left > 1 then math.ceil(left) else 1 - math.ceil(left * 4) / 10
+	if beat ~= ticked then
+		ticked = beat
+		Sfx.play("tick", 2, if left > 1 then 0.8 else 1.2)
+	end
+	local pop = 1 - math.min(1, (math.ceil(left) - left) / 0.12)
+	l:text(string.format("%.1f", left), x, y - 58 - pop * 3, 1720, if left > 1 then WHITE else hex("#ff8a96"), { align = "c", size = 3 })
+end
+
 ---------------------------------------------------------------- enemies
 
 function World.add(info: any)
@@ -579,7 +730,7 @@ local heldAt, heldUntil = -9, -9
 function World.hold(time: number)
 	local now = Clock.now()
 	if now > heldUntil + 0.3 then
-		heldAt, heldUntil = now, now + time
+		heldAt, heldUntil = Clock.foe(), now + time
 	end
 end
 
@@ -926,7 +1077,9 @@ function World.stepEnemies()
 				t = 1
 			end
 			local x, z = a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t
-			e.moved += math.abs(x - e.x) + math.abs(z - e.z)
+			if Clock.stopped() <= 0 then
+				e.moved += math.abs(x - e.x) + math.abs(z - e.z)
+			end
 			e.x, e.z = x, z
 		end
 	end
@@ -936,7 +1089,7 @@ end
 -- last ring the outer two spin back to being eyes; the middle one keeps what she rolled.
 local REEL = { [1] = 1, [2] = 2, [3] = 3, [4] = 4, [7] = 5 }
 function World.drawReels(l: any, e: any, cx: number, cy: number, z: number, sx: number, sy: number, frozen: boolean)
-	local now = Clock.now()
+	local now = Clock.foe()
 	local t = now - (e.rollAt or -99)
 	local back = 0.5 + (e.roll or 0) * 0.55 + 0.7 -- when the last ring has left
 	for k = 0, 2 do
@@ -967,7 +1120,7 @@ local BOSS_VOICE: { [string]: number } = { Warden = 1, Grinder = 0.85, RatKing =
 function World.drawEnemies(l: any)
 	local clock = Clock.now()
 	local held = clock < heldUntil
-	local now = if held then heldAt else clock
+	local now = if held then heldAt else Clock.foe() -- how far along they are in what they do. `clock` is for what happens to them
 	local info = Game.phase
 	for _, e in World.enemies do
 		-- Where it is shown: shoved by hits, and catching up after a hold.
@@ -1024,7 +1177,7 @@ function World.drawEnemies(l: any)
 			else
 				l:sprite("shadow", mx, my + 26, 10, { scale = 3, alpha = 0.4 })
 				l:sprite("SandWorm_dive", mx, my + 25 - 35, depth(e.z), { frame = math.floor(now * 12) % 4 + 1, flip = side })
-				if now < e.flashUntil then
+				if clock < e.flashUntil then
 					l:sprite("SandWorm_dive", mx, my + 25 - 35, depth(e.z) + 1, { frame = math.floor(now * 12) % 4 + 1, flip = side, white = true, alpha = 0.5 })
 				end
 				e.hidden = false
@@ -1049,11 +1202,11 @@ function World.drawEnemies(l: any)
 		local cx = x + (if wind and not frozen then math.floor(math.sin(now * 60) + 0.5) else 0)
 		local z = depth(e.z)
 		-- Pop up out of the floor on spawn.
-		local grow = math.clamp((now - e.born) / 0.24, 0, 1)
+		local grow = math.clamp((clock - e.born) / 0.24, 0, 1)
 		grow = if grow < 0.5 then grow * 2.5 else 1.25 - 0.25 * math.sin((grow - 0.5) * math.pi)
 		local flip = e.facing < 0 and e.kind ~= "Motherboard" and e.kind ~= "LadyLuck"
 		-- squash when hit, stretch while winding up
-		local sq = math.max(0, 1 - (now - (e.squashAt or -9)) / 0.12) * (if boss then 0.05 else 0.16) + (if wind and not frozen then math.sin(now * 40) * 0.04 else 0)
+		local sq = math.max(0, 1 - (clock - (e.squashAt or -9)) / 0.12) * (if boss then 0.05 else 0.16) + (if wind and not frozen then math.sin(now * 40) * 0.04 else 0)
 		local wide, tall = scale * (1 + sq), scale * grow * (1 - sq)
 		if e.roseAt and now - e.roseAt < 0.35 then -- bursting out of the sand
 			local t = (now - e.roseAt) / 0.35
@@ -1135,7 +1288,7 @@ function World.drawEnemies(l: any)
 		if e.kind == "LadyLuck" then
 			World.drawReels(l, e, cx, cy, z, wide / 2, tall / 2, frozen)
 		end
-		if now < e.flashUntil then
+		if clock < e.flashUntil then
 			l:sprite(name, cx, cy, z + 2, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, alpha = (if boss then 0.45 else 0.85) * (if Settings.flash == 1 then 1 else 0.3) })
 		elseif frozen or chilled or shield then
 			l:sprite(name, cx, cy, z + 2, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, tint = hex(if shield then "#ffffff" else "#7fdcff"), alpha = if frozen then 0.65 elseif shield then 0.5 else 0.3 })

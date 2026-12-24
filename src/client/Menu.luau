@@ -96,7 +96,8 @@ local function navigate()
 				local dx, dy = b.x - from.x, b.y - from.y
 				local ahead = dx * nav.X + dy * nav.Y
 				if b.id ~= from.id and ahead > 2 then
-					local d = ahead + 2.5 * math.abs(dx * nav.Y + dy * nav.X)
+					local aside = math.abs(dx * nav.Y + dy * nav.X)
+					local d = ahead + 2.5 * aside + (if aside > ahead then 1000 else 0) -- more sideways than ahead: only if there is nothing else
 					if d < bestD then
 						best, bestD = b, d
 					end
@@ -1573,13 +1574,18 @@ local function partsPage(l: any)
 	local locked = level < slot.level
 	local list = Parts.list(partsSlot, core)
 	local owned, show = 0, loadout[partsSlot]
-	local rx, rw = cx + 2, 226
+	-- A few parts get a row each. The long lists go in two columns, so all of them fit and nothing has to scroll.
+	local small = #list > 4
+	local cols = if small then 2 else 1
+	local rx, rw, rh = cx + 2, if small then 112 else 226, if small then math.floor(148 / math.ceil(#list / 2)) else 37
 	for i, id in list do
-		local part, rarity = Parts.get(id), data.parts[id] or 0
-		local ry = 88 + (i - 1) * 37
+		local part, rarity, known = Parts.get(id), data.parts[id] or 0, Game.known(id)
+		local bx, ry = rx + (i - 1) % cols * (rw + 2), 88 + (i - 1) // cols * rh
+		local h = rh - (if small then 1 else 3)
+		local mid = ry + math.floor(h / 2)
 		local tone = Game.rarityColor(rarity)
 		local equipped = loadout[partsSlot] == id
-		local over, click = button("part" .. id, rx, ry, rw, 34)
+		local over, click = button("part" .. id, bx, ry, rw, h)
 		if rarity > 0 then
 			owned += 1
 		end
@@ -1587,21 +1593,31 @@ local function partsPage(l: any)
 			show = id
 			Game.fresh[id] = nil
 		end
-		l:panel(rx, ry, rw, 34, 160, if equipped then GOLD elseif over then WHITE else tone, tone:Lerp(INK, if over then 0.7 else 0.84))
-		if rarity > 0 then
-			l:sprite("glow", rx + 19, ry + 17, 164, { scale = 0.5, tint = tone, alpha = if over then 1 else 0.7 })
+		l:panel(bx, ry, rw, h, 160, if equipped then GOLD elseif over then WHITE else tone, tone:Lerp(INK, if over then 0.7 else 0.84))
+		if known then
+			l:sprite("glow", bx + (if small then 16 else 19), mid, 164, { scale = if small then 0.42 else 0.5, tint = tone, alpha = if over then 1 else 0.7 })
 			local sweep = (now * 0.35 + i * 0.3) % 2
 			if rarity >= 3 and sweep < 1 then
-				l:rect(rx + 3 + (rw - 10) * sweep, ry + 2, 4, 30, WHITE, 165, 0.12)
+				l:rect(bx + 3 + (rw - 10) * sweep, ry + 2, 4, h - 4, WHITE, 165, 0.12)
 			end
 		end
-		l:sprite(partIcon(id), rx + 19, ry + 17, 167, if rarity > 0 then { scale = if over then 1.15 else 1 } else { tint = Color3.new(0, 0, 0), alpha = 0.7 })
-		l:text(if Game.known(id) then part.name else "???", rx + 38, ry + 8, 168, if rarity > 0 then tone:Lerp(WHITE, 0.5) else hex("#6d6486"))
-		l:text(if rarity > 0 then Parts.Rarities[rarity].name else "NOT FOUND YET. BOSSES DROP IT", rx + 38, ry + 20, 168, if rarity > 0 then tone else hex("#5a5270"))
-		local note = if equipped then "EQUIPPED" elseif rarity == 0 then "" elseif looking then "" elseif locked then `LEVEL {slot.level}` elseif Game.fresh[id] then "NEW" elseif over then "EQUIP" else ""
-		l:text(note, rx + rw - 7, ry + 8, 168, if locked then BAD else GOLD, { align = "r" })
-		for k = 1, if rarity > 0 then 4 else 0 do -- how far this part has come
-			l:rect(rx + rw - 34 + (k - 1) * 7, ry + 22, 5, 4, if k <= rarity then Game.rarityColor(math.max(k, rarity)) else hex("#3a3448"), 168)
+		l:sprite(partIcon(id), bx + (if small then 16 else 19), mid, 167, if known then { scale = if over and not small then 1.15 else 1 } else { tint = Color3.new(0, 0, 0), alpha = 0.7 })
+		local note = if equipped then "EQUIPPED" elseif not known or looking then "" elseif locked then `LEVEL {slot.level}` elseif Game.fresh[id] then "NEW" elseif over then "EQUIP" else ""
+		if small then
+			local lines = if known then Draw.wrap(part.name, rw - 37) else { "???" }
+			for k, line in lines do
+				l:text(line, bx + 34, mid - (if known then 2 else 0) - math.floor(#lines * 9 / 2) + (k - 1) * 9, 168, if known then tone:Lerp(WHITE, 0.5) else hex("#6d6486"))
+			end
+			if equipped or note == "NEW" then
+				l:text(if equipped then "ON" else note, bx + rw - 4, ry + h - 11, 169, GOLD, { align = "r" })
+			end
+		else
+			l:text(if known then part.name else "???", bx + 38, ry + 8, 168, if known then tone:Lerp(WHITE, 0.5) else hex("#6d6486"))
+			l:text(if known then Parts.Rarities[math.max(1, rarity)].name else "NOT FOUND YET", bx + 38, ry + 20, 168, if known then tone else hex("#5a5270"))
+			l:text(note, bx + rw - 7, ry + 8, 168, if locked then BAD else GOLD, { align = "r" })
+		end
+		for k = 1, if known then 4 else 0 do -- how far this part has come
+			l:rect(if small then bx + 34 + (k - 1) * 7 else bx + rw - 34 + (k - 1) * 7, if small then ry + h - 7 else ry + 22, 5, if small then 3 else 4, if k <= rarity then Game.rarityColor(math.max(k, rarity)) else hex("#3a3448"), 168)
 		end
 		if click and rarity > 0 and not locked and not looking then
 			Menu.send("equip", core, partsSlot, if equipped then nil else id)
@@ -1609,13 +1625,13 @@ local function partsPage(l: any)
 		end
 	end
 	l:text(if locked then `{slotName(core, slot)}: OPENS AT LEVEL {slot.level}, YOU ARE {level}` else slotName(core, slot), rx, 77, 168, if locked then BAD else TEXT)
-	l:text(`{owned}/{#list} FOUND`, rx + rw - 1, 77, 168, DIM, { align = "r" })
+	l:text(`{owned}/{#list} FOUND`, rx + 225, 77, 168, DIM, { align = "r" })
 
 	-- what the hovered or equipped part does
 	l:panel(x, 170, 222, 66, 160, if show then Game.rarityColor(data.parts[show] or 0) else hex("#4a3f6b"))
 	if show and not Game.known(show) then
-		l:text("???", x + 7, 176, 168, DIM)
-		l:text("BOSSES DROP GUN PARTS", x + 7, 195, 168, DIM)
+		l:text("???", x + 111, 188, 168, DIM, { align = "c", size = 2 })
+		l:text("YOU HAVE NOT FOUND THIS ONE YET.", x + 111, 212, 168, DIM, { align = "c" })
 	elseif show then
 		local part, rarity = Parts.get(show), data.parts[show] or 0
 		local base = if part.core then Parts.CoreRarity else 1
