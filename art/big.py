@@ -152,6 +152,22 @@ def noon(s):  # black sun over a sheriff's star
     pts = [(20 + math.cos(-1.57 + k * math.pi / 5) * (11 if k % 2 == 0 else 5), 19 + math.sin(-1.57 + k * math.pi / 5) * (11 if k % 2 == 0 else 5)) for k in range(10)]; poly(s, G, *pts); [s.oval(*pts[k], 1.6, 1.6, gl) for k in range(0, 10, 2)]; s.oval(20, 19, 3, 3, "#d8183c"); s.px(19, 18, W); poly(s, "#3a1c28", (0, 39), (6, 33), (34, 33), (39, 39))
 
 
+def moon(s):  # a crescent, cut clean off
+    s.oval(19, 20, 17, 17, "#1f8f5c"); s.oval(19, 20, 15.6, 15.6, "#e9fff2"); s.oval(26, 16, 14, 14, "#16203a"); [s.oval(x, y, r, r, "#a8dcc0") for x, y, r in ((8, 22, 2.4), (13, 30, 1.8), (6, 15, 1.4))]
+    for x, y in ((27, 9), (33, 16), (24, 17)): s.rect(x, y, 2, 2, W)
+    poly(s, "#58e08a", (2, 36), (36, 2), (39, 1), (5, 38)); s.line(4, 36, 37, 3, W)
+def oni(s):  # the mask, still smiling
+    for m in (-1, 1): poly(s, "#e8d8b0", (20 + m * 7, 10), (20 + m * 17, 0), (20 + m * 14, 13)); s.line(20 + m * 15, 3, 20 + m * 12, 10, "#fff8e0")
+    poly(s, "#8a1420", (4, 13), (12, 7), (28, 7), (36, 13), (34, 28), (26, 38), (14, 38), (6, 28)); poly(s, "#d8283a", (6, 13), (13, 8), (27, 8), (34, 13), (32, 26), (25, 35), (15, 35), (8, 26)); s.rect(14, 9, 12, 2, "#ff7a80")
+    for m in (-1, 1): poly(s, INK, (20 + m * 3, 19), (20 + m * 13, 13), (20 + m * 12, 20), (20 + m * 5, 22)); s.rect(20 + m * 8 - 2, 17, 4, 3, "#58e08a"); s.rect(20 + m * 8 - 1, 17, 2, 2, W); poly(s, "#8a1420", (20 + m * 2, 16), (20 + m * 14, 9), (20 + m * 14, 12), (20 + m * 3, 19))
+    poly(s, "#ff6a74", (20, 18), (24, 25), (16, 25)); s.rect(11, 27, 18, 6, INK); [s.rect(12 + k * 3, 27, 2, 3, W) for k in range(6)]; [s.rect(13 + k * 3, 31, 2, 2, W) for k in range(5)]
+    for m in (-1, 1): poly(s, G, (20 + m * 7, 33), (20 + m * 11, 33), (20 + m * 10, 23))
+def mirror(s):  # polished steel, and a bullet that has changed its mind
+    poly(s, "#56627e", (4, 32), (26, 2), (38, 10), (16, 39)); poly(s, "#a9c4e4", (6, 31), (26, 5), (35, 11), (16, 36)); poly(s, "#eef6ff", (8, 30), (22, 11), (26, 14), (11, 33)); poly(s, W, (24, 9), (27, 6), (31, 9), (28, 12)); s.line(17, 35, 36, 11, "#58e08a", 2)
+    s.line(20, 16, 25, 22, "#56627e"); s.line(25, 22, 22, 27, "#56627e")
+    s.oval(9, 9, 5, 5, "#7a1a30"); s.oval(9, 9, 4, 4, "#ff3d55"); s.oval(8, 8, 2, 2, W); s.line(17, 17, 13, 13, "#ff8aa0", 2); [s.line(x, y, x - 3, y - 2, gl) for x, y in ((20, 8), (10, 20))]
+
+
 def power(s):  # a cog running far too hot
     s.oval(20, 20, 15, 15, "#ff7a2b"); [s.box(20 + math.cos(a * .785) * 15 - 3, 20 + math.sin(a * .785) * 15 - 3, 7, 7, "#ff9a3d") for a in range(8)]; s.oval(20, 20, 12, 12, "#ffc93c"); s.oval(20, 20, 9, 9, "#2a1420"); poly(s, W, (23, 9), (13, 22), (19, 22), (16, 32), (28, 17), (21, 17))
 def vigor(s):  # a bolted plate with a plus
@@ -160,9 +176,9 @@ def vigor(s):  # a bolted plate with a plus
 
 F = globals()
 import icons
-for name in list(COLORS) + ["Dragon", "Phoenix", "Meteor", "Railgun", "Tesla", "Blink", "Avalanche", "Casket", "Winter", "Twin", "Meltdown", "RedHot", "Vein", "Colony", "Noon"]:
+for name in list(COLORS) + ["Dragon", "Phoenix", "Meteor", "Railgun", "Tesla", "Blink", "Avalanche", "Casket", "Winter", "Twin", "Meltdown", "RedHot", "Vein", "Colony", "Noon", "Moon", "Oni", "Mirror"]:
     s = Spr(40); F[name.lower()](s); add("big_" + name, s.outline().thick())
-    if name in ("Vein", "Colony", "Noon", "Power", "Vigor"): t = Spr(20); t.im = s.im.resize((20, 20), 0); t.p = t.im.load(); add("icon_" + name, t.outline())
+    if name in ("Vein", "Colony", "Noon", "Moon", "Oni", "Mirror", "Power", "Vigor"): t = Spr(20); t.im = s.im.resize((20, 20), 0); t.p = t.im.load(); add("icon_" + name, t.outline())
 
 # ---------------------------------------------------------------- gun parts: card icon and attachment on the big gun in one
 def p_heavy(s):  # fat muzzle brake

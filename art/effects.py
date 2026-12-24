@@ -5,7 +5,7 @@ import big
 
 STYLES = {
     "Fire": ("#fff6c0", "#ffc14d", "#ff6a2b", "#8a2a18"), "Frost": ("#ffffff", "#b8f0ff", "#5fc4f0", "#2f6fa8"),
-    "Blood": ("#ffe0e6", "#ff6a84", "#d8183c", "#5a0a1c"), "Toxic": ("#f4ffd0", "#c8f56a", "#7fc93a", "#2f5a18"), "shock": ("#ffffff", "#e2c8ff", "#a86bff", "#4a2299"), "boom": ("#ffffff", "#ffe27a", "#ff9a2b", "#5a4a50"),
+    "Samurai": ("#f2fff4", "#a8ffc4", "#58e08a", "#0f4a34"), "Blood": ("#ffe0e6", "#ff6a84", "#d8183c", "#5a0a1c"), "Toxic": ("#f4ffd0", "#c8f56a", "#7fc93a", "#2f5a18"), "shock": ("#ffffff", "#e2c8ff", "#a86bff", "#4a2299"), "boom": ("#ffffff", "#ffe27a", "#ff9a2b", "#5a4a50"),
     "enemy": ("#ffffff", "#ffb0b8", "#ff3d55", "#7a1a30"),
 }
 
@@ -51,12 +51,13 @@ def bullet(kind, f):
     if kind == "Fire": s.oval(12, 4.5, 4, 3, "#ff6a2b"); s.oval(13, 4.5, 2.6, 2, "#ffc14d"); s.rect(13, 4, 2, 1, "#ffffff"); s.rect(3 + f, 4, 5, 2, "#ff6a2b"); s.px(1 + f * 2, 3, "#ff9a2b")
     elif kind == "Storm": s.rect(4, 4, 13, 2, "#ffffff"); s.rect(2, 3 + f, 6, 1, "#c79bff"); s.rect(8, 5 + f, 7, 1, "#c79bff"); s.rect(10, 3, 6, 1, "#c79bff")
     elif kind == "Frost": s.grid(2, 2, ["....bbbbbWW.....", ".bbbbWWWWWWWWb..", "bbWWWWWWWWWWWWWb", ".bbbbbWWWWWWbb..", "....bbbbbbb....."], {"b": "#5fc4f0", "W": "#e9fbff"})
+    elif kind == "Samurai": [s.rect(13 - abs(y - 4.5) * 1.1 - (3 + f), y, 4 + f, 1, "#58e08a") or s.rect(14 - abs(y - 4.5) * 1.1, y, 2, 1, "#f2fff4") for y in range(1, 9)]
     elif kind == "Blood": s.rect(7, 3, 8, 4, "#d8183c"); s.rect(15, 4, 2, 2, "#ff8aa0"); s.rect(8, 3, 7, 1, "#ffb0c0"); s.rect(2 + f, 4, 6, 2, "#8a1028"); s.px(4 - f * 2, 6 + f, "#d8183c"); s.px(1 + f, 3, "#d8183c")
     else: s.rect(8, 3, 7, 4, "#ffc93c"); s.rect(15, 4, 2, 2, "#fff6c0"); s.rect(8, 3, 7, 1, "#fff0b0"); s.rect(3 + f, 4, 5, 1, "#ff9a2b")
     return s
 
 
-for k in ("Fire", "Storm", "Frost", "Steel", "Blood"): add("shot_" + k, bullet(k, 0), bullet(k, 1))
+for k in ("Fire", "Storm", "Frost", "Steel", "Blood", "Samurai"): add("shot_" + k, bullet(k, 0), bullet(k, 1))
 def orb(f): s = Spr(16); s.oval(7.5, 7.5, 6, 6, "#7a1a30"); s.oval(7.5, 7.5, 4.8, 4.8, "#ff6a7e" if f else "#ff3d55"); s.oval(7.5, 7.5, 3, 3, "#ffffff"); return s.outline("#000000")
 add("orb", orb(0), orb(1))
 
@@ -117,6 +118,11 @@ def hit(kind, f):  # where a shot lands
         for i in range(6):
             a = i * 1.047 + .26; d = (0, 3, 7, 10)[f]; ln = (6, 7, 4, 2)[f]
             s.line(m + math.cos(a) * d, m + math.sin(a) * d, m + math.cos(a) * (d + ln), m + math.sin(a) * (d + ln), c[1], 3 if f < 2 else 2); s.line(m + math.cos(a) * d, m + math.sin(a) * d, m + math.cos(a) * (d + ln * .5), m + math.sin(a) * (d + ln * .5), c[0], 1)
+    elif kind == "Samurai":  # one clean cut, then it opens
+        ln, w = (13, 13, 12, 9)[f], (3.4, 2.4, 1.4, .7)[f]
+        for i in range(-24, 25): q = i / 24; ww = max(.5, w * (1 - q * q)); s.oval(m + q * ln, m - q * ln * .3, ww * .7, ww, c[2] if f > 1 else c[1])
+        for i in range(-18, 19): q = i / 18; ww = max(.4, w * .5 * (1 - q * q)); s.oval(m + q * ln, m - q * ln * .3, ww, ww, c[0]) if f < 3 else None
+        for i in range(4 if f else 0): a = i * 1.6 + .5; d = (0, 5, 8, 11)[f]; s.rect(m + math.cos(a) * d, m + math.sin(a) * d, 2, 2, c[1])
     elif kind == "Blood":
         for i in range(7): a = i * .9 + .2; d = (1, 5, 8, 10)[f] * (.7 + i % 3 * .2); w = (3.4, 2.6, 1.8, 1)[f]; s.oval(m + math.cos(a) * d, m + math.sin(a) * d + f, w, w, c[2]); s.px(m + math.cos(a) * d - 1, m + math.sin(a) * d + f - 1, c[1])
     else:
@@ -125,7 +131,7 @@ def hit(kind, f):  # where a shot lands
     return s.outline("#000000") if f < 2 and kind != "Storm" else s
 
 
-for k in ("Fire", "Storm", "Frost", "Steel", "Blood", "crit"): add("hit_" + k, *[hit(k, f) for f in range(4)])
+for k in ("Fire", "Storm", "Frost", "Steel", "Blood", "Samurai", "crit"): add("hit_" + k, *[hit(k, f) for f in range(4)])
 
 
 def smoke(f):  # white and gray, tinted in the game
@@ -227,6 +233,17 @@ for y in range(120):
         d = math.hypot(x - 59.5, y - 59.5) / 59
         if (d - .45) / .5 > (BAYER[y % 4][x % 4] + .5) / 16: D.px(x, y, "#05030c")
 add("dark", D)
+
+# ---------------------------------------------------------------- boxing gloves: on the hands, and hung up in the HUD while the gun is away
+def glove(f, s=None, x=0, y=0, k=1.):  # knuckles to the right. f 1: fury
+    c = ("#d8283a", "#ff7a80", "#8a1424") if not f else ("#ff8a1c", "#fff0a0", "#c42a10"); s = s or Spr(17, 14); o = lambda cx, cy, rx, ry, t: s.oval(x + cx * k, y + cy * k, rx * k, ry * k, t)
+    s.rect(x + 1 * k, y + 4 * k, 4 * k, 7 * k, "#f4ecd6"); s.rect(x + 1 * k, y + 9 * k, 4 * k, 2 * k, "#b0a48c"); s.rect(x + 2 * k, y + 6 * k, 2 * k, max(1, k), c[2])
+    o(10, 7, 5.6, 5.4, c[2]); o(10, 6.4, 5.4, 4.8, c[0]); o(8.4, 3.6, 3.4, 1.9, c[1]); o(7.4, 9.8, 3.4, 2.2, c[2]); o(7.4, 9.2, 3, 1.8, c[0]); s.rect(x + 7 * k, y + 8 * k, 3 * k, max(1, round(k * .6)), c[1]); return s
+add("glove", *[glove(f).outline("#000000") for f in range(2)])
+def hud_gloves(f):
+    s = Spr(98, 48); s.line(22, 4, 49, 9, "#f4ecd6", 2); s.line(49, 9, 76, 4, "#f4ecd6", 2); s.oval(49, 9, 3, 3, "#ffc93c")
+    a = Spr(98, 48); glove(f, a, 50, 7, 2.7); s.paste(a, 0, 0); s.im.alpha_composite(a.flip().im); s.p = s.im.load(); return s.outline().thick()
+add("hud_Gloves", *[hud_gloves(f) for f in range(2)])
 
 big.SECOND += [n for n in SHEET if n.startswith(("boom_", "muz_", "hit_"))] + ["smoke", "gob", "leaf"]
 
