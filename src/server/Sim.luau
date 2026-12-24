@@ -12,15 +12,17 @@ local DIRS = {
 }
 local DIR_ORDER = { "N", "S", "E", "W" }
 
--- defs: { Tuning, Cores, Secondaries, Items, Enemies, Run, Rooms, Geo, Progress }
+-- defs: { Tuning, Cores, Secondaries, Items, Enemies, Run, Rooms, Geo, Parts, Progress, Zones, Skins }
 -- emit(name, data, playerKey?) sends to everyone when playerKey is nil.
 function Sim.new(defs: any, seed: number, emit: (string, any, any) -> ()): any
 	return setmetatable({
 		defs = defs, T = defs.Tuning, Geo = defs.Geo, emit = emit,
 		rngState = seed % 2147483647 + 1,
 		time = 0, nextId = 1,
-		phase = "lobby", phaseTime = 0, endless = false,
-		floor = 0, rooms = {}, room = nil, boxes = {}, cleared = 0, roomCount = 0,
+		phase = "lobby", phaseTime = 0,
+		chapter = 1, nightmare = false, -- set by whoever puts in the first coin
+		floor = 0, -- floor of the chapter, 1 to Run.Stages
+		 rooms = {}, room = nil, boxes = {}, cleared = 0, roomCount = 0,
 		players = {}, enemies = {}, enemyCount = 0,
 		bullets = {}, strikes = {}, pickups = {}, turrets = {}, walls = {}, timers = {}, pendingSpawns = 0,
 		damageLog = {}, bulletLog = {}, layoutBag = {}, bossBag = {},
@@ -82,7 +84,7 @@ end
 -- the boss (farthest), item room and shop.
 function Sim:buildFloor()
 	local run = self.defs.Run
-	local want = math.min(run.RoomsMax, run.RoomsBase + run.RoomsPerFloor * (self.floor - 1))
+	local want = math.min(run.RoomsMax, math.floor(run.RoomsBase + run.RoomsPerFloor * (self.floor - 1)))
 	while true do
 		self.rooms = {}
 		local list = {}
@@ -152,7 +154,7 @@ end
 
 function Sim:phaseInfo(): any
 	local info: any = {
-		phase = self.phase, floor = self.floor, floors = self.defs.Run.Floors, endless = self.endless,
+		phase = self.phase, floor = self.floor, floors = self.defs.Run.Stages, chapter = self.chapter, nightmare = self.nightmare,
 		kind = "lobby", layout = 0, doors = {}, map = {}, boss = self.bossKind, x = 0, y = 0,
 	}
 	local room = self.room
@@ -194,11 +196,27 @@ function Sim:clearRoom()
 	self.boss, self.spawned = nil, false
 end
 
+-- 0 for the first chapter's worth of difficulty, growing with each chapter.
+function Sim:chapterHp(): number
+	local run, c = self.defs.Run, self.chapter - 1
+	return 1 + run.HpPerChapter * math.min(c, 2) + run.HpPerChapterLate * math.max(0, c - 2)
+end
+
+function Sim:zone(): any
+	local zones = self.defs.Zones
+	return zones[(self.chapter - 1) % #zones + 1]
+end
+
 function Sim:startRun()
 	self.floor, self.runTime = 0, 0
 	self.bossBag, self.layoutBag = {}, {}
 	for _, p in self.players do
 		self:resetPlayer(p)
+		if p.core then
+			for _ = 1, math.min(self.defs.Run.SkipItemsMax, (self.chapter - 1) * self.defs.Run.Stages) do
+				self:addChoice(p, "item")
+			end
+		end
 	end
 	self:nextFloor()
 end
@@ -207,7 +225,19 @@ function Sim:nextFloor()
 	self.floor += 1
 	self.cleared = 0
 	self:buildFloor()
-	self.bossKind = self:draw(self.bossBag, self.defs.Run.Bosses)
+	-- The zone's own boss is saved for the last floor.
+	local own = self:zone().boss
+	if self.floor >= self.defs.Run.Stages then
+		self.bossKind = own
+	else
+		local others = {}
+		for _, id in self.defs.Run.Bosses do
+			if id ~= own then
+				table.insert(others, id)
+			end
+		end
+		self.bossKind = self:draw(self.bossBag, others)
+	end
 	for _, p in self.players do
 		p.looted, p.shop, p.phoenixUsed = false, {}, false
 		if self.floor > 1 and p.core then
@@ -261,25 +291,26 @@ function Sim:spawnRoom()
 		return
 	end
 	local players = math.max(1, self:playerCount())
-	local base = run.CountBase + run.CountPerFloor * (self.floor - 1) + run.CountPerRoom * self.cleared
-	local total = math.floor(math.min(run.CountMax, base) * (1 + run.CountPerPlayer * (players - 1)))
+	local dark = if self.nightmare then run.Nightmare else nil
+	local base = (run.CountBase + run.CountPerFloor * (self.floor - 1) + run.CountPerRoom * self.cleared + math.min(6, run.CountPerChapter * (self.chapter - 1))) * (dark and dark.count or 1)
+	local total = math.floor(math.min(run.CountMax * (dark and dark.count or 1), base) * (1 + run.CountPerPlayer * (players - 1)))
 	-- Difficulty counts every room so far, so new enemies keep appearing.
-	local progress = (self.floor - 1) * 6 + self.cleared
+	local progress = (self.chapter - 1) * 3 + (self.floor - 1) * 5 + self.cleared
 	local pool, sum = {}, 0
-	for _, s in run.Spawns do
-		if progress >= s.from then
+	for _, s in self:zone().spawns do
+		if progress >= s[2] then
 			table.insert(pool, s)
-			sum += s.weight
+			sum += s[3]
 		end
 	end
 	for i = 1, total do
 		local roll = self:rand() * sum
 		for _, s in pool do
-			roll -= s.weight
+			roll -= s[3]
 			if roll <= 0 then
 				local x, z = self:spawnPoint()
-				local elite = progress >= 3 and self:rand() < run.EliteChance + run.EliteChancePerFloor * (self.floor - 1)
-				self:queueSpawn(s.kind, elite, x, z, 0.7 + (i % 6) * 0.1)
+				local elite = progress >= 3 and self:rand() < run.EliteChance + run.EliteChancePerFloor * (self.floor - 1) + (dark and dark.elite or 0)
+				self:queueSpawn(s[1], elite, x, z, 0.7 + (i % 6) * 0.1)
 				break
 			end
 		end
@@ -297,13 +328,15 @@ function Sim:roomCleared()
 	end
 	if boss then
 		local P = self.defs.Progress
-		local won = not self.endless and self.floor >= run.Floors
-		self:awardXp(P.FloorXp + P.FloorXpStep * (self.floor - 1) + (if won then P.WinXp else 0))
+		local won = self.floor >= run.Stages
+		self:awardXp(P.FloorXp + P.FloorXpStep * (self.floor - 1) + P.ChapterXp * (self.chapter - 1) + (if won then P.WinXp else 0))
+		self:awardTickets((run.TicketsPerBoss + (if won then run.TicketsPerChapter + run.TicketsPerChapterStep * (self.chapter - 1) else 0)) * (if self.nightmare then run.Nightmare.tickets else 1))
 		self:dropParts(self.bossX or 0, self.bossZ or 0, won)
-	end
-	if boss and not self.endless and self.floor >= run.Floors then
-		self:finish(true)
-		return
+		if won then
+			self:chapterBeaten()
+			self:finish(true)
+			return
+		end
 	end
 	local i = 0
 	for _, p in self.players do
@@ -330,11 +363,11 @@ function Sim:finish(win: boolean)
 	local stats = {}
 	for _, p in self.players do
 		if p.core then
-			table.insert(stats, { name = p.name, core = p.core, kills = p.kills, damage = math.floor(p.damageDone) })
+			table.insert(stats, { name = p.name, core = p.core, skin = p.progress.wearing[p.core], kills = p.kills, damage = math.floor(p.damageDone) })
 		end
 	end
 	self.bullets, self.strikes = {}, {}
-	self.emit("results", { win = win, time = math.floor(self.runTime), floor = self.floor, endless = self.endless, stats = stats })
+	self.emit("results", { win = win, time = math.floor(self.runTime), floor = self.floor, chapter = self.chapter, nightmare = self.nightmare, stats = stats })
 	self:setPhase("results")
 end
 
@@ -348,7 +381,8 @@ end
 function Sim:toLobby()
 	self:setPaused(false)
 	self:clearRoom()
-	self.floor, self.rooms, self.room, self.boxes, self.endless = 0, {}, nil, {}, false
+	self.floor, self.rooms, self.room, self.boxes = 0, {}, nil, {}
+	self.chapter, self.nightmare = 1, false
 	for _, p in self.players do
 		p.core = nil
 		self:resetPlayer(p)

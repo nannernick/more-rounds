@@ -26,7 +26,7 @@ return function(Sim: any)
 		p.ammo, p.reloadAt, p.reloadTried, p.power = 0, nil, false, false
 		p.heat, p.lastShot, p.overheatUntil = 0, 0, 0
 		p.down, p.reviveTime, p.safeUntil = false, 0, 0
-		p.droneAt, p.teslaAt, p.xpGained = 0, 0, 0
+		p.droneAt, p.teslaAt, p.xpGained, p.ticketsGained = 0, 0, 0, 0
 		self:recompute(p)
 		p.hp = p.maxHp
 		p.dashes = p.stats.dashes
@@ -98,23 +98,29 @@ return function(Sim: any)
 		p.dirty = true
 	end
 
-	function Sim:selectCore(key: any, id: any, endless: any)
+	function Sim:selectCore(key: any, id: any, chapter: any, nightmare: any)
 		local p = self.players[key]
 		if not p or p.core or self.phase == "results" or type(id) ~= "string" or not table.find(self.defs.Cores.Order, id) then
 			return
 		end
 		if self.phase == "lobby" and self:playerCount() == 0 then
-			self.endless = endless == true -- the first coin in decides the mode
+			-- The first coin in decides where the party goes.
+			local dark = nightmare == true
+			if chapter ~= nil and self.defs.Progress.canStart(p.progress, chapter, dark) then
+				self.chapter, self.nightmare = chapter, dark
+			else
+				self.chapter, self.nightmare = 1, false
+			end
 		end
 		p.core = id
 		self:resetPlayer(p)
 		if self.phase ~= "lobby" then
-			-- Joining mid-run: one item for each floor already done.
-			for _ = 2, self.floor do
+			-- Joining mid-run: one item for each floor already done, plus the head start.
+			for _ = 2, self.floor + math.min(self.defs.Run.SkipItemsMax, (self.chapter - 1) * self.defs.Run.Stages) do
 				self:addChoice(p, "item")
 			end
 		end
-		self.emit("core", { key = key, core = id, endless = self.endless })
+		self.emit("core", { key = key, core = id, skin = p.progress.wearing[id], chapter = self.chapter, nightmare = self.nightmare })
 		self.emit("unique", { key = key, id = p.unique })
 	end
 
@@ -200,7 +206,7 @@ return function(Sim: any)
 		self.lootUntil = self.time + self.T.LootTime
 		for key, p in self.players do
 			for i = 1, if p.core then count else 0 do
-				local id, rarity = Parts.roll(p.progress, p.core, self.floor, (P.level(p.progress.xp[p.core])), function()
+				local id, rarity = Parts.roll(p.progress, p.core, self.chapter + (self.floor - 1) / 2 + (if self.nightmare then self.defs.Run.Nightmare.luck else 0), (P.level(p.progress.xp[p.core])), function()
 					return self:rand()
 				end)
 				if id then
@@ -228,6 +234,94 @@ return function(Sim: any)
 			return
 		end
 		self:progressChanged(p)
+	end
+
+	------------------------------------------------------------ tickets, crates, skins, chapters
+
+	function Sim:awardTickets(amount: number)
+		for key, p in self.players do
+			if p.core then
+				p.progress.ticketsEarned += amount
+				p.ticketsGained += amount
+				self.emit("progress", p.progress, key)
+				self.emit("tickets", { amount = amount, total = p.ticketsGained }, key)
+			end
+		end
+	end
+
+	function Sim:chapterBeaten()
+		for key, p in self.players do
+			if p.core then
+				local d = p.progress
+				local new = self.chapter > d.best
+				d.best = math.max(d.best, self.chapter)
+				if self.nightmare then
+					d.nightmare = math.max(d.nightmare, self.chapter)
+					d.cratesEarned += self.defs.Run.Crates
+				end
+				self.emit("progress", d, key)
+				self.emit("beaten", { chapter = self.chapter, new = new, crates = if self.nightmare then self.defs.Run.Crates else 0 }, key)
+			end
+		end
+	end
+
+	-- Only on the main screen, between runs.
+	local function shopper(self: any, key: any): any
+		local p = self.players[key]
+		return if p and not p.core then p else nil
+	end
+
+	function Sim:buySkin(key: any, id: any)
+		local p, skin = shopper(self, key), self.defs.Skins.get(id)
+		if not p or not skin or p.progress.skins[id] then
+			return
+		end
+		local price = self.defs.Skins.Rarities[skin.rarity].tickets
+		if self.defs.Progress.tickets(p.progress) < price then
+			return
+		end
+		p.progress.ticketsSpent += price
+		self:giveSkin(key, id)
+	end
+
+	-- Also what a game pass purchase calls.
+	function Sim:giveSkin(key: any, id: string)
+		local p = self.players[key]
+		if p and self.defs.Skins.get(id) then
+			p.progress.skins[id] = true
+			self.emit("progress", p.progress, key)
+		end
+	end
+
+	-- No id goes back to the normal look.
+	function Sim:wearSkin(key: any, core: any, id: any)
+		local p = shopper(self, key)
+		if not p or type(core) ~= "string" or not p.progress.loadout[core] then
+			return
+		end
+		local skin = self.defs.Skins.get(id)
+		if id == nil or skin and skin.core == core and p.progress.skins[id] then
+			p.progress.wearing[core] = id
+			self.emit("progress", p.progress, key)
+		end
+	end
+
+	function Sim:openCrate(key: any)
+		local p = shopper(self, key)
+		if not p or self.defs.Progress.crates(p.progress) < 1 then
+			return
+		end
+		local d = p.progress
+		d.cratesOpened += 1
+		local got = self.defs.Skins.open(d.skins, function()
+			return self:rand()
+		end)
+		d.ticketsEarned += got.tickets or got.duplicate or 0
+		if got.skin then
+			d.skins[got.skin] = true
+		end
+		self.emit("progress", d, key)
+		self.emit("crate", got, key)
 	end
 
 	------------------------------------------------------------ XP

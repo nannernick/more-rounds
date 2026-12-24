@@ -13,7 +13,8 @@ local hex = Draw.hex
 local Menu = { send = function(_name: string, ...: any) end, results = nil :: any, resultsAt = 0 }
 local INK, TEXT, DIM, GOLD, BAD, GOOD = hex("#0d0a12"), hex("#f4ecd6"), hex("#a79fc0"), hex("#ffc93c"), hex("#ff3d55"), hex("#4fd06b")
 local WHITE = Color3.new(1, 1, 1)
-local endless = false
+local chapter, nightmare = 1, false -- where the next coin takes you
+local wantFocus: string? = nil -- button a gamepad should start on
 local hovered = ""
 local focus = 1 -- gamepad selection
 local buttons: { any } = {}
@@ -27,6 +28,9 @@ local sentId: number? = nil -- the choice we already answered
 -- Registers a clickable area. Returns (hovering, clicked).
 local function button(id: string, x: number, y: number, w: number, h: number): (boolean, boolean)
 	table.insert(buttons, { id = id, x = x + w / 2, y = y + h / 2, slider = id:sub(1, 6) == "slider" or id == "coin" })
+	if wantFocus == id then
+		focus, wantFocus = #buttons, nil
+	end
 	local p = Input.pointer
 	local over = p.X >= x and p.X <= x + w and p.Y >= y and p.Y <= y + h
 	if Input.mode == "gamepad" then
@@ -101,6 +105,12 @@ end
 
 -- Coin toss, in seconds after pressing start.
 local TOSS, LANDS, SINKS, DIVE = 0.16, 1.2, 1.36, 1.95
+
+-- Jump the selector to a chapter you just opened up.
+function Menu.chapterUnlocked(n: number)
+	chapter, nightmare = n, false
+end
+local placed = false -- the selector starts on your newest chapter once saves have loaded
 
 local function ease(t: number): number
 	t = math.clamp(t, 0, 1)
@@ -177,7 +187,7 @@ local function arcade(l: any)
 	else
 		local c, color = Game.Cores[pickId], Game.color(pickId)
 		l:rect(sx, sy, 38, sh, color:Lerp(INK, 0.72), 16)
-		l:sprite(pickId .. "_run", sx + 19, sy + 34, 20, { frame = math.floor(now * 13) % 8 + 1 })
+		l:sprite(pickId .. "_run", sx + 19, sy + 34, 20, { frame = math.floor(now * 13) % 8 + 1, skin = Game.skin(pickId) })
 		local y = sy + 3
 		local function lines(text: string, tint: Color3)
 			for _, line in Draw.wrap(text, 114) do
@@ -207,17 +217,48 @@ local function arcade(l: any)
 	local slotX, slotY = cx + jolt, top + 221
 	l:rect(slotX - 16, slotY - 14, 32, 28, hex("#ff8a96"), 12, 0.15 + 0.15 * math.sin(now * 5))
 
-	-- mode switch, top left
+	-- chapter, nightmare and tickets, top left
 	if not inserted then
-		for i, m in { "NORMAL", "ENDLESS" } do
-			local on = (m == "ENDLESS") == endless
-			local bx, by = 8, 26 + (i - 1) * 21
-			local over, click = button("mode" .. m, bx, by, 66, 17)
+		local data = Game.progress
+		local best = if data then data.best else 0
+		if data and not placed then
+			placed, chapter = true, best + 1
+		end
+		local zone = Game.zone(chapter)
+		local tone = if nightmare then BAD else hex(zone.color)
+		l:panel(8, 8, 122, 34, 60, tone, tone:Lerp(INK, 0.86))
+		l:text(`CHAPTER {chapter}`, 69, 14, 66, TEXT, { align = "c" })
+		l:text(zone.short, 69, 27, 66, tone, { align = "c" })
+		for _, dir in { -1, 1 } do
+			local can = chapter + dir >= 1 and chapter + dir <= best + 1
+			local ax = if dir < 0 then 17 else 121
+			local over, click = button(if dir < 0 then "chapterDown" else "chapterUp", ax - 9, 8, 18, 34)
+			l:sprite("arrow", ax, 25, 67, { rot = if dir < 0 then 90 else -90, scale = if over and can then 2 else 1.5, tint = if can then (if over then WHITE else tone) else hex("#3a3448") })
 			if click then
-				endless = m == "ENDLESS"
+				if can then
+					chapter += dir
+					nightmare = nightmare and chapter <= best
+					Sfx.play("switch")
+				else
+					Sfx.play("deny")
+				end
 			end
-			l:panel(bx, by, 66, 17, 60, if on then GOLD elseif over then TEXT else hex("#4a3f6b"), if on then hex("#5a3a12") else hex("#1d182a"))
-			l:text(m, bx + 33, by + 5, 66, if on then GOLD elseif over then TEXT else DIM, { align = "c" })
+		end
+		local open = chapter <= best
+		local over, click = button("nightmare", 8, 46, 122, 17)
+		l:panel(8, 46, 122, 17, 60, if nightmare then BAD elseif over and open then WHITE else hex("#4a3f6b"), if nightmare then hex("#4a0a18") else hex("#1d182a"))
+		l:text(if nightmare then "NIGHTMARE: ON" elseif open then "NIGHTMARE: OFF" elseif over then "BEAT CHAPTER FIRST" else "NIGHTMARE: LOCKED", 69, 51, 66, if nightmare then hex("#ff8a96") elseif open then TEXT else hex("#6d6486"), { align = "c" })
+		if click then
+			if open then
+				nightmare = not nightmare
+				Sfx.play(if nightmare then "nightmare" else "switch")
+			else
+				Sfx.play("deny")
+			end
+		end
+		if data then
+			l:sprite("ticket", 19, 74, 66)
+			l:text(`{Game.Progress.tickets(data)}`, 33, 70, 66, hex("#ff8ad0"))
 		end
 	end
 	if not inserted then
@@ -246,6 +287,21 @@ local function arcade(l: any)
 			end
 		end
 		l:sprite("disc", x, floorY + 3, 26, { sx = 1.5, sy = 0.3, tint = Color3.new(0, 0, 0), alpha = 0.55 })
+		-- Click the character for skins.
+		local dressed = false
+		if not inserted then
+			local over, click = button("body", x - 44, floorY - 92, 88, 96)
+			dressed = over
+			local crates = if Game.progress then Game.Progress.crates(Game.progress) else 0
+			local label = if crates > 0 then `{crates} CRATE{if crates == 1 then "" else "S"}!` elseif Input.mode == "touch" then "TAP FOR SKINS" elseif Input.mode == "gamepad" then "SELECT FOR SKINS" else "CLICK FOR SKINS"
+			local tone = if crates > 0 then GOLD else color
+			local lw = Draw.textWidth(label) + 14
+			l:panel(x - lw / 2, floorY - 112 - (if over then 1 else 0), lw, 16, 33, if over then WHITE else tone, if over then tone:Lerp(INK, 0.35) else tone:Lerp(INK, 0.7))
+			l:text(label, x, floorY - 108 - (if over then 1 else 0), 38, if over then WHITE else tone:Lerp(WHITE, 0.4 + 0.4 * math.sin(now * 4) ^ 2), { align = "c" })
+			if click then
+				Menu.openSkins(id)
+			end
+		end
 		-- They show off when you pick them, then fidget now and then.
 		local age = now - math.max(switchedAt, 0)
 		local anim, frame = "idle", math.floor(now * 6) % 6 + 1
@@ -255,7 +311,7 @@ local function arcade(l: any)
 			anim, frame = "quirk", math.floor(age % 7 * 8) % 8 + 1
 		end
 		local size = if id == "Fire" or id == "Storm" then 78 else 84
-		World.body(l, id, anim, frame, Game.loadout(id).core, x, floorY - size / 2 + 6, 28, { scale = 2.4, alpha = 1 - slide, flash = slide * 0.8 })
+		World.body(l, id, anim, frame, Game.loadout(id).core, x, floorY - size / 2 + 6, 28, { scale = if dressed then 2.5 else 2.4, alpha = 1 - slide, flash = slide * 0.8, skin = Game.skin(id) })
 		local gx, gy = cx + side + slide * 60 + away, math.floor(top + 162 + math.sin(now * 2) * 3)
 		if Settings.fancy == 1 then
 			l:sprite("glow", gx, gy, 26, { sx = 2.4, sy = 1.7, tint = color, alpha = 0.4 })
@@ -366,7 +422,7 @@ local function arcade(l: any)
 		if not coinSent and t >= SINKS + 0.26 then
 			coinSent = true
 			Sfx.play("start")
-			Menu.send("core", inserted, endless)
+			Menu.send("core", inserted, chapter, nightmare)
 		end
 	else
 		local over, click = button("coin", cx - 50, coinY - 50, 100, 100)
@@ -693,13 +749,18 @@ local function results(l: any)
 	local cx, now = Draw.width / 2, os.clock()
 	l:rect(0, 0, Draw.width, Draw.height, INK, 100, 0.85)
 	local color = if r.win then GOLD else BAD
-	l:text(if r.win then "YOU WIN!" else "GAME OVER", cx, 24, 130, color, { align = "c", size = 4 })
-	l:text((if r.win then "EVERY BOSS IS SCRAP" else `YOU MADE IT TO FLOOR {r.floor}`) .. (if r.endless then " OF ENDLESS" else ""), cx, 62, 130, TEXT, { align = "c" })
+	l:text(if r.win then "CHAPTER CLEAR!" else "GAME OVER", cx, 24, 130, color, { align = "c", size = 4 })
+	local zone = Game.zone(r.chapter)
+	local b = Game.beaten
+	l:text(if r.win and b and b.new then `CHAPTER {b.chapter + 1} UNLOCKED: {Game.zone(b.chapter + 1).name}` elseif r.win then `{zone.name} IS SCRAP` else `{zone.name}, FLOOR {r.floor}` , cx, 62, 130, if r.win and b and b.new then GOLD else TEXT, { align = "c" })
+	if r.nightmare then
+		l:text("NIGHTMARE", cx, 8, 130, BAD, { align = "c" })
+	end
 	l:text(string.format("TIME %d:%02d", r.time // 60, r.time % 60), cx, 76, 130, DIM, { align = "c" })
 	for i, p in r.stats do
 		local y = 67 + i * 25
 		l:panel(cx - 130, y, 260, 23, 110, Game.color(p.core))
-		l:sprite("face_" .. p.core, cx - 114, y + 11, 120, { scale = 0.6 })
+		l:sprite("face_" .. p.core, cx - 114, y + 11, 120, { scale = 0.6, skin = p.skin })
 		l:text(p.name, cx - 96, y + 8, 120, Game.color(p.core))
 		l:text(`{p.kills} KILLS`, cx + 40, y + 8, 120, TEXT, { align = "r" })
 		l:text(`{p.damage} DMG`, cx + 122, y + 8, 120, TEXT, { align = "r" })
@@ -731,6 +792,18 @@ local function results(l: any)
 		l:rect(cx - 60, 211, 120, 5, hex("#3a3448"), 129)
 		l:rect(cx - 60, 211, 120 * (if level >= Game.Progress.MaxLevel then 1 else into / need), 5, hex("#7fdcff"), 130)
 	end
+	-- tickets and crates, left side
+	if Game.tickets > 0 then
+		l:panel(cx - 234, 92, 96, 26, 110, hex("#ff8ad0"), hex("#2a1426"))
+		l:sprite("ticket", cx - 220, 105, 120)
+		l:text(`+{Game.tickets}`, cx - 205, 101, 120, hex("#ff8ad0"))
+		if b and b.crates > 0 then
+			l:panel(cx - 234, 122, 96, 40, 110, GOLD, hex("#2a200c"))
+			l:sprite("chest", cx - 214, 142, 120)
+			l:text(if b.crates == 1 then "SKIN" else `{b.crates} SKIN`, cx - 194, 132, 120, GOLD)
+			l:text(if b.crates == 1 then "CRATE" else "CRATES", cx - 194, 144, 120, GOLD)
+		end
+	end
 	local _, again, y = card(l, "again", cx - 62, 226, 124, 24, GOLD, 0.2)
 	l:text(if math.floor(now * 2.5) % 2 == 0 then "CONTINUE?" else "INSERT COIN", cx, y + 8, 120, GOLD, { align = "c" })
 	if again then
@@ -740,7 +813,7 @@ end
 
 ---------------------------------------------------------------- pause, settings, controls
 
-local overlay = "" -- "" | "pause" | "settings" | "controls" | "quit" | "parts"
+local overlay = "" -- "" | "pause" | "settings" | "controls" | "quit" | "parts" | "skins"
 local changed = false -- settings to send when the page closes
 local dragging: string? = nil
 
@@ -936,7 +1009,7 @@ local function partsPage(l: any)
 		local over, click = button("tab" .. id, x, 38, 111, 32)
 		local on, color = id == partsCore, Game.color(id)
 		l:panel(x, 38, 111, 32, 160, if on then color elseif over then WHITE else hex("#4a3f6b"), if on then color:Lerp(INK, 0.75) else nil)
-		l:sprite("face_" .. id, x + 17, 54, 166, { scale = 0.8 })
+		l:sprite("face_" .. id, x + 17, 54, 166, { scale = 0.8, skin = Game.skin(id) })
 		l:text(Game.Cores[id].name, x + 36, 45, 168, if on then color else DIM)
 		l:text(`LEVEL {(P.level(data.xp[id]))}`, x + 36, 57, 168, if on then TEXT else DIM)
 		if click then
@@ -1046,6 +1119,166 @@ local function partsPage(l: any)
 	l:rect(x, 254, 140 * (if level >= P.MaxLevel then 1 else into / need), 5, hex("#7fdcff"), 162)
 end
 
+---------------------------------------------------------------- skins
+
+local skinCore, trying = "Fire", nil :: string? -- trying: the skin being previewed
+local crate, crateAt = nil :: any, -9 -- what the last crate held and when it opened
+
+function Menu.openSkins(core: string)
+	skinCore, trying, crate = core, Game.skin(core), nil
+	Menu.open("skins")
+end
+
+function Menu.crateOpened(d: any)
+	crate, crateAt, burstPlayed = d, os.clock(), false
+	Sfx.play("rattle")
+end
+
+local function crateScreen(l: any)
+	local t = os.clock() - crateAt
+	local skin = Game.Skins.get(crate.skin)
+	local tone = if skin then hex(Game.Skins.Rarities[skin.rarity].color) else hex("#ff8ad0")
+	l:rect(0, 0, Draw.width, Draw.height, INK, 190, 0.86)
+	l.lift = 100 -- the chest was drawn for a lower layer
+	chestIntro(l, t, tone)
+	l.lift = 0
+	if t > 1.02 and not burstPlayed then
+		burstPlayed = true
+		Sfx.play("burst")
+		Sfx.play(if not skin then "coin" else ({ "drop_rare", "drop_epic", "drop_legendary" })[skin.rarity])
+	end
+	if t < 1.4 then
+		return
+	end
+	local cx, now = Draw.width / 2, os.clock()
+	local grow = math.min(1, (t - 1.4) / 0.2)
+	for i = 1, 10 do
+		local a = i * 36 + now * 25
+		l:sprite("ray", cx + math.cos(math.rad(a - 90)) * 70, 118 + math.sin(math.rad(a - 90)) * 70, 250, { rot = a, sy = 0.6 * grow, sx = 0.7, tint = if i % 2 == 0 then tone else WHITE, alpha = 0.4 })
+	end
+	if skin then
+		World.body(l, skin.core, "taunt", math.floor(now * 10) % 8 + 1, nil, cx, 118, 260, { scale = 2.4 * grow, skin = skin.id })
+		l:text(skin.name, cx, 178, 270, tone:Lerp(WHITE, 0.4), { align = "c", size = 2 })
+		l:text(if crate.duplicate then `ALREADY OWNED: +{crate.duplicate} TICKETS` else `{Game.Skins.Rarities[skin.rarity].name} SKIN FOR {Game.Cores[skin.core].name}`, cx, 200, 270, tone, { align = "c" })
+	else
+		l:sprite("ticket", cx, 118, 260, { scale = 4 * grow, rot = math.sin(now * 3) * 6 })
+		l:text(`+{crate.tickets} TICKETS`, cx, 178, 270, tone:Lerp(WHITE, 0.4), { align = "c", size = 2 })
+	end
+	l:text(if math.floor(now * 2) % 2 == 0 then "CLICK TO CONTINUE" else "", cx, 244, 270, DIM, { align = "c" })
+	if t > 1.9 and (Input.click or Input.accept) then
+		if skin and not crate.duplicate then
+			skinCore, trying = skin.core, skin.id
+		end
+		crate = nil
+		screenAt = now
+	end
+end
+
+local function skinsPage(l: any)
+	backdrop(l, "SKINS")
+	local S, P, data = Game.Skins, Game.Progress, Game.progress
+	local cx, now = Draw.width / 2, os.clock()
+	if textButton(l, "back", "BACK", 242, GOOD) and not crate then
+		Menu.open("")
+		return
+	end
+	if not data then
+		l:text("LOADING...", cx, 120, 168, DIM, { align = "c" })
+		return
+	end
+	for i, id in Game.Cores.Order do
+		local tw = 460 / #Game.Cores.Order
+		local x = cx - 228 + (i - 1) * tw
+		local over, click = button("tab" .. id, x, 38, tw - 4, 32)
+		local on, color = id == skinCore, Game.color(id)
+		l:panel(x, 38, tw - 4, 32, 160, if on then color elseif over then WHITE else hex("#4a3f6b"), if on then color:Lerp(INK, 0.75) else nil)
+		l:sprite("face_" .. id, x + 17, 54, 166, { scale = 0.8, skin = data.wearing[id] })
+		l:text(Game.Cores[id].name, x + 34, 51, 168, if on then color else DIM)
+		if click and not crate then
+			skinCore, trying = id, data.wearing[id]
+		end
+	end
+	local core, color = skinCore, Game.color(skinCore)
+	local tryTone = if S.get(trying) then hex(S.Rarities[S.get(trying).rarity].color) else color
+	-- on stage
+	local x, y = cx - 228, 75
+	l:panel(x, y, 190, 126, 160, tryTone, hex("#1d182a"))
+	for i = 1, 8 do
+		local a = i * 45 + now * 14
+		l:sprite("ray", x + 95 + math.cos(math.rad(a - 90)) * 28, y + 62 + math.sin(math.rad(a - 90)) * 28, 163, { rot = a, sy = 0.28, sx = 0.6, tint = tryTone, alpha = 0.3 })
+	end
+	l:sprite("glow", x + 95, y + 62, 164, { scale = 1.7, tint = tryTone, alpha = 0.6 })
+	l:sprite("disc", x + 95, y + 114, 164, { sx = 1.6, sy = 0.25, tint = Color3.new(0, 0, 0), alpha = 0.5 })
+	local show = now % 6
+	local anim, frame = "idle", math.floor(now * 6) % 6 + 1
+	if show < 1.6 then
+		anim, frame = "taunt", math.floor(show * 10) % 8 + 1
+	elseif show > 3.4 then
+		anim, frame = "run", math.floor(now * 13) % 8 + 1
+	end
+	World.body(l, core, anim, frame, nil, x + 95, y + 68, 168, { scale = 2.6, skin = trying })
+	-- tickets and crates
+	l:sprite("ticket", x + 13, 215, 168)
+	l:text(`{P.tickets(data)} TICKETS`, x + 28, 211, 168, hex("#ff8ad0"))
+	local crates = P.crates(data)
+	local cOver, cClick = button("crate", x + 98, 205, 92, 20)
+	l:panel(x + 98, 205, 92, 20, 160, if crates == 0 then hex("#3a3448") elseif cOver then WHITE elseif math.sin(now * 6) > 0 then GOLD else hex("#a8700f"), if crates > 0 then hex("#3a2a0c") else nil)
+	l:text(if crates > 0 then `OPEN CRATE ({crates})` else "NO CRATES", x + 144, 211, 168, if crates > 0 then GOLD else hex("#6d6486"), { align = "c" })
+	if cClick and not crate then
+		if crates > 0 then
+			Menu.send("openCrate")
+		else
+			Sfx.play("deny")
+		end
+	end
+	-- the rack
+	local rows: { any } = { { name = "ORIGINAL", rarity = 0 } }
+	for _, s in S.of(core) do
+		table.insert(rows, s)
+	end
+	local rx, rw = cx - 32, 260
+	for i, s in rows do
+		local ry = 75 + (i - 1) * 30
+		local owned = s.id == nil or data.skins[s.id]
+		local worn = data.wearing[core] == s.id
+		local tone = if s.id then hex(S.Rarities[s.rarity].color) else color
+		local over, click = button("skin" .. i, rx, ry, rw, 27)
+		if over and not crate then
+			trying = s.id
+		end
+		l:panel(rx, ry, rw, 27, 160, if worn then GOLD elseif over then WHITE else tone, tone:Lerp(INK, if over then 0.7 else 0.84))
+		l:sprite("face_" .. core, rx + 16, ry + 13, 166, { scale = 0.75, skin = s.id })
+		l:text(s.name, rx + 34, ry + 5, 168, tone:Lerp(WHITE, 0.5))
+		l:text(if s.id then S.Rarities[s.rarity].name else "FREE", rx + 34, ry + 15, 168, tone)
+		local pass = s.id and S.robux[s.id]
+		local price = if s.id then S.Rarities[s.rarity].tickets else 0
+		if owned then
+			l:text(if worn then "WEARING" else "WEAR", rx + rw - 8, ry + 10, 168, if worn then GOLD elseif over then WHITE else DIM, { align = "r" })
+		elseif pass then
+			l:text("BUY WITH ROBUX", rx + rw - 8, ry + 10, 168, GOOD, { align = "r" })
+		else
+			l:sprite("ticket", rx + rw - 14, ry + 13, 168)
+			l:text(`{price}`, rx + rw - 28, ry + 10, 168, if P.tickets(data) >= price then hex("#ff8ad0") else BAD, { align = "r" })
+		end
+		if click and not crate then
+			if owned then
+				Menu.send("wearSkin", core, s.id)
+				Sfx.play("snap")
+			elseif pass then
+				game:GetService("MarketplaceService"):PromptGamePassPurchase(game:GetService("Players").LocalPlayer, pass)
+			elseif P.tickets(data) >= price then
+				Menu.send("buySkin", s.id)
+				Sfx.play("buy")
+			else
+				Sfx.play("deny")
+			end
+		end
+	end
+	if crate then
+		crateScreen(l)
+	end
+end
+
 local function controlsPage(l: any)
 	backdrop(l, "CONTROLS")
 	local cx = Draw.width / 2
@@ -1067,7 +1300,7 @@ end
 Menu.key = 0
 function Menu.current(): string
 	local s, phase = Game.state, Game.phase.phase
-	if overlay ~= "" and (Game.playing() or (overlay == "settings" or overlay == "parts") and phase ~= "results") then
+	if overlay ~= "" and (Game.playing() or (overlay == "settings" or overlay == "parts" or overlay == "skins") and phase ~= "results") then
 		return overlay
 	end
 	if phase == "results" then
@@ -1084,7 +1317,7 @@ end
 
 function Menu.draw(l: any)
 	-- The run ended while a pause page was open.
-	if overlay ~= "" and not Game.playing() and ((overlay ~= "settings" and overlay ~= "parts") or Game.phase.phase == "results") then
+	if overlay ~= "" and not Game.playing() and ((overlay ~= "settings" and overlay ~= "parts" and overlay ~= "skins") or Game.phase.phase == "results") then
 		overlay = ""
 	end
 	local now = Menu.current()
@@ -1100,7 +1333,8 @@ function Menu.draw(l: any)
 		else
 			introAt = -9
 		end
-		replacing, focus, hovered = nil, if key == "arcade" then 5 else 1, ""
+		replacing, focus, hovered = nil, 1, ""
+		wantFocus = if key == "arcade" then "coin" else nil
 	end
 	Game.menuOpen = now ~= ""
 	l.zoom = 1
@@ -1120,6 +1354,8 @@ function Menu.draw(l: any)
 		settingsPage(l)
 	elseif now == "parts" then
 		partsPage(l)
+	elseif now == "skins" then
+		skinsPage(l)
 	elseif now == "controls" then
 		controlsPage(l)
 	elseif now == "quit" then
@@ -1130,7 +1366,7 @@ function Menu.draw(l: any)
 	end
 	Menu.key = 0
 	if now ~= "" and Input.mode == "keyboard" then
-		l:sprite("pointer", Input.pointer.X + 5, Input.pointer.Y + 7, 200)
+		l:sprite("pointer", Input.pointer.X + 5, Input.pointer.Y + 7, 290)
 	end
 end
 

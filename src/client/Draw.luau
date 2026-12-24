@@ -34,7 +34,7 @@ function Draw.layer(name: string, order: number): any
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Global
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	-- zoom scales the whole layer around (zoomX, zoomY); x and y shift it.
-	return setmetatable({ gui = gui, pools = {}, x = 0, y = 0, zoom = 1, zoomX = 0, zoomY = 0, alpha = 1 }, Draw)
+	return setmetatable({ gui = gui, pools = {}, x = 0, y = 0, zoom = 1, zoomX = 0, zoomY = 0, lift = 0, alpha = 1 }, Draw)
 end
 
 function Draw:clear()
@@ -83,6 +83,7 @@ end
 
 -- Only touch properties that changed: setting them is the expensive part.
 function Draw:place(item: any, x: number, y: number, w: number, h: number, z: number, rot: number, color: Color3, alpha: number, class: string)
+	z += self.lift
 	local s = Draw.scale * self.zoom
 	x, y = (x + self.x - self.zoomX) * self.zoom + self.zoomX, (y + self.y - self.zoomY) * self.zoom + self.zoomY
 	local sw, sh = math.max(1, math.floor(w * s + 0.5)), math.max(1, math.floor(h * s + 0.5))
@@ -116,21 +117,21 @@ function Draw:place(item: any, x: number, y: number, w: number, h: number, z: nu
 	end
 end
 
--- x, y is the sprite's center. o: frame (from 1), flip, rot (degrees), scale, sx, sy, tint, alpha, white (silhouette)
+-- x, y is the sprite's center. o: frame (from 1), flip, rot (degrees), scale, sx, sy, tint, alpha, white (silhouette), skin
 function Draw:sprite(name: string, x: number, y: number, z: number, o: any?)
 	local art = Art.Frames[name]
 	if not art then
 		error(`no sprite called {name}`)
 	end
 	local opt = o or {}
-	local item = self:take(if opt.white then name .. "*" else name, "ImageLabel")
+	local item = self:take(if opt.white then name .. "*" elseif opt.skin then name .. "@" .. opt.skin else name, "ImageLabel")
 	local label = item.label
 	local w, h = art[2], art[3]
 	local frame = (math.max(1, math.floor(opt.frame or 1)) - 1) % ((#art - 3) // 2)
 	local flip = opt.flip or false
 	if item.frame ~= frame or item.flip ~= flip then
 		if item.frame == nil then
-			label.ImageContent = if opt.white then Sheet.white[art[1]] else Sheet.color[art[1]]
+			label.ImageContent = if opt.white then Sheet.white[art[1]] elseif opt.skin then Sheet.dye(art[1], opt.skin) else Sheet.color[art[1]]
 		end
 		item.frame, item.flip = frame, flip
 		local fx, fy = art[4 + frame * 2], art[5 + frame * 2]

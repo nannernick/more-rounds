@@ -1,10 +1,10 @@
 -- Saves settings and character progress. If saving is unavailable (unpublished game, or Studio without
 -- API access) everything still works and resets next time.
--- XP and part rarities only ever go up, and every save keeps the higher value, so two servers can never erase progress.
+-- XP, part rarities and counters only ever go up, and every save keeps the higher value, so two servers can never erase progress.
 local DataStoreService = game:GetService("DataStoreService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Options = require(Shared.Options)
-local Progress = require(Shared.Progress).use(require(Shared.Parts))
+local Progress = require(Shared.Progress).use(require(Shared.Parts), require(Shared.Skins))
 local Cores = require(Shared.Cores)
 
 local Save = {}
@@ -32,7 +32,14 @@ end
 -- Combine what was earned this session with what is stored.
 local function merge(stored: any, mine: any, trustMine: boolean): any
 	local a, b = Progress.clean(stored, Cores.Order), Progress.clean(mine, Cores.Order)
-	local out = { xp = {}, parts = table.clone(a.parts), loadout = if trustMine then b.loadout else a.loadout }
+	local mine_ = if trustMine then b else a
+	local out: any = { xp = {}, parts = table.clone(a.parts), loadout = mine_.loadout, skins = table.clone(a.skins), wearing = mine_.wearing }
+	for id in b.skins do
+		out.skins[id] = true
+	end
+	for _, name in Progress.Counters do
+		out[name] = math.max(a[name], b[name])
+	end
 	for id, rarity in b.parts do
 		out.parts[id] = math.max(out.parts[id] or 0, rarity)
 	end

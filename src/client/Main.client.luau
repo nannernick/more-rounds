@@ -226,7 +226,16 @@ function on.phase(info: any)
 			fadeAt = Clock.now()
 			if info.floor > 0 then
 				Sfx.play("ladder")
-				Hud.say(`FLOOR {info.floor}`, 1.8, hex("#ffc93c"))
+				local zone = Game.zone()
+				if info.floor == 1 then
+					Hud.say(zone.name, 2.2, hex(zone.color))
+					if info.nightmare then
+						Sfx.play("nightmare")
+						Music.dip(1.8)
+					end
+				else
+					Hud.say(if info.floor == info.floors then "LAST FLOOR" else `FLOOR {info.floor}`, 1.8, hex("#ffc93c"))
+				end
 				Hud.floorAt = Clock.now()
 				beamAt = Clock.now() + 0.35
 			end
@@ -245,7 +254,8 @@ function on.phase(info: any)
 		table.clear(Game.cores)
 		table.clear(Game.downed)
 		table.clear(Game.uniques)
-		Game.xp = nil
+		table.clear(Game.skins)
+		Game.xp, Game.beaten, Game.tickets = nil, nil, 0
 		Menu.resetArcade()
 	end
 end
@@ -265,6 +275,7 @@ function on.sync(d: any)
 	for _, c in d.cores do
 		Game.cores[c.key] = c.core
 		Game.uniques[c.key] = c.unique
+		Game.skins[c.key] = c.skin
 	end
 end
 
@@ -272,9 +283,10 @@ function on.core(d: any)
 	Game.cores[d.key] = d.core
 	World.actor(d.key).busyAt = Clock.now()
 	Game.uniques[d.key] = nil
+	Game.skins[d.key] = d.skin
 	if d.key == me then
 		table.clear(Game.found)
-		Game.xp = nil
+		Game.xp, Game.beaten, Game.tickets = nil, nil, 0
 	end
 	Game.downed[d.key] = nil
 end
@@ -323,6 +335,22 @@ function on.xp(d: any)
 		Fx.float(`LEVEL {d.level}!`, Game.pos.X, Game.pos.Z - 4, hex("#ffc93c"))
 		Sfx.play("level")
 	end
+end
+
+function on.tickets(d: any)
+	Game.tickets = d.total
+	Fx.float(`+{d.amount} TICKETS`, Game.pos.X, Game.pos.Z + 4, hex("#ff8ad0"))
+end
+
+function on.beaten(d: any)
+	Game.beaten = d
+	if d.new then
+		Menu.chapterUnlocked(d.chapter + 1)
+	end
+end
+
+function on.crate(d: any)
+	Menu.crateOpened(d)
 end
 
 function on.paused(d: any)
@@ -661,7 +689,6 @@ end)
 ---------------------------------------------------------------- frame loop
 
 -- Which song fits right now, how intense, and how muffled.
-local SONGS = { "foundry", "cold", "neon" }
 local function stepMusic(dt: number)
 	local p = Game.phase
 	local s = Game.state
@@ -669,9 +696,9 @@ local function stepMusic(dt: number)
 	if s and s.core and p.floor > 0 and p.phase ~= "results" and Menu.current() ~= "arcade" then
 		local fighting = p.phase == "combat"
 		if p.kind == "boss" and fighting then
-			song, heat = "boss", if (Game.bossPhase or 1) >= 2 then 1 else 0
+			song, heat = "boss", if (Game.bossPhase or 1) >= 2 or p.floor == p.floors then 1 else 0
 		else
-			song = if p.kind == "shop" then "shop" else SONGS[World.theme()]
+			song = if p.kind == "shop" then "shop" else Game.zone().song
 			heat = if fighting then 1 else 0
 		end
 		if s.down then
@@ -680,7 +707,7 @@ local function stepMusic(dt: number)
 			muffled = math.max(muffled, 0.45)
 		end
 	end
-	Music.step(dt, song, heat, muffled)
+	Music.step(dt, song, heat, muffled, if p.nightmare and song ~= "menu" then 0.93 else 1)
 end
 
 local camera = workspace.CurrentCamera

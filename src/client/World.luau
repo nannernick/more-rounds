@@ -25,13 +25,14 @@ end
 local PI_KINDS: { [string]: string } = { start = "combat", combat = "combat", boss = "boss", item = "item", shop = "shop" }
 
 function World.theme(): number
-	return math.max(0, Game.phase.floor - 1) % 3 + 1
+	return Game.zone().art
 end
 
 function World.drawRoom(l: any)
 	local info = Game.phase
 	local t = World.theme()
 	local cx, cy = View.x, View.y
+	local zone = Game.zone()
 	local seed = math.abs(info.x * 7 + info.y * 13 + info.floor * 5)
 	for ix = 0, 5 do
 		for iy = 0, 3 do
@@ -85,20 +86,23 @@ function World.drawRoom(l: any)
 	local clock = Clock.now()
 	-- Drifting embers, snow or sparks, and lamps along the back wall.
 	if Settings.fancy == 1 then
-		local mote = hex(({ "#ffb060", "#c8f4ff", "#ff6ab0" })[t])
+		local mote = hex(if info.nightmare then "#ff3d4d" else zone.mote)
 		for i = 1, 16 do
 			local speed = 5 + i % 4 * 3
 			local mx = (i * 97 + clock * speed * (if i % 2 == 0 then 1 else -0.6)) % 384 - 192
-			local my = if t == 2 then (i * 53 + clock * (speed + 4)) % 224 - 112 else 112 - (i * 53 + clock * (speed + 4)) % 224
+			local my = if zone.drift == "down" then (i * 53 + clock * (speed + 4)) % 224 - 112 else 112 - (i * 53 + clock * (speed + 4)) % 224
 			l:rect(math.floor(cx + mx + math.sin(clock + i) * 6), math.floor(cy + my), if i % 3 == 0 then 2 else 1, if i % 3 == 0 then 2 else 1, mote, 1570, 0.35 + 0.35 * math.sin(clock * 2 + i))
 		end
 		for i, lx in { -128, 128 } do
 			local flicker = 0.42 + 0.05 * math.sin(clock * 9 + i * 2) + (if math.sin(clock * 1.7 + i * 5) > 0.96 then -0.25 else 0)
-			local warm = hex(({ "#ff9a3d", "#5fe6ff", "#ff4d8a" })[t])
+			local warm = hex(if info.nightmare then "#ff2a3a" else zone.lamp)
 			l:rect(cx + lx - 5, cy - 138, 10, 4, hex("#17121f"), 5)
 			l:rect(cx + lx - 4, cy - 137, 8, 3, warm:Lerp(WHITE, 0.6), 6, 0.6 + flicker)
 			Fx.glow(l, cx + lx, cy - 122, 74, warm, flicker, 5)
 		end
+	end
+	if info.nightmare then -- everything sits in red light
+		l:rect(cx - 210, cy - 150, 420, 280, hex("#7a0016"), 1572, 0.2 + 0.05 * math.sin(clock * 1.5))
 	end
 	Fx.drawMarks(l)
 	-- Scrap piles: walk over them.
@@ -163,7 +167,7 @@ local GUN: any = {
 
 local HAS_BACK: { [string]: boolean } = { Dragon = true, Phoenix = true, Railgun = true, Blink = true, Casket = true, Winter = true }
 
--- One character frame with their core part's outfit. o: scale, alpha, flip, white, tint, flash (0-1, in their color)
+-- One character frame with their core part's outfit. o: skin, scale, alpha, flip, white, tint, flash (0-1, in their color)
 function World.body(l: any, core: string, anim: string, frame: number, unique: string?, x: number, y: number, z: number, o: any)
 	local name = `{core}_{anim}`
 	local scale, alpha, flip = o.scale or 1, o.alpha or 1, o.flip or false
@@ -176,9 +180,18 @@ function World.body(l: any, core: string, anim: string, frame: number, unique: s
 	if unique and HAS_BACK[unique] then
 		l:sprite(`u_{unique}_back`, x + bx, y + by, z - 1, { frame = f, scale = scale, alpha = alpha, flip = flip })
 	end
-	l:sprite(name, x, y, z, { frame = frame, scale = scale, alpha = alpha, flip = flip })
+	l:sprite(name, x, y, z, { frame = frame, scale = scale, alpha = alpha, flip = flip, skin = o.skin })
 	if unique then
 		l:sprite(`u_{unique}_body`, x + bx, y + by, z + 1, { frame = f, scale = scale, alpha = alpha, flip = flip })
+	end
+	local skin = Game.Skins.get(o.skin)
+	if skin and skin.aura and Settings.fancy == 1 and alpha > 0.5 then
+		local color, now = hex(skin.aura), os.clock()
+		Fx.glow(l, x, y, 26 * scale, color, 0.4 + 0.1 * math.sin(now * 4), z - 2)
+		for i = 1, 5 do
+			local k = (now * 0.7 + i * 0.21) % 1
+			l:sprite("spark", x + math.sin(i * 2.4 + now * 1.3) * 13 * scale, y + (14 - k * 34) * scale, z + 3, { tint = color, scale = 0.8 * scale * math.sin(k * math.pi) })
+		end
 	end
 	if o.flash and o.flash > 0 then
 		l:sprite(name, x, y, z + 4, { frame = frame, scale = scale, flip = flip, white = true, tint = o.tint or Game.color(core), alpha = o.flash })
@@ -233,7 +246,7 @@ function World.drawPlayers(l: any, dt: number)
 		Fx.glow(l, x, y + 2, 46, Game.color(core), if mine then 0.3 else 0.2, 9)
 		l:sprite("shadow", x, y + g.feet - 1, 10, { sx = if core == "Steel" then 1 else 0.8, alpha = 0.4 })
 		if down then
-			l:sprite(core .. "_down", x, cy, z)
+			l:sprite(core .. "_down", x, cy, z, { skin = Game.skins[plr] })
 			if math.floor(now * 3) % 2 == 0 then
 				l:text("HELP!", x, cy - size / 2 - 4, 1720, hex("#ff5a6e"), { align = "c" })
 			end
@@ -280,9 +293,9 @@ function World.drawPlayers(l: any, dt: number)
 		local flipped = a.facing < 0
 		if not blink then
 			if turret then
-				l:sprite("Steel_turret", x, cy, z, { frame = frame, flip = flipped })
+				l:sprite("Steel_turret", x, cy, z, { frame = frame, flip = flipped, skin = Game.skins[plr] })
 			else
-				World.body(l, core, anim, frame, unique, x, cy, z, { flip = flipped, flash = if hurt then 1 else 0, tint = WHITE })
+				World.body(l, core, anim, frame, unique, x, cy, z, { flip = flipped, flash = if hurt then 1 else 0, tint = WHITE, skin = Game.skins[plr] })
 			end
 			if not empty or turret then
 				-- Mirror instead of turning upside down: flipping horizontally plus 180 degrees keeps the grip below.
@@ -335,7 +348,7 @@ function World.add(info: any)
 	local def = Game.Enemies[info.kind]
 	local e: any = {
 		id = info.id, kind = info.kind, def = def, elite = info.elite, radius = def.radius * (if info.elite then Game.Enemies.Elite.scale else 1),
-		x = info.x, z = info.z, face = 0, facing = 1, hp = 1, flags = 0, status = 0, samples = {}, flashUntil = 0, born = Clock.now(), seed = math.random() * 10, moved = 0,
+		small = info.small, x = info.x, z = info.z, face = 0, facing = 1, hp = 1, flags = 0, status = 0, samples = {}, flashUntil = 0, born = Clock.now(), seed = math.random() * 10, moved = 0,
 	}
 	World.enemies[info.id] = e
 	if def.boss then

@@ -11,7 +11,8 @@ local Save = require(script.Parent.Save)
 local defs = {
 	Tuning = require(Shared.Tuning), Cores = require(Shared.Cores), Secondaries = require(Shared.Secondaries),
 	Items = require(Shared.Items), Enemies = require(Shared.Enemies), Run = require(Shared.Run),
-	Rooms = require(Shared.Rooms), Geo = require(Shared.Geo), Parts = require(Shared.Parts), Progress = require(Shared.Progress).use(require(Shared.Parts)),
+	Rooms = require(Shared.Rooms), Geo = require(Shared.Geo), Parts = require(Shared.Parts), Progress = require(Shared.Progress).use(require(Shared.Parts), require(Shared.Skins)),
+	Zones = require(Shared.Zones), Skins = require(Shared.Skins),
 }
 local T = defs.Tuning
 
@@ -30,6 +31,7 @@ local sessions: { [Player]: Session } = {}
 
 ---------------------------------------------------------------- events out
 
+local MarketplaceService = game:GetService("MarketplaceService")
 local TEST = defs.Tuning.TestParts and game:GetService("RunService"):IsStudio()
 
 local place: () -> ()
@@ -162,7 +164,7 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 		end
 		for key, p in sim.players do
 			if p.core then
-				table.insert(cores, { key = key, core = p.core, unique = p.unique })
+				table.insert(cores, { key = key, core = p.core, unique = p.unique, skin = p.progress.wearing[p.core] })
 			end
 		end
 		net:FireClient(plr, "sync", { phase = sim:phaseInfo(), enemies = enemies, pickups = pickups, scrap = scrap, cores = cores })
@@ -184,11 +186,20 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 					end
 				end
 				sim:setProgress(plr, progress)
+				-- Skins sold as game passes.
+				for id, pass in defs.Skins.robux do
+					local ok, owns = pcall(function()
+						return MarketplaceService:UserOwnsGamePassAsync(plr.UserId, pass)
+					end)
+					if ok and owns then
+						sim:giveSkin(plr, id)
+					end
+				end
 			end
 		end)
 	end,
-	core = function(plr, _, id, endless)
-		sim:selectCore(plr, id, endless)
+	core = function(plr, _, id, chapter, nightmare)
+		sim:selectCore(plr, id, chapter, nightmare)
 	end,
 	reload = function(plr)
 		sim:reload(plr)
@@ -250,6 +261,18 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 	end,
 	settings = function(plr, s, data)
 		Save.settings(plr, data)
+		saveSoon(plr, s)
+	end,
+	buySkin = function(plr, s, id)
+		sim:buySkin(plr, id)
+		saveSoon(plr, s)
+	end,
+	wearSkin = function(plr, s, core, id)
+		sim:wearSkin(plr, core, id)
+		saveSoon(plr, s)
+	end,
+	openCrate = function(plr, s)
+		sim:openCrate(plr)
 		saveSoon(plr, s)
 	end,
 	equip = function(plr, s, core, slot, id)
@@ -329,6 +352,13 @@ for _, plr in Players:GetPlayers() do
 	task.spawn(onPlayer, plr)
 end
 Players.PlayerAdded:Connect(onPlayer)
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(plr: Player, pass: number, bought: boolean)
+	for id, p in defs.Skins.robux do
+		if bought and p == pass then
+			sim:giveSkin(plr, id)
+		end
+	end
+end)
 Players.PlayerRemoving:Connect(function(plr)
 	sessions[plr] = nil
 	sim:removePlayer(plr)

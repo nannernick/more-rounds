@@ -4,7 +4,8 @@ local Sim = require("../src/server/Sim") :: any
 local defs = {
 	Tuning = require("../src/shared/Tuning"), Cores = require("../src/shared/Cores"), Secondaries = require("../src/shared/Secondaries"),
 	Items = require("../src/shared/Items"), Enemies = require("../src/shared/Enemies"), Run = require("../src/shared/Run"),
-	Rooms = require("../src/shared/Rooms"), Parts = require("../src/shared/Parts"), Progress = (require("../src/shared/Progress") :: any).use(require("../src/shared/Parts")), Geo = require("../src/shared/Geo"),
+	Rooms = require("../src/shared/Rooms"), Parts = require("../src/shared/Parts"), Progress = (require("../src/shared/Progress") :: any).use(require("../src/shared/Parts"), require("../src/shared/Skins")),
+	Zones = require("../src/shared/Zones"), Skins = require("../src/shared/Skins"), Geo = require("../src/shared/Geo"),
 }
 local function setup(core: string, items: { [string]: number }?, unique: string?): (any, any)
 	local sim = Sim.new(defs, 5, function() end)
@@ -225,6 +226,84 @@ for _ = 1, 5000 do
 end
 print(`every part at legendary for one character takes about {bosses} bosses`)
 check("a finished collection drops nothing useless", defs.Parts.roll(collection, "Frost", 2, 5, rand) == nil)
+
+-- Chapters
+sim, p = setup("Fire")
+local function startAt(best: number, chapter: any, dark: boolean?): any
+	local s = Sim.new(defs, 9, function() end)
+	local q = s:addPlayer(1, "a")
+	s:setProgress(1, { best = best })
+	s:selectCore(1, "Fire", chapter, dark)
+	for _ = 1, 60 do
+		s:step(1 / 30)
+	end
+	return s, q
+end
+check("a new player starts at chapter 1", startAt(0, 1).chapter == 1)
+check("locked chapters fall back to chapter 1", startAt(0, 3).chapter == 1 and startAt(2, "x").chapter == 1 and startAt(2, 1.5).chapter == 1)
+check("beating a chapter opens the next", startAt(1, 2).chapter == 2)
+check("nightmare needs the chapter beaten first", not startAt(0, 1, true).nightmare and startAt(1, 1, true).nightmare and not startAt(1, 2, true).nightmare)
+local s2, q2 = startAt(1, 2)
+check("starting later gives an item per skipped floor", #q2.choices == defs.Run.Stages)
+s2, q2 = startAt(9, 9)
+check("up to the cap", #q2.choices == defs.Run.SkipItemsMax)
+for chapter = 1, 8 do
+	s2 = startAt(20, chapter)
+	for floor = 1, defs.Run.Stages do
+		check("the zone's own boss waits on the last floor only", (s2.bossKind == s2:zone().boss) == (floor == defs.Run.Stages))
+		if floor < defs.Run.Stages then
+			s2:nextFloor()
+		end
+	end
+end
+s2, q2 = startAt(1, 1, true)
+s2.floor = defs.Run.Stages
+s2.room.kind = "boss"
+s2:roomCleared()
+check("beating the last boss ends the run", s2.phase == "results")
+check("a nightmare chapter pays a crate and tickets", q2.progress.cratesEarned == 1 and q2.progress.nightmare == 1 and q2.progress.ticketsEarned == (defs.Run.TicketsPerBoss + defs.Run.TicketsPerChapter) * 2)
+
+-- Tickets, crates and skins
+s2:openCrate(1)
+check("no crates during a run", q2.progress.cratesOpened == 0)
+s2.phaseTime = 5
+s2:restart(1)
+s2:openCrate(1)
+s2:openCrate(1)
+check("a crate opens once", q2.progress.cratesOpened == 1)
+s2:buySkin(1, "Gilded")
+check("skins cost tickets", not q2.progress.skins.Gilded)
+q2.progress.ticketsEarned = q2.progress.ticketsSpent + 1400
+s2:buySkin(1, "Gilded")
+s2:buySkin(1, "Gilded")
+check("buying takes the price once", q2.progress.skins.Gilded and defs.Progress.tickets(q2.progress) == 0)
+q2.progress.skins.Hellion = nil -- in case the crate held it
+s2:wearSkin(1, "Storm", "Gilded")
+s2:wearSkin(1, "Fire", "Hellion")
+check("you can only wear your own skins on their character", q2.progress.wearing.Storm == nil and q2.progress.wearing.Fire == nil)
+s2:wearSkin(1, "Fire", "Gilded")
+check("wearing works", q2.progress.wearing.Fire == "Gilded")
+local pulls = { tickets = 0, [1] = 0, [2] = 0, [3] = 0 }
+for _ = 1, 20000 do
+	local got = defs.Skins.open({}, rand)
+	if got.skin then
+		pulls[defs.Skins.get(got.skin).rarity] += 1
+	else
+		pulls.tickets += 1
+	end
+end
+check("crate odds: 75% tickets, 20% common, 4% rare, 1% legendary", math.abs(pulls.tickets / 200 - 75) < 1.2 and math.abs(pulls[1] / 200 - 20) < 1.2 and math.abs(pulls[2] / 200 - 4) < 0.7 and math.abs(pulls[3] / 200 - 1) < 0.4)
+local all = {}
+for _, skin in defs.Skins.List do
+	all[skin.id] = true
+	assert(defs.Cores[skin.core] and (skin.swap or skin.all), skin.id)
+end
+for _ = 1, 200 do
+	local got = defs.Skins.open(all, rand)
+	assert(got.tickets or got.duplicate and got.duplicate > 0, "a crate gave nothing")
+end
+local junk = defs.Progress.clean({ best = -4, ticketsEarned = 5, ticketsSpent = 900, cratesEarned = 0 / 0, skins = { Gilded = true, get = true }, wearing = { Fire = "Gilded", Storm = "Gilded", Steel = 4 } }, defs.Cores.Order)
+check("bad shop data is cleaned", junk.best == 0 and defs.Progress.tickets(junk) == 0 and junk.cratesEarned == 0 and junk.wearing.Fire == "Gilded" and junk.wearing.Storm == nil and junk.skins.get == nil)
 
 -- Pausing
 sim, p = setup("Fire")

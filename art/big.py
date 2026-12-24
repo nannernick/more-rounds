@@ -210,7 +210,8 @@ add("splat", *[blob(k, 26, 16, "#ffffff") for k in range(4)])
 s = Spr(12); s.grid(0, 0, [".....R......", "....RR..R...", "...ROR.RR...", "..ROOR.ROR..", ".ROOOORROR..", ".ROYYOOOOR..", "ROYYYYOYOOR.", "ROYWWYYYYOR.", "ROYWWWWYYOR.", ".ROYWWWYOR..", "..RROOORR..."], {"R": "#ff4a1c", "O": "#ff9a2b", "Y": "#ffe27a", "W": "#ffffff"}); add("st_burn", s.outline("#000000"))
 s = Spr(13); [s.line(6, 6, 6 + math.cos(a * math.pi / 3) * 5, 6 + math.sin(a * math.pi / 3) * 5, "#c8f4ff") for a in range(6)]; [s.px(6 + math.cos(a * math.pi / 3 + .4) * 4, 6 + math.sin(a * math.pi / 3 + .4) * 4, "#6fd8ff") for a in range(6)]; s.rect(5, 5, 3, 3, W); add("st_ice", s.outline("#000000"))
 s = Spr(14, 9); s.rect(0, 4, 14, 1, W); s.rect(3, 3, 8, 3, W); s.rect(5, 2, 4, 5, W); add("spark", s)
-SECOND = [n for n in SHEET if n.startswith(("big_", "part_"))] + ["glow", "vignette", "spike", "pillar", "splat", "st_burn", "st_ice", "spark"]
+s = Spr(18, 12); s.rect(0, 1, 18, 10, "#ff8ad0"); s.rect(0, 1, 18, 1, "#ffd0ec"); s.rect(0, 10, 18, 1, "#b8408a"); [s.px(x, y, None) for x in (0, 17) for y in (5, 6)]; [s.px(12, 2 + k * 2, "#b8408a") for k in range(4)]; s.grid(4, 3, ["..X..", "XXXXX", ".XXX.", ".X.X."], {"X": W}); add("ticket", s.outline().thick())
+SECOND = [n for n in SHEET if n.startswith(("big_", "part_"))] + ["glow", "vignette", "spike", "pillar", "splat", "st_burn", "st_ice", "spark", "ticket"]
 
 if __name__ == "__main__":
     preview([n for n in SHEET if n.startswith("big_")], "/tmp/big.png", 4, 8)

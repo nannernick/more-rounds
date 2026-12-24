@@ -1,18 +1,34 @@
--- Permanent progress: XP per character, the gun parts you own, and which ones each character has slotted.
+-- Permanent progress: XP per character, owned gun parts and loadouts, chapters beaten, tickets, crates and skins.
 -- Levels unlock part slots and make better drops slightly more likely. See Parts.luau.
-local Parts: any = nil -- set with Progress.use, so the tests and the game can both load this file
+local Parts: any, Skins: any = nil, nil -- set with Progress.use, so the tests and the game can both load this file
 
 local Progress = {
 	MaxLevel = 30,
-	-- XP for beating a floor: 100, 150, 200, 250...
-	FloorXp = 100,
-	FloorXpStep = 50,
-	WinXp = 100,
+	-- XP for beating a floor, more for each floor and chapter.
+	FloorXp = 80,
+	FloorXpStep = 15,
+	ChapterXp = 25,
+	WinXp = 120,
+	-- These only ever go up, so two servers saving at once can never erase anything. Tickets left = earned - spent.
+	Counters = { "best", "nightmare", "ticketsEarned", "ticketsSpent", "cratesEarned", "cratesOpened" },
 }
 
-function Progress.use(parts: any): any
-	Parts = parts
-	return Progress
+function Progress.use(parts: any, skins: any): any
+	Parts, Skins = parts, skins
+	function Progress.tickets(data: any): number
+	return data.ticketsEarned - data.ticketsSpent
+end
+
+function Progress.crates(data: any): number
+	return data.cratesEarned - data.cratesOpened
+end
+
+-- Chapters you may start: everything you have beaten, plus the next. Nightmare only for ones you have beaten.
+function Progress.canStart(data: any, chapter: any, nightmare: boolean): boolean
+	return type(chapter) == "number" and chapter % 1 == 0 and chapter >= 1 and chapter <= data.best + (if nightmare then 0 else 1)
+end
+
+return Progress
 end
 
 -- XP needed to go from `level` to the next one.
@@ -37,8 +53,18 @@ end
 
 -- Makes loaded data safe: known characters and parts only, real rarities, and only parts you own in slots you have.
 function Progress.clean(data: any, cores: { string }): any
-	local out: any = { xp = {}, parts = {}, loadout = {} }
+	local out: any = { xp = {}, parts = {}, loadout = {}, skins = {}, wearing = {} }
 	data = if type(data) == "table" then data else {}
+	for _, name in Progress.Counters do
+		local n = data[name]
+		out[name] = if type(n) == "number" and n == n then math.clamp(math.floor(n), 0, 1e9) else 0
+	end
+	out.ticketsSpent, out.cratesOpened = math.min(out.ticketsSpent, out.ticketsEarned), math.min(out.cratesOpened, out.cratesEarned)
+	for id in if type(data.skins) == "table" then data.skins else {} do
+		if Skins.get(id) then
+			out.skins[id] = true
+		end
+	end
 	for id, rarity in if type(data.parts) == "table" then data.parts else {} do
 		if Parts.get(id) and type(rarity) == "number" and rarity == rarity then
 			out.parts[id] = math.clamp(math.floor(rarity), if Parts.get(id).core then Parts.CoreRarity else 1, #Parts.Rarities)
@@ -49,6 +75,10 @@ function Progress.clean(data: any, cores: { string }): any
 		out.xp[core] = if type(xp) == "number" and xp == xp then math.clamp(math.floor(xp), 0, 1e7) else 0
 		local from = type(data.loadout) == "table" and type(data.loadout[core]) == "table" and data.loadout[core] or {}
 		out.loadout[core] = {}
+		local worn = Skins.get(type(data.wearing) == "table" and data.wearing[core])
+		if worn and worn.core == core and out.skins[worn.id] then
+			out.wearing[core] = worn.id
+		end
 		for _, slot in Parts.Slots do
 			if Progress.canEquip(out, core, slot.id, from[slot.id]) then
 				out.loadout[core][slot.id] = from[slot.id]
@@ -56,6 +86,19 @@ function Progress.clean(data: any, cores: { string }): any
 		end
 	end
 	return out
+end
+
+function Progress.tickets(data: any): number
+	return data.ticketsEarned - data.ticketsSpent
+end
+
+function Progress.crates(data: any): number
+	return data.cratesEarned - data.cratesOpened
+end
+
+-- Chapters you may start: everything you have beaten, plus the next. Nightmare only for ones you have beaten.
+function Progress.canStart(data: any, chapter: any, nightmare: boolean): boolean
+	return type(chapter) == "number" and chapter % 1 == 0 and chapter >= 1 and chapter <= data.best + (if nightmare then 0 else 1)
 end
 
 return Progress

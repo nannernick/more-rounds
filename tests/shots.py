@@ -3,6 +3,30 @@ import sys, glob, os
 from PIL import Image, ImageChops
 here = os.path.dirname(os.path.abspath(__file__))
 SHEETS = {k: Image.open(f"{here}/../art/{f}.png").convert("RGBA") for k, f in dict(color1="sheet", white1="sheet_white", color2="sheet2", white2="sheet2_white", color3="sheet3", white3="sheet3_white", color4="sheet4", white4="sheet4_white").items()}
+
+# Skins are recolored in the game; do the same here (see painter in Sheet.luau).
+import re, colorsys
+SKINS = {}
+for m in re.finditer(r'\{ id = "(\w+)", core = "\w+", name = "[^"]+", rarity = \d(.*?)\},\n', open(here + "/../src/shared/Skins.luau").read()):
+    swap = [[float(x) for x in g.split(",")] for g in re.findall(r"\{ ([\d., ]+) \}", m[2].split("all =")[0])] if "swap" in m[2] else []
+    whole = re.search(r"all = \{ ([\d., ]+) \}", m[2]); SKINS[m[1]] = (swap, [float(x) for x in whole[1].split(",")] if whole else None)
+def dye(c, swap, whole):
+    if c[3] == 0: return c
+    h, s, v = colorsys.rgb_to_hsv(*[x / 255 for x in c[:3]]); hue = h * 360
+    if whole:
+        if v < .12: return c
+        h, s, v = whole[0] / 360, min(1, whole[1] * (1 - max(0, v - .7) * 1.6)), min(1, v * whole[2])
+    else:
+        w = next((w for w in swap if s >= (w[5] if len(w) > 5 else .14) and w[0] <= hue <= w[1]), None)
+        if not w: return c
+        h, s, v = w[2] / 360, min(1, s * w[3]), min(1, v * w[4])
+    return tuple(round(x * 255) for x in colorsys.hsv_to_rgb(h, s, v)) + (c[3],)
+def sheet(kind):
+    if kind not in SHEETS:
+        base, skin = kind.split("@"); src = SHEETS[base]; seen = {}; px = list(src.getdata())
+        for c in set(px): seen[c] = dye(c, *SKINS[skin])
+        SHEETS[kind] = Image.new("RGBA", src.size); SHEETS[kind].putdata([seen[c] for c in px])
+    return SHEETS[kind]
 out = sys.argv[1]; os.makedirs(out, exist_ok=True)
 for path in sorted(glob.glob("/tmp/shots/*.txt")):
     name = os.path.basename(path)[:-4]
@@ -18,7 +42,7 @@ for path in sorted(glob.glob("/tmp/shots/*.txt")):
         if kind == "rect": s = Image.new("RGBA", (w, h), col + (round(a * 255),))
         else:
             x0, x1 = (ox + rw, ox) if rw < 0 else (ox, ox + rw)
-            s = SHEETS[kind].crop((int(x0), int(oy), int(x1), int(oy + rh)))
+            s = sheet(kind).crop((int(x0), int(oy), int(x1), int(oy + rh)))
             if rw < 0: s = s.transpose(Image.FLIP_LEFT_RIGHT)
             s = s.resize((w, h), 0)
             if col != (255, 255, 255) or a < 1: s = ImageChops.multiply(s, Image.new("RGBA", s.size, col + (round(a * 255),)))

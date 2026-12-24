@@ -34,12 +34,15 @@ return function(Sim: any)
 		local d, run = self.defs.Enemies[kind], self.defs.Run
 		local el = if elite then self.defs.Enemies.Elite else nil
 		local coop = 1 + run.HpPerPlayer * (math.max(1, self:playerCount()) - 1)
-		local hp = d.hp * coop * (1 + (if d.boss then run.BossHpPerFloor else run.HpPerFloor) * (self.floor - 1)) * run.EndlessHp ^ math.max(0, self.floor - run.Floors)
-			* (if d.boss then 1 else 1 + run.HpPerRoom * self.cleared) * (el and el.hp or 1)
+		local dark = if self.nightmare then run.Nightmare else nil
+		local small = d.boss and self.floor < run.Stages
+		local hp = d.hp * coop * self:chapterHp() * (1 + (if d.boss then run.BossHpPerFloor else run.HpPerFloor) * (self.floor - 1)) * (dark and dark.hp or 1)
+			* (if small then run.SmallBossHp elseif d.boss then run.BigBossHp else 1 + run.HpPerRoom * self.cleared) * (el and el.hp or 1)
 		local e = {
 			id = self:id(), kind = kind, def = d, boss = d.boss, elite = elite or false,
 			x = x, z = z, face = 0, hp = hp, maxHp = hp,
-			radius = d.radius * (el and el.scale or 1), dmg = d.damage * (el and el.damage or 1) * (1 + run.DamagePerFloor * (self.floor - 1)),
+			radius = d.radius * (el and el.scale or 1), dmg = d.damage * (el and el.damage or 1) * (1 + run.DamagePerFloor * (self.floor - 1) + run.DamagePerChapter * (self.chapter - 1)) * (dark and dark.damage or 1),
+			speed = d.speed * (dark and dark.speed or 1), small = small,
 			scrap = d.scrap * (el and el.scrap or 1), 
 			-- Helpers a boss calls in drop nothing, or stalling the fight would pay.
 			drop = if d.boss then 1 elseif self.room.kind == "boss" then 0 elseif elite then 1 else d.drop,
@@ -58,7 +61,7 @@ return function(Sim: any)
 	end
 
 	function Sim:enemyInfo(e: any): any
-		return { id = e.id, kind = e.kind, x = e.x, z = e.z, elite = e.elite }
+		return { id = e.id, kind = e.kind, x = e.x, z = e.z, elite = e.elite, small = e.small }
 	end
 
 	------------------------------------------------------------ attacks
@@ -301,7 +304,7 @@ return function(Sim: any)
 		end
 		if d > e.radius + 2 then
 			local dx, dz = self:steer(e, p.x, p.z)
-			self:move(e, dx, dz, e.def.speed, dt)
+			self:move(e, dx, dz, e.speed, dt)
 		end
 	end
 
@@ -321,11 +324,11 @@ return function(Sim: any)
 		end
 		if not clear or d > e.def.keep + 4 then
 			local dx, dz = self:steer(e, p.x, p.z)
-			self:move(e, dx, dz, e.def.speed, dt)
+			self:move(e, dx, dz, e.speed, dt)
 		elseif d < e.def.keep - 6 then
-			self:move(e, (e.x - p.x) / d, (e.z - p.z) / d, e.def.speed, dt)
+			self:move(e, (e.x - p.x) / d, (e.z - p.z) / d, e.speed, dt)
 		else
-			self:move(e, -(p.z - e.z) / d * e.side, (p.x - e.x) / d * e.side, e.def.speed * 0.6, dt)
+			self:move(e, -(p.z - e.z) / d * e.side, (p.x - e.x) / d * e.side, e.speed * 0.6, dt)
 		end
 	end
 
@@ -367,7 +370,7 @@ return function(Sim: any)
 			startCharge(self, e, p, e.def.windup, e.def.chargeSpeed * e.def.chargeTime)
 		else
 			local dx, dz = self:steer(e, p.x, p.z)
-			self:move(e, dx, dz, e.def.speed, dt)
+			self:move(e, dx, dz, e.speed, dt)
 		end
 	end
 
@@ -382,7 +385,7 @@ return function(Sim: any)
 			e.strike = self:strike(e.x, e.z, e.def.blast, e.def.fuse, e.dmg)
 		else
 			local dx, dz = self:steer(e, p.x, p.z)
-			self:move(e, dx, dz, e.def.speed, dt)
+			self:move(e, dx, dz, e.speed, dt)
 		end
 	end
 
@@ -544,7 +547,7 @@ return function(Sim: any)
 
 	function AI.boss(self: any, e: any, p: any, d: number, dt: number)
 		local frac = e.hp / e.maxHp
-		local phase = if frac > 0.66 then 1 elseif frac > 0.33 then 2 else 3
+		local phase = if e.small then (if frac > 0.5 then 1 else 2) elseif frac > 0.66 then 1 elseif frac > 0.33 then 2 else 3
 		if phase > e.bossPhase and e.state == "move" then
 			e.bossPhase, e.step = phase, 0
 			e.shieldUntil = self.time + 1.2
@@ -568,12 +571,12 @@ return function(Sim: any)
 			local pattern = e.def.patterns[e.bossPhase]
 			e.step = e.step % #pattern + 1
 			local wait = Boss[pattern[e.step]](self, e, p)
-			e.nextAttack = self.time + wait * (if e.bossPhase == 3 then 0.85 else 1)
+			e.nextAttack = self.time + wait * (if e.bossPhase == 3 then 0.85 else 1) * (if self.nightmare then self.defs.Run.Nightmare.bossWait else 1)
 			return
 		end
 		if d > 14 and self.time >= e.shieldUntil then
 			local dx, dz = self:steer(e, p.x, p.z)
-			self:move(e, dx, dz, e.def.speed, dt)
+			self:move(e, dx, dz, e.speed, dt)
 		end
 	end
 

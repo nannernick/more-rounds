@@ -1,6 +1,6 @@
 # MORE ROUNDS!
 
-Pixel-art top-down roguelite shooter for Roblox, 1-4 players. Insert a character's coin, clear floors of rooms, build a loadout, beat three bosses, or see how deep endless goes.
+Pixel-art top-down roguelite shooter for Roblox, 1-4 players. Insert a character's coin, fight through a chapter's five floors, build a loadout, beat the boss, unlock the next chapter.
 
 ## Play it
 **Quick way:** open `MoreRounds.rbxl` in Roblox Studio and press Play (F5).
@@ -51,11 +51,20 @@ Playing alone, pausing freezes the game. In co-op the menu opens but the fight g
 
 ## A run
 - Enemies drop scrap piles. Walk over them; the whole team gets the scrap. Spend it in the shop (prices 6-15).
+- A run is one chapter: 5 floors in one zone. Floors 1-4 end with a random smaller boss, floor 5 with the zone's own.
+- Beating a chapter ends the run and unlocks starting from the next one. Past the last zone they repeat, harder.
+- Starting later gives an item choice for every floor you skipped, up to 8.
 - Each floor is a random map with combat rooms (one wave each), one item room, one shop and one boss.
 - Hold 5 items. Finding an item you already hold levels it up, to level 3.
 - The item room's chest and the first boss each offer a pick of 3 items. Later bosses upgrade an item.
-- Every boss also drops a gun part, which is yours forever. The last boss of a normal run drops 2.
-- Normal runs end after 3 floors. Endless keeps going and gets harder.
+- Every boss also drops a gun part, which is yours forever. The last boss of a chapter drops 2.
+
+## Nightmare, tickets and skins
+- **Nightmare** unlocks for each chapter you beat: more and tougher enemies, faster bosses, better part odds, double tickets, and a skin crate for finishing it.
+- **Tickets** come from bosses and from beating chapters. They buy skins (150, 450 or 1400).
+- **Crates** hold 40-120 tickets 75% of the time, a common skin 20%, a rare 4%, a legendary 1%.
+- Click your character on the main screen for skins and crates. Skins are recolors defined in `Skins.luau`, so a new one takes one line.
+- **Selling a skin for Robux:** create a game pass, then add `SkinId = passId` to `robux` in `Skins.luau`. It then sells for Robux instead of tickets. Keep crates and tickets earn-only: selling random items, or a currency that buys them, falls under Roblox's paid random item rules.
 
 ## Gun parts
 On the main screen, click the gun to edit it. Each character's gun has four slots:
@@ -80,7 +89,7 @@ To try every part in Studio, set `TestParts = true` in `Tuning.luau`. It only wo
 art/            Python scripts that draw every sprite. Run `python3 art/build.py` after editing (needs Pillow).
 audio/          Python scripts that write every sound and song, and the finished .ogg files.
 src/shared/     Game data. Most balance changes and new content happen here.
-  Tuning, Cores (characters), Items, Secondaries, Enemies (and bosses), Rooms, Run (floors, spawns, shop), Parts (gun parts, rarities, drop odds), Progress (XP and saved gear), Options (settings), Geo (math),
+  Tuning, Cores (characters), Items, Secondaries, Enemies (and bosses), Rooms, Run (floors, spawns, shop), Parts (gun parts, rarities, drop odds), Progress (XP and saved gear), Zones (chapters), Skins, Options (settings), Geo (math),
   AudioIds (your uploaded audio), Sounds (generated)
 src/server/
   Main.server   Remotes, characters, movement checks
@@ -96,14 +105,15 @@ src/client/
   World, Bullets, Fx, View                           Everything in the room
   Gun, GunArt   Ammo, reload and heat prediction; drawing guns with their parts
   Music, Sfx    Song choice and mixing, sound effects
-  Hud, Menu     HUD, arcade menu, item cards, shop, results, pause, settings, gun parts
+  Hud, Menu     HUD, arcade menu, item cards, shop, results, pause, settings, gun parts, skins
   Input, Game, Settings, Clock (game time, stops while paused)
 ```
 
 The client shows shots instantly and reports hits. The server checks ammo, heat, fire rate, timing, range, direction and walls, and calculates all damage.
 
 ## Common changes
-- **Difficulty:** `CountBase`, `ClearHeal`, `BossHpPerFloor` in `Run.luau`
+- **Difficulty:** `Run.luau`. `CountBase` and `HpPerFloor` within a chapter, `HpPerChapter` between them, and `Nightmare`
+- **New chapter:** add a zone to `Zones.luau`
 - **Gun feel:** `Cores.luau`. Reload window: `PerfectFrom` and `PerfectTo` in `Tuning.luau`
 - **Part strength and drop odds:** `Parts.luau`
 - **New room:** add boxes to `Rooms.luau` (edges on multiples of 4)
@@ -113,6 +123,6 @@ Needs [Lune](https://github.com/lune-org/lune).
 ```
 lune run tests/rules.luau          # cheating is rejected; reload, heat, items, parts and drop odds work
 lune run tests/run.luau 30         # bots play full runs and print win rates
-lune run tests/integration.luau    # real client + server scripts through 5 runs, saves frames
+lune run tests/integration.luau    # real client + server scripts through 5 shortened runs, saves frames
 python3 tests/shots.py shots       # turns those frames into PNG screenshots
 ```

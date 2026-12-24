@@ -3,7 +3,8 @@ local Sim = require("../src/server/Sim") :: any
 local defs = {
 	Tuning = require("../src/shared/Tuning"), Cores = require("../src/shared/Cores"), Secondaries = require("../src/shared/Secondaries"),
 	Items = require("../src/shared/Items"), Enemies = require("../src/shared/Enemies"), Run = require("../src/shared/Run"),
-	Rooms = require("../src/shared/Rooms"), Parts = require("../src/shared/Parts"), Progress = (require("../src/shared/Progress") :: any).use(require("../src/shared/Parts")), Geo = require("../src/shared/Geo"),
+	Rooms = require("../src/shared/Rooms"), Parts = require("../src/shared/Parts"), Progress = (require("../src/shared/Progress") :: any).use(require("../src/shared/Parts"), require("../src/shared/Skins")),
+	Zones = require("../src/shared/Zones"), Skins = require("../src/shared/Skins"), Geo = require("../src/shared/Geo"),
 }
 local T, Geo = defs.Tuning, defs.Geo
 local process = require("@lune/process")
@@ -49,8 +50,9 @@ end
 local dropped: { [number]: number } = {} -- scrap per floor, summed over all runs of one report
 local seenPiles: { [any]: boolean } = {}
 
--- parts: rarity of a full set of gear, or nil for a brand new player
-local function play(cores: { string }, seed: number, skill: number, endless: boolean?, parts: number?)
+-- o: chapter, nightmare, parts (rarity of a full set of gear; leave out for a brand new player)
+local function play(cores: { string }, seed: number, skill: number, o: any)
+	local parts, chapter = o.parts, o.chapter or 1
 	local counts: { [string]: number } = {}
 	local results: any = nil
 	local sim: any
@@ -68,16 +70,17 @@ local function play(cores: { string }, seed: number, skill: number, endless: boo
 	for i, core in cores do
 		local p = sim:addPlayer(i, "bot" .. i)
 		p.lag = 0.08
+		sim:setProgress(i, { best = 99 })
 		if parts then
 			local owned = { Heavy = parts, Extended = parts, Stock = parts }
 			local coreId = defs.Parts.Cores[core][seed % 3 + 1]
 			owned[coreId] = parts
-			sim:setProgress(i, { xp = { [core] = 2000 }, parts = owned, loadout = { [core] = { core = coreId, barrel = "Heavy", mag = "Extended", grip = "Stock" } } })
+			sim:setProgress(i, { best = 99, xp = { [core] = 2000 }, parts = owned, loadout = { [core] = { core = coreId, barrel = "Heavy", mag = "Extended", grip = "Stock" } } })
 		end
 		table.insert(bots, { p = p, core = core, shots = {}, nextShot = 0, shotId = 0, dashAt = 0, vx = 0, vz = 0 })
 	end
 	for i, core in cores do
-		sim:selectCore(i, core, endless)
+		sim:selectCore(i, core, chapter, o.nightmare)
 	end
 	local maxEnemies, stageTimes, steps, stageStart = 0, {}, 0, 0
 	local lastStage = 0
@@ -255,13 +258,14 @@ local function play(cores: { string }, seed: number, skill: number, endless: boo
 	return results, stageTimes, maxEnemies, counts, sim
 end
 
-local function report(label: string, cores: { string }, skill: number, endless: boolean?, parts: number?)
+local function report(label: string, cores: { string }, skill: number, options: any?)
+	local o = options or {}
 	local wins, floors, winTime, maxE, maxFloor = 0, 0, 0, 0, 0
 	local st, sc = {}, {}
 	table.clear(dropped)
 	table.clear(seenPiles)
 	for seed = 1, RUNS do
-		local r, stages, m = play(cores, seed * 977, skill, endless, parts)
+		local r, stages, m = play(cores, seed * 977, skill, o)
 		floors += r.floor
 		maxFloor = math.max(maxFloor, r.floor)
 		maxE = math.max(maxE, m)
@@ -275,7 +279,7 @@ local function report(label: string, cores: { string }, skill: number, endless: 
 		end
 	end
 	local times, scrap = {}, {}
-	for k = 1, 3 do
+	for k = 1, defs.Run.Stages do
 		table.insert(times, sc[k] and `{math.round(st[k] / sc[k])}` or "-")
 		table.insert(scrap, sc[k] and `{math.round((dropped[k] or 0) / sc[k])}` or "-")
 	end
@@ -288,8 +292,10 @@ for _, skill in { 0.35, 0.9 } do
 	end
 end
 report("4-player, bot skill 0.6", { "Fire", "Frost", "Storm", "Steel" }, 0.6)
-report("Storm endless, bot skill 0.95", { "Storm" }, 0.95, true)
-report("Fire, full epic parts, bot skill 0.9", { "Fire" }, 0.9, false, 3)
-report("Storm, full legendary parts, bot skill 0.9", { "Storm" }, 0.9, false, 4)
-report("Steel, full legendary parts, bot skill 0.35", { "Steel" }, 0.35, false, 4)
+report("Fire, chapter 2, rare parts, bot skill 0.9", { "Fire" }, 0.9, { chapter = 2, parts = 2 })
+report("Storm, chapter 3, epic parts, bot skill 0.9", { "Storm" }, 0.9, { chapter = 3, parts = 3 })
+report("Frost, chapter 5, legendary parts, bot skill 0.9", { "Frost" }, 0.9, { chapter = 5, parts = 4 })
+report("Steel, chapter 9, legendary parts, bot skill 0.9", { "Steel" }, 0.9, { chapter = 9, parts = 4 })
+report("Fire, nightmare 1, epic parts, bot skill 0.9", { "Fire" }, 0.9, { nightmare = true, parts = 3 })
+report("Steel, nightmare 3, legendary parts, bot skill 0.9", { "Steel" }, 0.9, { chapter = 3, nightmare = true, parts = 4 })
 print("all runs finished cleanly")

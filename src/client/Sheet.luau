@@ -1,3 +1,4 @@
+--!native
 -- Turns the pixel data in ArtSheet1-4 into images at startup, so nothing needs uploading to Roblox.
 -- In a published game this needs "Enable Mesh / Image APIs" (Creator Dashboard > Configure > Settings).
 -- Prefer uploaded images? Upload the eight PNG sheets in art/ and list their ids here, in this order:
@@ -7,9 +8,11 @@ local IDS: { string } = {} -- e.g. { "rbxassetid://1", "rbxassetid://2", ... }
 local AssetService = game:GetService("AssetService")
 local Art = require(script.Parent.Art)
 local SHEETS: { any } = { require(script.Parent.ArtSheet1), require(script.Parent.ArtSheet2), require(script.Parent.ArtSheet3), require(script.Parent.ArtSheet4) }
+local Skins = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Skins"))
 local Sheet = { color = {} :: { any }, white = {} :: { any }, failed = false }
 
-local function decode(sheet: any): (buffer, buffer)
+-- recolor: changes palette entries (0-1 RGB in and out) for skins
+local function decode(sheet: any, recolor: ((number, number, number) -> (number, number, number))?): (buffer, buffer)
 	local lookup = {}
 	for i, c in { string.byte("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", 1, 64) } do
 		lookup[c] = i - 1
@@ -18,6 +21,10 @@ local function decode(sheet: any): (buffer, buffer)
 	for i = 1, #sheet.Palette, 8 do
 		local r, g, b, a = tonumber(sheet.Palette:sub(i, i + 1), 16), tonumber(sheet.Palette:sub(i + 2, i + 3), 16), tonumber(sheet.Palette:sub(i + 4, i + 5), 16), tonumber(sheet.Palette:sub(i + 6, i + 7), 16)
 		assert(r and g and b and a)
+		if recolor and a > 0 then
+			local nr, ng, nb = recolor(r / 255, g / 255, b / 255)
+			r, g, b = math.floor(nr * 255 + 0.5), math.floor(ng * 255 + 0.5), math.floor(nb * 255 + 0.5)
+		end
 		table.insert(palette, bit32.bor(r, bit32.lshift(g, 8), bit32.lshift(b, 16), bit32.lshift(a, 24)))
 		table.insert(whites, bit32.bor(0xffffff, bit32.lshift(a, 24)))
 	end
@@ -76,6 +83,49 @@ else
 		Sheet.failed = true
 		warn("MORE ROUNDS! could not create its art. Turn on 'Allow Mesh / Image APIs' in the game settings. " .. tostring(err))
 	end
+end
+
+-- See shared/Skins.luau for what the numbers mean.
+local function painter(skin: any): (number, number, number) -> (number, number, number)
+	return function(r, g, b)
+		local h, s, v = Color3.new(r, g, b):ToHSV()
+		if skin.all then
+			if v < 0.12 then
+				return r, g, b
+			end
+			local all = skin.all
+			h, s, v = all[1] / 360, math.min(1, all[2] * (1 - math.max(0, v - 0.7) * 1.6)), math.min(1, v * all[3])
+		else
+			local hue, hit = h * 360, false
+			for _, w in skin.swap do
+				if s >= (w[6] or 0.14) and hue >= w[1] and hue <= w[2] then
+					h, s, v, hit = w[3] / 360, math.min(1, s * w[4]), math.min(1, v * w[5]), true
+					break
+				end
+			end
+			if not hit then
+				return r, g, b
+			end
+		end
+		local c = Color3.fromHSV(h, s, v)
+		return c.R, c.G, c.B
+	end
+end
+
+-- The color sheet in a skin's colors. Made the first time someone wears it, then kept.
+local dyed: { [string]: any } = {}
+function Sheet.dye(i: number, id: string): any
+	local key = `{i}{id}`
+	if not dyed[key] then
+		local ok, content = pcall(function()
+			local size = Vector2.new(Art.Width, SHEETS[i].Height)
+			local image = AssetService:CreateEditableImage({ Size = size })
+			image:WritePixelsBuffer(Vector2.zero, size, (decode(SHEETS[i], painter(Skins.get(id)))))
+			return Content.fromObject(image)
+		end)
+		dyed[key] = if ok then content else Sheet.color[i]
+	end
+	return dyed[key]
 end
 
 return Sheet

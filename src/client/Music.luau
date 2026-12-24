@@ -37,8 +37,9 @@ function Music.dip(time: number)
 	duck = math.max(duck, time)
 end
 
+-- speed: 1 is normal; nightmare drags it down a little.
 -- Call every frame. name: song to play ("" for silence), heat: 0 calm to 1 combat, muffled: 0-1.
-function Music.step(dt: number, name: string, heat: number, muffled: number)
+function Music.step(dt: number, name: string, heat: number, muffled: number, speed: number)
 	if Songs[name] and Ids[name] and Ids[name] ~= 0 and not tracks[name] then
 		local song = Songs[name]
 		tracks[name] = { calm = layer(name, song.calm, song.length), combat = layer(name, song.combat, song.length), song = song, level = 0, heat = heat }
@@ -57,6 +58,7 @@ function Music.step(dt: number, name: string, heat: number, muffled: number)
 			t.combat:Stop()
 		end
 		if t.calm.IsPlaying then
+			t.calm.PlaybackSpeed, t.combat.PlaybackSpeed = speed, speed
 			-- Line the silent mix up with the audible one just before it is needed.
 			if t.heat == 0 and heat > 0 then
 				t.combat.TimePosition = t.calm.TimePosition - t.song.calm + t.song.combat

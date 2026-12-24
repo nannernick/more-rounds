@@ -1,34 +1,44 @@
--- Floors, spawns and shop.
+-- A run is one chapter: a few floors in one zone, ending with that zone's boss. Beating it unlocks starting from the next.
 return {
-	Floors = 3, -- a normal run; endless keeps going
-	RoomsBase = 7,
-	RoomsPerFloor = 2,
-	RoomsMax = 13,
+	Stages = 5, -- floors per chapter
+	RoomsBase = 6,
+	RoomsPerFloor = 0.6,
+	RoomsMax = 9,
 	Bosses = { "Warden", "Grinder", "Motherboard" },
+	SmallBossHp = 0.65, -- floors before the last get a random boss with less health that never reaches its final phase
+	BigBossHp = 0.85,
+
+	-- Starting past chapter 1 gives an item choice for every floor you skipped, up to this many.
+	SkipItemsMax = 8,
 
 	ClearHeal = 0.12, -- share of max health healed per cleared room
 	FloorHeal = 0.35,
 
 	CountBase = 9,
-	CountPerFloor = 3,
+	CountPerFloor = 2,
 	CountPerRoom = 0.6,
 	CountPerPlayer = 0.6,
-	CountMax = 30,
-	HpPerFloor = 0.45,
-	BossHpPerFloor = 0.8,
+	CountMax = 28,
+	HpPerFloor = 0.4,
+	BossHpPerFloor = 0.42,
 	HpPerRoom = 0.05,
 	HpPerPlayer = 0.9,
-	EndlessHp = 1.3, -- extra multiplier per floor after the third
-	DamagePerFloor = 0.1,
+	DamagePerFloor = 0.05,
 	EliteChance = 0.05,
-	EliteChancePerFloor = 0.04,
+	EliteChancePerFloor = 0.03,
+	-- Added per chapter. The first two steps are bigger, because that is where the head start items kick in.
+	HpPerChapter = 0.3,
+	HpPerChapterLate = 0.07,
+	DamagePerChapter = 0.03,
+	CountPerChapter = 0.8,
 
-	Spawns = {
-		{ kind = "Chaser", from = 0, weight = 10 },
-		{ kind = "Shooter", from = 0, weight = 4 },
-		{ kind = "Exploder", from = 2, weight = 4 },
-		{ kind = "Charger", from = 4, weight = 3 },
-	},
+	Nightmare = { count = 1.2, hp = 1.2, damage = 1.12, speed = 1.1, elite = 0.08, bossWait = 0.72, luck = 2, tickets = 2 },
+
+	-- Tickets buy skins.
+	TicketsPerBoss = 8,
+	TicketsPerChapter = 40, -- for beating a chapter, plus this much more per chapter number:
+	TicketsPerChapterStep = 10,
+	Crates = 1, -- for beating a nightmare chapter
 
 	Shop = {
 		{ id = "Item", name = "MYSTERY ITEM", desc = "Choose 1 of 3 items", price = 15 },

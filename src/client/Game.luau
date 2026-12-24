@@ -12,7 +12,9 @@ local Game = {
 	Rooms = require(Shared:WaitForChild("Rooms")) :: any,
 	Geo = require(Shared:WaitForChild("Geo")) :: any,
 	Parts = require(Shared:WaitForChild("Parts")) :: any,
-	Progress = (require(Shared:WaitForChild("Progress")) :: any).use(require(Shared:WaitForChild("Parts"))),
+	Skins = require(Shared:WaitForChild("Skins")) :: any,
+	Zones = require(Shared:WaitForChild("Zones")) :: any,
+	Progress = (require(Shared:WaitForChild("Progress")) :: any).use(require(Shared:WaitForChild("Parts")), require(Shared:WaitForChild("Skins"))),
 
 	state = nil :: any, -- private player state (see Sim:playerState)
 	stateAt = 0,
@@ -24,6 +26,9 @@ local Game = {
 	downed = {} :: { [any]: boolean },
 	scrap = {} :: { [number]: any },
 	uniques = {} :: { [any]: string }, -- core part in each player's gun: decides how they look
+	skins = {} :: { [any]: string }, -- skin each player is wearing
+	tickets = 0, -- earned this run
+	beaten = nil :: any, -- { chapter, new, crates } after beating a chapter
 	progress = nil :: any, -- XP, owned parts and loadouts
 	found = {} :: { any }, -- parts dropped this run
 	fresh = {} :: { [string]: boolean }, -- parts not looked at yet
@@ -56,6 +61,16 @@ end
 function Game.rarityColor(rarity: number): Color3
 	local r = Game.Parts.Rarities[rarity]
 	return Color3.fromHex(if r then r.color else "#5a5270")
+end
+
+-- The zone a chapter takes place in; the current one by default.
+function Game.zone(chapter: number?): any
+	return Game.Zones[((chapter or Game.phase.chapter or 1) - 1) % #Game.Zones + 1]
+end
+
+-- What you wear yourself, from the saved data.
+function Game.skin(core: string?): string?
+	return core and Game.progress and Game.progress.wearing[core] or nil
 end
 
 function Game.itemColor(id: string): Color3

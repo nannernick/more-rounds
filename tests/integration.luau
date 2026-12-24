@@ -84,6 +84,7 @@ for _, n in { "InputBegan", "InputEnded", "InputChanged", "LastInputTypeChanged"
 	sig("UserInputService", n)
 end
 sig("GuiService", "MenuOpened")
+sig("MarketplaceService", "PromptGamePassPurchaseFinished")
 sig("RemoteEvent", "OnServerEvent")
 sig("RemoteEvent", "OnClientEvent")
 sig("UnreliableRemoteEvent", "OnClientEvent")
@@ -309,6 +310,9 @@ load = function(path: string)
 		end
 	end
 	local source = fs.readFile(file)
+	if file:find("shared/Run.luau") then
+		source = source:gsub("Stages = 5", "Stages = 3") -- shorter chapters keep this test quick
+	end
 	if file:find("AudioIds") then
 		source = source:gsub("= 0,", "= 1,") -- pretend everything is uploaded
 	end
@@ -320,7 +324,7 @@ load = function(path: string)
 		source = source:gsub(`([^%w%.]){name}%.Position`, `%1{name:gsub("%%", "")}.CFrame.Position`)
 	end
 	-- Lune has no Content type: note which sheet a label uses instead.
-	source = source:gsub("label%.ImageContent = if opt%.white then Sheet%.white%[art%[1%]%] else Sheet%.color%[art%[1%]%]", 'label:SetAttribute("White", opt.white == true) label:SetAttribute("Sheet", art[1])')
+	source = source:gsub("label%.ImageContent = if opt%.white then [^\n]+", 'label:SetAttribute("White", opt.white == true) label:SetAttribute("Sheet", art[1]) if opt.skin then Sheet.dye(art[1], opt.skin) label:SetAttribute("Skin", opt.skin) end')
 	env.SHARED = shared
 	local result = luau.load(source, { debugName = file, environment = env })()
 	cache[path] = if result == nil then true else result
@@ -350,7 +354,7 @@ local function shot(name: string)
 				local c = if image then o.ImageColor3 else o.BackgroundColor3
 				local clear = if image then o.ImageTransparency else o.BackgroundTransparency
 				table.insert(out, table.concat({
-					order, o.ZIndex, i, if image then ((if o:GetAttribute("White") then "white" else "color") .. o:GetAttribute("Sheet")) else "rect",
+					order, o.ZIndex, i, if image then ((if o:GetAttribute("White") then "white" else "color") .. o:GetAttribute("Sheet") .. (if o:GetAttribute("Skin") then "@" .. o:GetAttribute("Skin") else "")) else "rect",
 					o.Position.X.Offset, o.Position.Y.Offset, o.Size.X.Offset, o.Size.Y.Offset, o.Rotation, c.R, c.G, c.B, 1 - clear,
 					if image then o.ImageRectOffset.X else 0, if image then o.ImageRectOffset.Y else 0, if image then o.ImageRectSize.X else 0, if image then o.ImageRectSize.Y else 0,
 				}, " "))
@@ -424,6 +428,7 @@ local CORES = { "Fire", "Storm", "Frost", "Steel", "Fire" }
 local SPOT = { Fire = { -178, 88 }, Storm = { 178, 88 }, Frost = { -178, 192 }, Steel = { 178, 192 } }
 local arcadeAt = clock
 local lastScreen = ""
+local dark, stepped, rack = false, false, 0
 local resting, tauntAt, tauntedOn = -9, -9, {} :: { [string]: boolean }
 local gots, gotAt, partCount, partAt = 0, -9, 0, -99
 local pauseFrames, frozenAt, bench = 0, 0, 0
@@ -472,9 +477,20 @@ while runs < 5 and frames < 60 * 60 * 60 do
 					arcadeAt = clock
 				end
 				once("menu_idle", clock - arcadeAt > 1.4)
-				if clock - arcadeAt > 1.5 and (clock - arcadeAt < 2.4 or runs == 2 and bench == 0) then
-					if runs == 1 and since > 0.6 then -- second run is endless
-						point(40, 55)
+				if clock - arcadeAt > 1.5 and (clock - arcadeAt < 2.4 or runs == 2 and bench == 0 or runs == 3 and rack == 0) then
+					if runs == 1 and since > 0.4 and not dark then -- second run: chapter 1 again, on nightmare
+						lastClick = clock
+						if stepped then
+							once("menu_nightmare", true)
+							point(60, 54)
+							dark = true
+						else
+							point(17, 25)
+							stepped = true
+						end
+						clickMouse(true)
+					elseif runs == 3 and rack == 0 and since > 0.3 then
+						point(Draw.width / 2 - math.min(172, Draw.width / 2 - 62), Draw.height - 60) -- the character
 						lastClick = clock
 						clickMouse(true)
 					elseif runs == 2 and bench == 0 and Game.progress and since > 0.3 then
@@ -515,6 +531,46 @@ while runs < 5 and frames < 60 * 60 * 60 do
 				once("coin_b_" .. core, t > 0.68)
 				once("coin_c_" .. core, t > 1.25)
 				once("coin_d_" .. core, t > 1.7)
+			end
+		elseif screen == "skins" then
+			-- Open every crate, buy a skin with tickets, wear it.
+			if since > 0.5 then
+				lastClick = clock
+				rack += 1
+				local cx, mine = Draw.width / 2, Server.players[me].progress
+				if rack == 1 then
+					once("skins", true)
+					mine.ticketsEarned += 3000
+					mine.cratesEarned += 6
+					Server.emit("progress", mine, me)
+				elseif rack == 2 then
+					Menu.openSkins("Storm")
+				elseif rack == 3 then
+					point(cx + 100, 75 + 3 * 30 + 10) -- RED ALERT
+					clickMouse(true)
+				elseif rack == 4 then
+					point(cx + 100, 75 + 3 * 30 + 12)
+					clickMouse(true)
+				elseif rack == 5 then
+					once("skins_worn", true)
+					assert(mine.skins.RedAlert and mine.wearing.Storm == "RedAlert", "buying and wearing a skin through the menu failed")
+				elseif rack < 70 and mine.cratesOpened < mine.cratesEarned or rack % 6 ~= 0 then
+					if rack % 6 == 0 then
+						point(cx - 228 + 140, 214)
+						clickMouse(true)
+					elseif rack % 6 == 2 then
+						shot("crate_a" .. rack)
+					elseif rack % 6 == 5 then
+						shot("crate_b" .. rack)
+						clickMouse(true)
+					end
+				elseif rack > 90 then
+					error("skins page did not close")
+				else
+					assert(mine.cratesOpened == mine.cratesEarned, "crates did not open")
+					point(cx, 252)
+					clickMouse(true)
+				end
 			end
 		elseif screen == "parts" then
 			-- Slot a full set into Mortician's gun through the real buttons.

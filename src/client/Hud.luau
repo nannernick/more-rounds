@@ -1,4 +1,5 @@
 -- In-run HUD: portrait and health, items, the animated gun, minimap, boss bar, messages and crosshair.
+local Players = game:GetService("Players")
 local Draw = require(script.Parent.Draw)
 local Game = require(script.Parent.Game)
 local Input = require(script.Parent.Input)
@@ -86,7 +87,7 @@ local function drawPlayer(l: any, alpha: number)
 	local color = Game.color(s.core)
 	l:panel(x, y, 38, 38, 10, color, hex("#1d182a"), alpha)
 	local shakeX = if now - Hud.hurtAt < 0.2 then math.random(-1, 1) else 0
-	l:sprite("face_" .. s.core, x + 19 + shakeX, y + 20, 16, { alpha = alpha })
+	l:sprite("face_" .. s.core, x + 19 + shakeX, y + 20, 16, { alpha = alpha, skin = Game.skins[Players.LocalPlayer] })
 	if now - Hud.hurtAt < 0.1 then
 		l:sprite("face_" .. s.core, x + 19 + shakeX, y + 20, 17, { white = true, tint = BAD, alpha = 0.8 })
 	end
@@ -231,7 +232,10 @@ local function drawMap(l: any)
 	if Input.mode ~= "touch" then
 		l:text(`[{Input.label("pause")}] PAUSE`, Draw.width - 8, y0 + 5 * ch + 18, 11, DIM, { align = "r", alpha = 0.7 })
 	end
-	l:text(`FLOOR {info.floor}` .. (if info.endless then "  ENDLESS" else ""), Draw.width - 8, y0 + 5 * ch + 7, 11, if info.endless then GOLD else DIM, { align = "r" })
+	l:text(`{Game.zone().short} {info.floor}/{info.floors}`, Draw.width - 8, y0 + 5 * ch + 7, 11, hex(Game.zone().color), { align = "r" })
+	if info.nightmare then
+		l:text("NIGHTMARE", Draw.width - 8, y0 + 5 * ch + (if Input.mode ~= "touch" then 29 else 18), 11, BAD, { align = "r", alpha = 0.7 + 0.3 * math.sin(Clock.now() * 4) })
+	end
 end
 
 ---------------------------------------------------------------- everything
@@ -286,8 +290,9 @@ function Hud.draw(l: any)
 		local x = (Draw.width - w) / 2
 		l:text(boss.def.name, Draw.width / 2, 6, 20, TEXT, { align = "c" })
 		bar(l, x, 17, w, 8, boss.hp, BAD, 12, 1)
-		for i = 1, 2 do
-			l:rect(x + w * i / 3, 17, 1, 8, INK, 18)
+		local parts = if boss.small then 2 else 3 -- one per attack phase
+		for i = 1, parts - 1 do
+			l:rect(x + w * i / parts, 17, 1, 8, INK, 18)
 		end
 	end
 

@@ -1,6 +1,13 @@
 # Push notes
 
-**Latest: sound, music and character polish (update 1 of 3)**
+**Latest: chapters, nightmare and skins (update 2 of 3)**
+- Runs are now chapters of 5 floors in one zone. Beating one unlocks starting from the next, with up to 8 item picks to catch up. This replaces normal and endless
+- Difficulty retuned: steadier within a chapter, much gentler between chapters
+- Nightmare mode for every chapter you have beaten
+- Tickets, skin crates and 16 skins (4 per character), some with an aura. Click your character to open the page
+- Game pass hook for selling skins, off until pass ids are added
+
+**Sound, music and character polish (update 1 of 3)**
 - 71 new sound effects: soft guns, crunchy hits and kills, its own sound for each rarity, chest, boss and menu action
 - 6 songs, each with a calm and a combat mix the game fades between. Music muffles when paused, down or nearly dead, and dips for big moments
 - Music volume setting
