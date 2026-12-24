@@ -798,4 +798,21 @@ for id, item in everything do
 		check(id .. " has an icon", art:find(`icon_{id} =`, 1, true))
 	end
 end
+-- Every sound the game asks for exists, and has something to stand in for it until its file is uploaded.
+local all = require("../src/shared/Sounds") :: any
+local stand = fs.readFile("src/client/Sfx.luau"):match("local STAND_IN.-\n}\n") :: string
+local rest = {}
+for name in all.Effects2 do
+	local old, volume, pitch = stand:match(`%f[%w_]{name} = %\{ "([%w_]+)", ([%d.]+), ([%d.]+) }`)
+	check(name .. " has a stand-in", old and all.Effects[old] and not all.Effects[name] and tonumber(volume) and tonumber(pitch))
+	rest[name] = true
+end
+for _, file in fs.readDir("src/client") do
+	for args in fs.readFile("src/client/" .. file):gmatch("Sfx%.play(%b())") do
+		args = args:gsub('[=~]= "[%w_]+"', "") -- what it compares with is not a sound
+		for name in args:gmatch('"([%l_%d]+%u?%l*)"') do
+			check(`the sound {name} in {file} exists`, all.Effects[name] or rest[name] or name:sub(-1) == "_" or all.Effects["drop_" .. name])
+		end
+	end
+end
 print(`{passed} checks passed`)

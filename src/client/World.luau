@@ -295,7 +295,7 @@ end
 function World.taunt(key: any)
 	local a = actor(key)
 	a.tauntAt = Clock.now()
-	Sfx.play("taunt_" .. (Game.cores[key] or "Fire"), if key == Players.LocalPlayer then 1 else 0.6)
+	Sfx.play("taunt_" .. (Game.cores[key] or "Fire"), if key == Players.LocalPlayer then 1 else 0.6, nil, a.x, a.z)
 end
 
 function World.drawPlayers(l: any, dt: number)
@@ -556,6 +556,10 @@ function World.stepScrap(dt: number)
 				end
 			end
 			if near then
+				if not pile.slid then
+					pile.slid = true
+					Sfx.play("scrap_slide", nil, nil, pile.x, pile.z)
+				end
 				pile.x, pile.z = Game.Geo.magnet(pile.x, pile.z, near.x, near.z, Game.Tuning, dt)
 			end
 		end
@@ -614,6 +618,9 @@ function World.drawReels(l: any, e: any, cx: number, cy: number, z: number, sx: 
 	end
 end
 
+-- How deep each boss sounds.
+local BOSS_VOICE: { [string]: number } = { Warden = 1, Grinder = 0.85, RatKing = 1.15, LadyLuck = 1.3, Motherboard = 1.45, MotherThorn = 0.95, Stowaway = 1.2, SandWorm = 0.72 }
+
 function World.drawEnemies(l: any)
 	local now = Clock.now()
 	for _, e in World.enemies do
@@ -664,7 +671,7 @@ function World.drawEnemies(l: any)
 				Fx.puff(e.x + math.random(-3, 3), e.z + math.random(0, 3), hex("#d8aa68"), 1.2)
 			end
 			if charging and not e.wasCharging then
-				Sfx.play("charge")
+				Sfx.play("worm_leap", nil, nil, e.x, e.z)
 			end
 			e.wasWind, e.wasCharging = wind, charging
 			continue
@@ -720,17 +727,24 @@ function World.drawEnemies(l: any)
 		end
 		if wind and not e.wasWind and not frozen then
 			if e.kind == "Exploder" then
-				Sfx.play("fuse")
+				Sfx.play("fuse", nil, nil, e.x, e.z)
+			elseif e.kind == "Scarab" then
+				Sfx.play("skitter", nil, nil, e.x, e.z)
 			elseif e.def.ai == "charge" then
-				Sfx.play("charge", if e.def.orbit then 0.25 else 0.6)
-			elseif e.def.ai == "laser" then
-				Sfx.play("laser", 0.5)
+				Sfx.play("charge", if e.def.orbit then 0.4 else 0.9, if e.def.orbit then 1.7 else 1, e.x, e.z)
+			elseif boss then
+				Sfx.play("boss_wind", nil, BOSS_VOICE[e.kind], e.x, e.z)
 			end
-		elseif boss and charging and not e.wasCharging then
-			Sfx.play("charge")
+		elseif boss and (charging and not e.wasCharging or e.lungeAt == now) then
+			Sfx.play("boss_strike", nil, BOSS_VOICE[e.kind], e.x, e.z)
+		end
+		-- Untouchable: on and off again.
+		if (e.trait == "shield" or boss) and shield ~= (e.wasShield or false) then
+			e.wasShield = shield
+			Sfx.play(if shield then "shield_up" else "shield_down", if boss then 0.7 else 1, nil, e.x, e.z)
 		end
 		if burning and not e.wasBurning then
-			Sfx.play("burn")
+			Sfx.play("burn", 0.7, nil, e.x, e.z)
 		end
 		e.wasWind, e.wasCharging, e.wasBurning = wind, charging, burning
 		cy += art * scale * sq * 0.4

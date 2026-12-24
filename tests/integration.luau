@@ -156,7 +156,7 @@ method("Sound", "Play", function(s)
 	if s.Looped then
 		s.TimePosition = s.PlaybackRegion.Min
 	end
-	local key = if s.Looped then s.Name .. "@" .. math.floor(s.PlaybackRegion.Min) else string.format("%.3f", s.PlaybackRegion.Min)
+	local key = if s.Looped then s.Name .. "@" .. math.floor(s.PlaybackRegion.Min) else s.SoundId:match("%d+$") .. string.format("@%.3f", s.PlaybackRegion.Min)
 	played[key] = (played[key] or 0) + 1
 end)
 method("Sound", "Stop", function(s)
@@ -208,6 +208,7 @@ end)
 local game = Instance.new("DataModel")
 local workspace = game:GetService("Workspace")
 workspace.CurrentCamera = Instance.new("Camera")
+Instance.new("Terrain").Parent = workspace
 local players = game:GetService("Players")
 me = Instance.new("Player")
 me.Name = "Tester"
@@ -937,16 +938,18 @@ for _, data in saved do
 	assert(ONE or count >= 9 and data.progress.loadout.Frost.core == "Casket", "parts were not saved")
 	print(`saved: Cinder XP {data.progress.xp.Fire}, {count} parts, sound {data.settings and data.settings.sound}`)
 end
-local effects, silent = load("src/shared/Sounds").Effects, {}
-for name, where in effects do
-	if not played[string.format("%.3f", where[1])] then
-		table.insert(silent, name)
+local silent = {}
+for file, effects in { effects = load("src/shared/Sounds").Effects, effects2 = load("src/shared/Sounds").Effects2 } do
+	for name, where in effects do
+		if not played[load("src/shared/AudioIds")[file] .. string.format("@%.3f", where[1])] then
+			table.insert(silent, name)
+		end
 	end
 end
 table.sort(silent)
 print("sounds never heard: " .. table.concat(silent, " "))
 for key, n in played do
-	if key:find("@") then
+	if key:find("^%a") then
 		print(`song {key} started {n} times`)
 	end
 end
