@@ -15,7 +15,14 @@ local enemyShots: { [number]: any } = {}
 Bullets.look = {} :: { [string]: number }
 local NONE: { [string]: number } = {}
 
+-- How hard each gun pushes the camera, and an enemy it hits (per pellet), in art pixels.
+local KICK: { [string]: number } = { Fire = 3.6, Storm = 0.9, Frost = 4.6, Steel = 0.8, Blood = 3 }
+local PUSH: { [string]: number } = { Fire = 1.1, Storm = 1.3, Frost = 5, Steel = 0.8, Blood = 3.6 }
+
 function Bullets.fire(shot: any, mine: boolean)
+	if mine then
+		View.kick(shot.aim + math.pi + (if shot.core == "Steel" then math.random() - 0.5 else 0), (KICK[shot.core] or 2) * (if shot.power then 1.3 else 1))
+	end
 	for i = 1, shot.pellets do
 		local a = Geo.pelletAngle(shot.aim, i, shot.pellets, shot.spread, shot.jitter, shot.id)
 		table.insert(shots, {
@@ -84,13 +91,12 @@ function Bullets.step(dt: number)
 			local e = hit.e
 			s.hit[e.id] = true
 			s.left -= 1
-			Fx.burst(e.x - s.dx * e.radius, e.z - s.dz * e.radius, color, 1, 12)
-			Fx.sparks(e.x - s.dx * e.radius, e.z - s.dz * e.radius, s.a + math.pi, color, 2)
+			Fx.impact(s.core, e.x - s.dx * e.radius * 0.7, e.z - s.dz * e.radius * 0.7, s.a, s.mine)
 			if s.mine then
 				if e.barrel then
 					e.barrel.litAt = e.barrel.litAt or Clock.now()
 				else
-					World.flash(e)
+					World.flash(e, s.dx, s.dz, PUSH[s.core])
 				end
 				table.insert(Bullets.pending, { s.id, s.pellet, e.id })
 			end
@@ -107,23 +113,30 @@ function Bullets.step(dt: number)
 		s.d = d2
 		if wall or s.left <= 0 or d2 >= s.range then
 			if wall then
-				Fx.burst(x2, z2, color, 1, 9)
-				Fx.sparks(x2, z2, s.a + math.pi, color, 2)
+				Fx.impact(s.core, x2, z2, s.a, s.mine)
+				Fx.bit(x2, z2, Draw.hex("#a9a6b3"), 10, 2)
+			elseif s.left > 0 and not s.beam then
+				Fx.fizz(s.core, x2, z2)
 			end
 			table.remove(shots, i)
 		end
 	end
 end
 
+-- Enemy bullets sit above every explosion and spark.
+local ENEMY = 1614
 function Bullets.draw(l: any)
 	local now = Clock.now()
 	for _, s in shots do
 		if not s.beam then
 			local x, y = View.screen(s.x + s.dx * s.d, s.z + s.dz * s.d)
 			-- trail, then the look your items give your bullets
-			local back = math.min(s.d, if s.core == "Storm" then 5 else 3.4)
+			local back = math.min(s.d, if s.core == "Storm" then 6.5 elseif s.core == "Frost" then 8 elseif s.core == "Blood" then 5.5 else 3.4)
 			local tx, ty = View.screen(s.x + s.dx * (s.d - back), s.z + s.dz * (s.d - back))
-			l:line(tx, ty, x, y, 2, Fx.color(s.core), 1578, if s.mine then 0.4 else 0.2)
+			l:line(tx, ty, x, y, if s.power then 3 else 2, Fx.color(s.core), 1577, if s.mine then 0.32 else 0.15)
+			if s.mine then -- hotter near the bullet
+				l:line(x + (tx - x) * 0.45, y + (ty - y) * 0.45, x, y, if s.power then 4 else 3, Fx.color(s.core):Lerp(Color3.new(1, 1, 1), 0.35), 1578, 0.5)
+			end
 			Fx.glow(l, x, y, 13, Fx.color(s.core), if s.mine then 0.4 else 0.2, 1577)
 			local look = if s.mine then Bullets.look else NONE
 			if look.Drill then
@@ -145,17 +158,17 @@ function Bullets.draw(l: any)
 		else
 			local x, y = View.screen(b.x + b.vx * age, b.z + b.vz * age)
 			if b.r > 1.5 then
-				l:sprite("saw", x, y, 1585, { frame = math.floor(now * 18) % 3 + 1 })
+				l:sprite("saw", x, y, ENEMY, { frame = math.floor(now * 18) % 3 + 1 })
 			else
 				Fx.glow(l, x, y, 15, Fx.color("enemy"), 0.45, 1583)
-				l:sprite("orb", x, y, 1585, { frame = math.floor(now * 10) % 2 + 1 })
+				l:sprite("orb", x, y, ENEMY, { frame = math.floor(now * 10) % 2 + 1 })
 				if b.look == "bar" then
-					l:sprite("bar", x, y, 1586, { frame = math.floor(now * 8) % 2 + 1 })
+					l:sprite("bar", x, y, ENEMY + 1, { frame = math.floor(now * 8) % 2 + 1 })
 				elseif b.look == "needle" or b.look == "rat" then
-					l:sprite(b.look, x, y, 1586, { frame = math.floor(now * 8 + id) % 2 + 1, rot = math.deg(math.atan2(b.vz, b.vx)) })
+					l:sprite(b.look, x, y, ENEMY + 1, { frame = math.floor(now * 8 + id) % 2 + 1, rot = math.deg(math.atan2(b.vz, b.vx)) })
 				elseif b.look then
 					-- Drawn over the orb, so it always reads as a bullet first.
-					l:sprite(b.look, x, y, 1586, { frame = math.floor(now * 8 + id) % 2 + 1, rot = now * 400 + id * 40 })
+					l:sprite(b.look, x, y, ENEMY + 1, { frame = math.floor(now * 8 + id) % 2 + 1, rot = now * 400 + id * 40 })
 				end
 			end
 		end

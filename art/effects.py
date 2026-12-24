@@ -1,6 +1,7 @@
 """Explosions, bullets, status effects, ghosts, turrets and other animated bits."""
 import random
 from kit import *
+import big
 
 STYLES = {
     "Fire": ("#fff6c0", "#ffc14d", "#ff6a2b", "#8a2a18"), "Frost": ("#ffffff", "#b8f0ff", "#5fc4f0", "#2f6fa8"),
@@ -9,20 +10,36 @@ STYLES = {
 }
 
 
+def star(s, x, y, pts, r, q, c, turn=0.0):  # solid spiky star
+    for j in range(s.h):
+        for i in range(s.w):
+            d, a = math.hypot(i - x, j - y), (math.atan2(j - y, i - x) + turn) * pts / math.tau % 1
+            if d <= q + (r - q) * abs(a * 2 - 1) ** 1.6: s.px(i, j, c)
+
+
 def boom(style, f):
-    rng = random.Random(4); s = Spr(64); c = STYLES[style]; t = f / 5
-    for i in range(16):
-        a = i * math.pi / 8 + rng.random() * .3; d = (6 + 22 * t ** .6) * (.75 + rng.random() * .35); r = (9 - 7 * t) * (.7 + rng.random() * .6)
-        if r < 1: continue
-        x, y = 31.5 + math.cos(a) * d, 31.5 + math.sin(a) * d
-        s.oval(x, y, r + 1.5, r + 1.5, c[3] if t > .3 else c[2])
-    for i in range(16):
-        a = i * math.pi / 8 + rng.random() * .3; d = (4 + 20 * t ** .6) * (.75 + rng.random() * .3); r = (8 - 8 * t) * (.7 + rng.random() * .5)
-        if r < .8: continue
-        x, y = 31.5 + math.cos(a) * d, 31.5 + math.sin(a) * d
-        s.oval(x, y, r, r, c[2] if t > .4 else c[1])
-        if t < .75: s.oval(x - 1, y - 1, r * .55, r * .55, c[1] if t > .4 else c[0])
-    if f == 0: s.oval(31.5, 31.5, 13, 13, c[0])
+    """A burst, then a rolling ball of lit lobes, then a ring of separate smoking puffs."""
+    rng = random.Random(4); s = Spr(64); c = STYLES[style]; m = 31.5
+    if f == 0:
+        for r, q, k in ((25, 13, "#000000"), (23, 11, c[2]), (18, 9, c[1]), (13, 7, c[0])): star(s, m, m, 8, r, q, k, .4)
+        return s
+    reach, size = (0, 12, 17, 20, 23, 25)[f], (0, 10, 11, 9, 7.4, 4.6)[f]
+    lobes = []
+    for i in range(11):
+        a, k = i * math.tau / 11 + rng.random() * .25, .84 + rng.random() * .2
+        lobes.append((m + math.cos(a) * reach * k, m + math.sin(a) * reach * k - f * .5, size * ((.72 + rng.random() * .45) if f < 3 else (.45 + rng.random() * .75))))
+    if f < 4: lobes += [(m + math.cos(i * 2.1) * reach * .42, m + math.sin(i * 2.1) * reach * .42, size * (1.05, 1, .8)[f - 1]) for i in range(3)]
+    lobes.sort(key=lambda b: b[1])
+    for x, y, r in lobes: s.oval(x, y, r + 1.6, r + 1.6, "#000000" if f < 5 else c[3])
+    tone = ((c[2], c[1], c[0]), (mix(c[3], c[2], .6), c[2], c[1]), (c[3], c[2], c[1]), (c[3], c[2], c[1]), (c[3], mix(c[3], c[2], .5), c[2]))[f - 1]
+    for x, y, r in lobes: s.oval(x, y, r, r, tone[0])
+    for x, y, r in lobes:
+        if r > 2: s.oval(x - r * .16, y - r * .18, r * .72, r * .72, tone[1])
+    for x, y, r in lobes:
+        if r > 3: s.oval(x - r * .26, y - r * .3, r * (.42 if f < 3 else .32), r * (.42 if f < 3 else .32), tone[2])
+    if f > 2:  # the middle burns out first, which leaves curling wisps
+        for x, y, r in lobes: s.oval(m + (x - m) * (.62, .72, .8)[f - 3], m + (y - m) * (.62, .72, .8)[f - 3], r * (.55, .85, .9)[f - 3], r * (.55, .85, .9)[f - 3], "#00000000")
+        s.oval(m, m, (9, 14, 18)[f - 3], (8, 13, 17)[f - 3], "#00000000")
     return s
 
 
@@ -40,8 +57,8 @@ def bullet(kind, f):
 
 
 for k in ("Fire", "Storm", "Frost", "Steel", "Blood"): add("shot_" + k, bullet(k, 0), bullet(k, 1))
-f0 = Spr(12); f0.oval(5.5, 5.5, 5, 5, "#7a1a30"); f0.oval(5.5, 5.5, 4.2, 4.2, "#ff3d55"); f0.oval(5.5, 5.5, 2.4, 2.4, "#ffd0d6"); f1 = Spr(12); f1.oval(5.5, 5.5, 5, 5, "#7a1a30"); f1.oval(5.5, 5.5, 4.2, 4.2, "#ff6a7e"); f1.oval(5.5, 5.5, 3, 3, "#ffffff")
-add("orb", f0, f1)
+def orb(f): s = Spr(16); s.oval(7.5, 7.5, 6, 6, "#7a1a30"); s.oval(7.5, 7.5, 4.8, 4.8, "#ff6a7e" if f else "#ff3d55"); s.oval(7.5, 7.5, 3, 3, "#ffffff"); return s.outline("#000000")
+add("orb", orb(0), orb(1))
 
 
 def saw(f):
@@ -56,14 +73,77 @@ def saw(f):
 add("saw", saw(0), saw(1), saw(2))
 
 
-def muzzle(f):
-    s = Spr(24); r = (10, 7, 4)[f]
-    for a in range(8): s.line(11.5, 11.5, 11.5 + math.cos(a * math.pi / 4) * r * (1 if a % 2 == 0 else .6), 11.5 + math.sin(a * math.pi / 4) * r * (1 if a % 2 == 0 else .6), "#ffffff", 2)
-    s.oval(11.5, 11.5, r * .5, r * .5, "#ffffff")
+def muz(core, f):  # points right, the barrel end is the left edge
+    s = Spr(32, 24); y = 11.5; c = STYLES[{"Storm": "shock", "Steel": "boom"}.get(core, core)]; k = (1, .72, .42)[f]
+    def spike(a, ln, w, col): [s.oval(2 + math.cos(a) * ln * i / 12, y + math.sin(a) * ln * i / 12, max(.6, w * (1 - i / 12)), max(.6, w * (1 - i / 12)), col) for i in range(13)]
+    if core == "Fire":  # a ragged tongue of flame
+        for ln, w, col, o in ((28, 8, c[2], 0), (22, 5.6, c[1], 1), (14, 3.6, c[0], 1)):
+            for a in (-.42, 0, .42): spike(a, ln * k * (1 if a == 0 else .72), w * (.55 + .45 * k), col)
+        if f: s.oval(5, y, 2 + f * 2, 2 + f, "#00000000")
+    elif core == "Storm":  # forked bolt
+        rng = random.Random(f + 2)
+        for a in (-.7, 0, .7):
+            x0, y0 = 2, y
+            for i in range(4 if a == 0 else 3):
+                x1, y1 = x0 + 6.5 * k * math.cos(a), y0 + 6.5 * k * math.sin(a) + rng.choice((-3, 3)) * k
+                s.line(x0, y0, x1, y1, c[2], 4 if f == 0 else 3); s.line(x0, y0, x1, y1, c[0], 2 if f == 0 else 1); x0, y0 = x1, y1
+        s.oval(4, y, 4.5 * k, 4.5 * k, c[0])
+    elif core == "Frost":  # long flat blast with ice needles
+        for a, ln in ((-.95, 13), (.95, 13), (-.45, 19), (.45, 19), (0, 30)): spike(a, ln * k, 3.6 * k + 1, c[2])
+        for a, ln in ((-.45, 14), (.45, 14), (0, 26)): spike(a, ln * k, 2.2 * k + .5, c[0])
+    elif core == "Blood":  # crossed slash
+        for a, ln in ((-1.1, 12), (1.1, 12), (0, 24)): spike(a, ln * k, 4.4 * k, c[2])
+        for a, ln in ((-1.1, 7), (1.1, 7), (0, 17)): spike(a, ln * k, 2.4 * k, c[0])
+        for i in range(3): s.rect(18 + i * 4 - f * 2, y - 6 + i * 5, 2, 2, c[2])
+    else:  # short, square and dirty
+        s.oval(8 * k + 1, y, 9 * k, 7 * k, c[2]); star(s, 8 * k + 1, y, 6, 14 * k, 6 * k, c[1], f * .5); s.oval(7 * k + 1, y, 5 * k, 4 * k, c[0])
+    return s.outline("#000000") if f < 2 else s
+
+
+for k in ("Fire", "Storm", "Frost", "Steel", "Blood"): add("muz_" + k, *[muz(k, f) for f in range(3)])
+
+
+def hit(kind, f):  # where a shot lands
+    s = Spr(28); m = 13.5; c = STYLES[{"Storm": "shock", "Steel": "boom", "crit": "boom"}.get(kind, kind)]; r = (7, 11, 12, 12)[f]
+    if kind == "Fire":
+        for i in range(6 if f else 1): a = i * 1.05 + .3; d = (0, 5, 8, 10)[f]; w = (6, 4, 2.6, 1.3)[f]; s.oval(m + math.cos(a) * d, m + math.sin(a) * d - f, w, w, c[2]); s.oval(m + math.cos(a) * d, m + math.sin(a) * d - f, w * .55, w * .55, c[1 if f else 0])
+    elif kind == "Storm":
+        rng = random.Random(f)
+        for i in range(5):
+            a = i * 1.257 + f; x, y = m + math.cos(a) * (0, 2, 5, 8)[f], m + math.sin(a) * (0, 2, 5, 8)[f]
+            for _ in range(2): a2 = a + rng.choice((-.7, .7)); x1, y1 = x + math.cos(a2) * r * .45, y + math.sin(a2) * r * .45; s.line(x, y, x1, y1, c[1 if f < 2 else 2], 2 if f < 2 else 1); x, y = x1, y1
+        if f < 2: s.oval(m, m, 4 - f, 4 - f, c[0])
+    elif kind == "Frost":
+        for i in range(6):
+            a = i * 1.047 + .26; d = (0, 3, 7, 10)[f]; ln = (6, 7, 4, 2)[f]
+            s.line(m + math.cos(a) * d, m + math.sin(a) * d, m + math.cos(a) * (d + ln), m + math.sin(a) * (d + ln), c[1], 3 if f < 2 else 2); s.line(m + math.cos(a) * d, m + math.sin(a) * d, m + math.cos(a) * (d + ln * .5), m + math.sin(a) * (d + ln * .5), c[0], 1)
+    elif kind == "Blood":
+        for i in range(7): a = i * .9 + .2; d = (1, 5, 8, 10)[f] * (.7 + i % 3 * .2); w = (3.4, 2.6, 1.8, 1)[f]; s.oval(m + math.cos(a) * d, m + math.sin(a) * d + f, w, w, c[2]); s.px(m + math.cos(a) * d - 1, m + math.sin(a) * d + f - 1, c[1])
+    else:
+        big = kind == "crit"; star(s, m, m, 4, (9, 13, 13, 9)[f] if big else (7, 9, 8, 5)[f], (3.4, 3, 1.6, .8)[f] if big else (2.6, 2, 1.2, .6)[f], c[1], math.pi / 4 * 0 if big else .8)
+        if f < 3: star(s, m, m, 4, (6, 9, 7)[f], (2.4, 1.8, 1)[f], c[0], 0 if big else .8)
+    return s.outline("#000000") if f < 2 and kind != "Storm" else s
+
+
+for k in ("Fire", "Storm", "Frost", "Steel", "Blood", "crit"): add("hit_" + k, *[hit(k, f) for f in range(4)])
+
+
+def smoke(f):  # white and gray, tinted in the game
+    s = Spr(26); m = 12.5; r = (8, 8.5, 7.5, 5, 2.6)[f]; lobes = [(m - r * .55, m + r * .2, r * .62), (m + r * .6, m + r * .15, r * .55), (m + r * .1, m - r * .4, r * .7), (m, m + r * .35, r * .6)]
+    if f > 2: lobes = [(m + (x - m) * 1.5, m + (y - m) * 1.5, q * .8) for x, y, q in lobes]
+    for x, y, q in lobes: s.oval(x, y, q + 1, q + 1, "#6a6a72")
+    for x, y, q in lobes: s.oval(x, y, q, q, "#b4b4bc")
+    for x, y, q in lobes: s.oval(x - q * .25, y - q * .3, q * .55, q * .55, "#ffffff") if q > 2 else None
     return s
 
 
-add("muzzle", *[muzzle(i) for i in range(3)])
+add("smoke", *[smoke(f) for f in range(5)])
+def gob(f): s = Spr(13); r = (4.6, 3.4, 2.4)[f]; s.oval(6, 6, r, r, "#a8a8a8"); s.oval(5.6, 5.4, r * .72, r * .72, "#ffffff"); return s.outline("#000000")
+add("gob", gob(0), gob(1), gob(2))  # wet lump, tinted
+def leaf(f): s = Spr(13, 9); s.oval(6, 4, 4.6, 2.6 - f * .8, "#4fa84a"); s.oval(5, 3.4, 2.4, 1.1, "#9be07a"); s.line(2, 4, 10, 4, "#2a6a30"); return s.outline("#000000")
+add("leaf", leaf(0), leaf(1))
+
+
 for n, r in (("puff", 6),):
     fr = []
     for f in range(4):
@@ -148,6 +228,8 @@ for y in range(120):
         if (d - .45) / .5 > (BAYER[y % 4][x % 4] + .5) / 16: D.px(x, y, "#05030c")
 add("dark", D)
 
+big.SECOND += [n for n in SHEET if n.startswith(("boom_", "muz_", "hit_"))] + ["smoke", "gob", "leaf"]
+
 
 if __name__ == "__main__":
-    preview([n for n in SHEET], "/tmp/fx.png", 3, 12)
+    preview([n for n in big.SECOND if n in SHEET and n.startswith(("boom_", "muz_", "hit_", "smoke", "gob", "leaf"))] + ["orb"], "/tmp/fx.png", 3, 12)
