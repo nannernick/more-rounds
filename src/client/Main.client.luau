@@ -45,17 +45,64 @@ Gun.send = send
 local worldLayer = Draw.layer("World", -10)
 local hudLayer = Draw.layer("Hud", -5) -- below 0 so the touch thumbstick stays visible
 
-if Sheet.failed then
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundColor3 = hex("#0d0a12")
-	label.TextColor3 = hex("#ffc93c")
-	label.Font = Enum.Font.Arcade
-	label.TextSize = 24
-	label.TextWrapped = true
-	label.ZIndex = 300
-	label.Text = "The art could not load. The game owner needs to turn on Allow Mesh / Image APIs in the game settings."
-	label.Parent = hudLayer.gui
+-- The layers stay clear of notches. This black sheet behind them does not, so the 3D world never shows at the edges.
+do
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "Backdrop"
+	gui.DisplayOrder = -50
+	gui.ScreenInsets = Enum.ScreenInsets.None
+	gui.ResetOnSpawn = false
+	local black = Instance.new("Frame")
+	black.Size = UDim2.fromScale(1, 1)
+	black.BorderSizePixel = 0
+	black.BackgroundColor3 = hex("#0d0a12")
+	black.Parent = gui
+	gui.Parent = me:WaitForChild("PlayerGui")
+end
+
+-- Loading screen. The pixel font is part of the art, so its words use a Roblox font.
+local loading: TextLabel? = nil
+local shownLoad = 0
+local function drawLoading(dt: number): boolean
+	if Sheet.ready then
+		if loading then
+			loading:Destroy()
+			loading = nil
+			fadeAt = Clock.now()
+		end
+		return false
+	end
+	local label = loading
+	if not label then
+		label = Instance.new("TextLabel")
+		label.BackgroundTransparency = 1
+		label.AnchorPoint = Vector2.new(0.5, 1)
+		label.Position = UDim2.fromScale(0.5, 0.5)
+		label.Size = UDim2.new(0.8, 0, 0.3, 0)
+		label.TextColor3 = hex("#ffc93c")
+		label.TextYAlignment = Enum.TextYAlignment.Bottom
+		label.Font = Enum.Font.Arcade
+		label.TextWrapped = true
+		label.ZIndex = 300
+		label.Parent = hudLayer.gui
+		loading = label
+	end
+	label.TextSize = math.max(12, 10 * Draw.scale)
+	label.Text = Sheet.failed or "LOADING"
+	if not Sheet.failed then
+		shownLoad += (Sheet.progress - shownLoad) * math.min(1, dt * 12)
+		local x, y, blocks = math.floor(Draw.width / 2) - 81, math.floor(Draw.height / 2) + 8, 20
+		hudLayer:rect(x - 2, y - 2, 166, 14, hex("#6d6486"), 1)
+		hudLayer:rect(x - 1, y - 1, 164, 12, hex("#0d0a12"), 2)
+		for i = 1, blocks do
+			local on = i <= math.ceil(shownLoad * blocks)
+			hudLayer:rect(x + 1 + (i - 1) * 8, y + 1, 7, 8, hex(if on then "#ff6a2b" else "#1d182a"), 3)
+			if on then
+				hudLayer:rect(x + 1 + (i - 1) * 8, y + 1, 7, 2, hex("#ffc93c"), 4)
+			end
+		end
+	end
+	return true
 end
 
 ---------------------------------------------------------------- character
@@ -101,6 +148,15 @@ Input.action = function(name: string)
 	elseif name == "build" then
 		Menu.toggleBuild()
 		return
+	elseif name == "back" then
+		local page = Menu.current()
+		if page == "shop" then
+			Game.shopOpen = false
+			Sfx.play("ui")
+		elseif page ~= "arcade" and page ~= "choice" and page ~= "results" then
+			Menu.togglePause()
+		end
+		return
 	end
 	if not Game.canAct() or Game.menuOpen or not root or not humanoid then
 		return
@@ -122,7 +178,13 @@ Input.action = function(name: string)
 	elseif name == "ability" then
 		send("ability")
 	elseif name == "secondary" then
-		send("secondary", aimPoint.X, aimPoint.Y)
+		local at = aimPoint
+		if Input.mode ~= "keyboard" then
+			-- Thumbs aim a direction, not a spot: throw it at whoever is roughly that way.
+			local foe = Input.assist(Game.aim, 30, 45, nil)
+			at = if foe then Vector2.new(foe.x, foe.z) else at
+		end
+		send("secondary", at.X, at.Y)
 	elseif name == "taunt" then
 		if Clock.now() - (World.actor(me).tauntAt or -9) > 1.6 then
 			World.taunt(me)
@@ -155,6 +217,29 @@ end)
 
 ---------------------------------------------------------------- aiming and firing
 
+local assisted: any = nil -- the enemy aim assist is on
+-- The enemy closest to a direction, at most `cone` degrees off. Ones behind cover do not count. `held` is easier to stay on
+-- than others are to switch to, so aim does not jump around in a crowd.
+function Input.assist(aim: number, cone: number, range: number, held: any): any
+	local px, pz = Game.pos.X, Game.pos.Z
+	local cover = Game.Rooms.cover(Game.boxes)
+	local best, bestScore = nil, 1
+	for _, e in World.enemies do
+		local dx, dz = e.x - px, e.z - pz
+		local d = math.sqrt(dx * dx + dz * dz)
+		if d > 1 and d < range and not e.hidden then
+			local off = math.abs((math.atan2(dz, dx) - aim + math.pi) % (math.pi * 2) - math.pi)
+			-- Big and close enemies cover more of your view: what counts is how far you would miss them.
+			local miss = math.max(0, off - math.atan2(e.radius, d))
+			local score = miss / math.rad(cone) * (if e == held then 0.6 else 1) + d / range * 0.15
+			if score < bestScore and not Game.Geo.cast(px, pz, e.x, e.z, cover, 0, T.Half) then
+				best, bestScore = e, score
+			end
+		end
+	end
+	return best
+end
+
 local function updateAim()
 	local px, pz = Game.pos.X, Game.pos.Z
 	local stick = Input.stick
@@ -164,16 +249,10 @@ local function updateAim()
 	elseif stick then
 		local dir = stick.Unit
 		aimPoint = Vector2.new(px, pz) + dir * 28
-		-- Light aim assist for sticks: snap to an enemy that is nearly in line.
-		local best, bestDot = nil, math.cos(math.rad(9))
-		for _, e in World.enemies do
-			local to = Vector2.new(e.x - px, e.z - pz)
-			if to.Magnitude > 1 and to.Magnitude < 60 and to.Unit:Dot(dir) > bestDot then
-				best, bestDot = e, to.Unit:Dot(dir)
-			end
-		end
-		if best then
-			aimPoint = Vector2.new(best.x, best.z)
+		-- Aim assist: snap to an enemy that is nearly in line. A thumb on glass is less precise than a stick.
+		assisted = Input.assist(math.atan2(dir.Y, dir.X), if Input.mode == "touch" then 16 else 11, 60, assisted)
+		if assisted then
+			aimPoint = Vector2.new(assisted.x, assisted.z)
 		end
 	else
 		aimPoint = Vector2.new(px + math.cos(Game.aim) * 20, pz + math.sin(Game.aim) * 20)
@@ -714,6 +793,12 @@ function on.refused(d: any)
 	Sfx.play("deny")
 end
 
+-- Something on the main screen that did not work.
+function on.notice(d: any)
+	Menu.notice(d.text)
+	Sfx.play("deny")
+end
+
 function on.say(d: any)
 	Hud.say(d.text, 1.4, hex("#ffc93c"))
 end
@@ -837,7 +922,7 @@ net.OnClientEvent:Connect(function(name: string, data: any)
 	end
 end)
 snap.OnClientEvent:Connect(function(b: buffer)
-	if not Clock.paused then
+	if not Clock.paused and buffer.len(b) >= 4 then
 		World.snapshot(b)
 	end
 end)
@@ -867,6 +952,20 @@ local function stepMusic(dt: number)
 end
 
 local camera = workspace.CurrentCamera
+local hitsAt = 0
+-- Slow devices draw less decoration instead of dropping frames; it comes back when there is room again.
+local LIMIT = if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then 650 else 1500
+local frameTime = 1 / 60
+Draw.limit = LIMIT
+local function stepLimit(dt: number)
+	frameTime += (math.min(dt, 0.1) - frameTime) * 0.05
+	if frameTime > 1 / 42 then
+		Draw.limit = math.max(260, Draw.limit - 200 * dt)
+	elseif frameTime < 1 / 54 then
+		Draw.limit = math.min(LIMIT, Draw.limit + 60 * dt)
+	end
+end
+
 RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, function(realDt: number)
 	local dt = if Clock.paused then 0 else realDt
 	-- The camera only sets which way "up" is for movement. It looks at nothing, so 3D costs nothing.
@@ -874,10 +973,23 @@ RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, 
 	camera.CameraType = Enum.CameraType.Scriptable
 	camera.CFrame = CFrame.lookAt(Vector3.new(0, -3000, 0), Vector3.new(0, -3000, -10))
 	UserInputService.MouseIconEnabled = Input.mode ~= "keyboard"
-	Draw.resize(camera.ViewportSize)
+	Draw.resize(worldLayer.gui, camera.ViewportSize)
+	if not Sheet.ready then
+		hudLayer:clear()
+		drawLoading(realDt)
+		hudLayer:finish()
+		if root then
+			Game.pos = root.Position
+		end
+		Input.step()
+		Input.consume()
+		return
+	end
+	drawLoading(realDt)
+	stepLimit(realDt)
 
 	if root then
-		if pull and Clock.now() < pull.till and Game.canAct() then
+		if pull and Clock.now() < pull.till and Game.phase.phase == "combat" and Game.canAct() then
 			local to = Vector3.new(pull.x - root.Position.X, 0, pull.z - root.Position.Z)
 			if to.Magnitude > 3 then
 				root.CFrame += to.Unit * pull.power * dt
@@ -897,13 +1009,19 @@ RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, 
 		updateGun(dt)
 	end
 	Bullets.step(dt)
-	if #Bullets.pending > 0 then
-		send("hits", Bullets.pending)
+	-- Hits go out together, 30 times a second at most: fast screens would otherwise run into the server's message limit.
+	hitsAt += realDt
+	if #Bullets.pending > 0 and hitsAt >= 1 / 31 then
+		hitsAt = 0
+		for from = 1, #Bullets.pending, 40 do
+			send("hits", table.move(Bullets.pending, from, math.min(from + 39, #Bullets.pending), 1, {}))
+		end
 		Bullets.pending = {}
 	end
 	local max = Game.state and Game.state.stats.dashes or 1
 	Hud.dashes = math.min(max, Hud.dashes + dt / T.DashRecharge)
 
+	Draw.drawn = 0
 	worldLayer:clear()
 	hudLayer:clear()
 	worldLayer:rect(-10, -10, Draw.width + 20, Draw.height + 20, hex("#0d0a12"), 0)

@@ -26,6 +26,8 @@ local CFrameEnv = setmetatable({
 
 local clock = 100
 local sheets = 0
+local editable, mostEditable = 0, 0 -- bytes of EditableImages
+local writes = 0 -- label properties set by Draw
 if not fs.isDir(SHOTS) then
 	fs.writeDir(SHOTS)
 end
@@ -84,7 +86,7 @@ sig("Players", "PlayerRemoving")
 for _, n in { "Heartbeat", "PreSimulation" } do
 	sig("RunService", n)
 end
-for _, n in { "InputBegan", "InputEnded", "InputChanged", "LastInputTypeChanged", "WindowFocusReleased" } do
+for _, n in { "InputBegan", "InputEnded", "InputChanged", "LastInputTypeChanged", "WindowFocusReleased", "GamepadDisconnected" } do
 	sig("UserInputService", n)
 end
 sig("GuiService", "MenuOpened")
@@ -146,7 +148,7 @@ local saved: { [string]: any } = {}
 method("DataStoreService", "GetDataStore", function()
 	return {
 		GetAsync = function(_, key) return saved[key] end,
-		UpdateAsync = function(_, key, fn) saved[key] = fn(saved[key]) end,
+		UpdateAsync = function(_, key, fn) saved[key] = fn(saved[key]) or saved[key] end,
 	}
 end)
 method("DataModel", "BindToClose", function() end)
@@ -182,16 +184,27 @@ method("UserInputService", "GetLastInputType", function()
 	return Enum.UserInputType.MouseMovement
 end)
 method("UserInputService", "GetFocusedTextBox", function() end)
+method("UserInputService", "GetStringForKeyCode", function()
+	return "ButtonCross" -- a PlayStation pad
+end)
 method("GuiService", "GetGuiInset", function()
 	return Vector2.new(0, 58), Vector2.new(0, 0)
 end)
 method("AssetService", "CreateEditableImage", function(_, o)
 	assert(o.Size.X <= 1024 and o.Size.Y <= 1024, "image too large")
-	return { WritePixelsBuffer = function(self, _, size, pixels)
+	-- The budget of a published game: about six big images.
+	editable += o.Size.X * o.Size.Y * 4
+	mostEditable = math.max(mostEditable, editable)
+	assert(editable <= 25e6, "too many editable images at once")
+	return { Destroy = function()
+		editable -= o.Size.X * o.Size.Y * 4
+	end, WritePixelsBuffer = function(self, _, size, pixels)
 		assert(buffer.len(pixels) == size.X * size.Y * 4)
 		sheets = sheets + 1
-		fs.writeFile(`{SHOTS}/sheet{sheets}.bin`, pixels)
 	end }
+end)
+method("AssetService", "CreateDataModelContentAsync", function(_, image)
+	return "Success", { static = image }
 end)
 method("Camera", "ViewportPointToRay", function(o, x, y)
 	local cf, h = o.CFrame, math.tan(math.rad(o.FieldOfView / 2))
@@ -244,7 +257,7 @@ method("RemoteEvent", "FireServer", function(_, ...)
 		net.OnServerEvent:Fire(me, table.unpack(args, 1, args.n))
 	end })
 end)
-method("UnreliableRemoteEvent", "FireAllClients", function(_, b)
+method("UnreliableRemoteEvent", "FireClient", function(_, _plr, b)
 	assert(buffer.len(b) <= 900, "snapshot too large for an unreliable remote")
 	table.insert(queue, { at = clock + 0.03, fn = function()
 		snap.OnClientEvent:Fire(b)
@@ -266,14 +279,66 @@ for _, seed in {
 	{ workspace.CurrentCamera, "ViewportSize", VIEW },
 	{ character:FindFirstChild("Humanoid"), "MoveDirection", Vector3.new(0, 0, 0) },
 	{ character:FindFirstChild("HumanoidRootPart"), "AssemblyLinearVelocity", Vector3.new(0, 0, 0) },
+	{ game:GetService("GuiService"), "MenuIsOpen", false },
 	{ game:GetService("UserInputService"), "TouchEnabled", false },
 	{ game:GetService("UserInputService"), "MouseEnabled", true },
 } :: { any } do
 	seed[1][seed[2]] = seed[3]
 end
 
+---------------------------------------------------------------- threads
+
+-- task.wait really waits: threads continue at the start of a later frame.
+local parked: { any } = {}
+local current: thread? = nil
+local function resume(thread: thread, ...)
+	local before = current
+	current = thread
+	local ok, err = coroutine.resume(thread, ...)
+	current = before
+	if not ok then
+		error(`{err}\n{debug.traceback(thread)}`)
+	end
+end
+local function wait(t: number?): number
+	table.insert(parked, { at = clock + (t or 0), thread = current })
+	local from = clock
+	coroutine.yield()
+	return clock - from
+end
+local function spawn(f, ...)
+	resume(coroutine.create(f), ...)
+end
+-- Lune's own pcall loses threads that wait inside it.
+local function guard(f, ...)
+	local inner = coroutine.create(f)
+	local result = table.pack(coroutine.resume(inner, ...))
+	while result[1] and coroutine.status(inner) == "suspended" do
+		result = table.pack(coroutine.resume(inner, coroutine.yield()))
+	end
+	return table.unpack(result, 1, result.n)
+end
+local function stepThreads()
+	local due = {}
+	for i = #parked, 1, -1 do
+		if parked[i].at <= clock then
+			table.insert(due, 1, table.remove(parked, i))
+		end
+	end
+	for _, p in due do
+		resume(p.thread)
+	end
+end
+
 ---------------------------------------------------------------- module loader
 
+-- Read up front: Lune's file functions pause the thread they are called from.
+local files: { [string]: string } = {}
+for _, dir in { "src/client", "src/server", "src/shared" } do
+	for _, name in fs.readDir(dir) do
+		files[`{dir}/{name}`] = fs.readFile(`{dir}/{name}`)
+	end
+end
 local cache: { [string]: any } = {}
 local load: (string) -> any
 local function folderProxy(dir: string)
@@ -301,11 +366,18 @@ load = function(path: string)
 		return cache[path]
 	end
 	local dir = path:match("^(.*)/")
-	local file = if fs.isFile(path .. ".luau") then path .. ".luau" elseif fs.isFile(path .. ".server.luau") then path .. ".server.luau" else path .. ".client.luau"
+	local file = if files[path .. ".luau"] then path .. ".luau" elseif files[path .. ".server.luau"] then path .. ".server.luau" else path .. ".client.luau"
 	local env = {
 		game = gameProxy, workspace = workspace, script = { Parent = folderProxy(dir :: string) },
 		os = { clock = function() return clock end, time = os.time },
-		task = { wait = function() return 0 end, spawn = function(f, ...) f(...) end, delay = function(_, f) f() end },
+		task = { wait = wait, spawn = spawn, delay = function(t, f)
+			spawn(function()
+				wait(t)
+				f()
+			end)
+		end },
+		pcall = guard,
+		WROTE = function() writes += 1 end,
 		require = function(target: any)
 			return load(if type(target) == "string" then `{dir}/{target:sub(3)}` else target.path)
 		end,
@@ -318,7 +390,7 @@ load = function(path: string)
 			env[k] = v
 		end
 	end
-	local source = fs.readFile(file)
+	local source = files[file]
 	if file:find("shared/Run.luau") then
 		source = source:gsub("Stages = 5", "Stages = 3") -- shorter chapters keep this test quick
 	end
@@ -327,14 +399,17 @@ load = function(path: string)
 	end
 	-- The Shared folder is loaded from disk instead of ReplicatedStorage.
 	source = source:gsub('game:GetService%("ReplicatedStorage"%):WaitForChild%("Shared"%)', "SHARED"):gsub('ReplicatedStorage:WaitForChild%("Shared"%)', "SHARED")
-	source = source:gsub("plr%.UserId", "1234"):gsub("%.IsPlaying", ':GetAttribute("Playing")'):gsub("t%.%a+%.IsLoaded", "true") -- Lune cannot read these
+	source = source:gsub("plr%.UserId", "1234"):gsub("%.IsPlaying", ':GetAttribute("Playing")'):gsub("t%.%a+%.IsLoaded", "true"):gsub("label%.IsLoaded", "true"):gsub("gui%.AbsoluteSize", "full"):gsub("gui%.AbsolutePosition", "Vector2.new(0, -58)") -- Lune cannot read these
 	-- Lune stores a part's CFrame but not its derived Position.
 	for _, name in { "root", "r", "t%.head" } do
 		source = source:gsub(`([^%w%.]){name}%.Position`, `%1{name:gsub("%%", "")}.CFrame.Position`)
 	end
 	-- Lune has no Content type: note which sheet a label uses instead.
-	source = source:gsub("label%.ImageContent = if opt%.white then [^\n]+", 'label:SetAttribute("White", opt.white == true) label:SetAttribute("Sheet", art[1]) if opt.skin then label:SetAttribute("Skin", opt.skin) end')
-	source = source:gsub("label%.ImageContent = content", "")
+	if file:find("Draw") then
+		source = source:gsub("\n(\t+)label%.", "\n%1WROTE() label.")
+		source = source:gsub("label%.ImageContent = content", 'local _, _, exact = Sheet.get(sheet, if white then "white" else skin or "color") label:SetAttribute("White", white == true and exact) label:SetAttribute("Sheet", sheet) label:SetAttribute("Skin", if exact then skin else nil)')
+	end
+	source = source:gsub("label%.ImageContent = content", ""):gsub("Enum%.CreateContentResult%.Success", '"Success"')
 	env.SHARED = shared
 	local result = luau.load(source, { debugName = file, environment = env })()
 	cache[path] = if result == nil then true else result
@@ -434,6 +509,7 @@ local function once(name: string, when: boolean)
 	end
 end
 local labels = 0
+local cost = { frames = 0, labels = 0, writes = 0, most = 0, mostWrites = 0, seconds = 0 } -- of drawing, during fights
 -- Runs 1-4 exercise the menus, then one run per later chapter. The last one is allowed to die.
 local CORES = { "Fire", "Storm", "Frost", "Steel", "Blood", "Blood", "Fire", "Frost", "Storm", "Blood", "Steel", "Fire" }
 local CHAPTER = { 1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 8 }
@@ -456,6 +532,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 	while queue[1] and queue[1].at <= clock do
 		table.remove(queue, 1).fn()
 	end
+	stepThreads()
 	local pos = root.CFrame.Position
 	local gx, gz = 0, 0
 	local screen, s, info = Menu.current(), Game.state, Game.phase
@@ -899,7 +976,18 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 	local v = root.AssemblyLinearVelocity
 	local x, z = Game.Geo.resolve(pos.X + v.X * DT, pos.Z + v.Z * DT, 1.4, Game.boxes, Game.Tuning.Half)
 	root.CFrame = CFrame.new(x, 3, z)
+	writes = 0
+	local from = os.clock()
 	renderStep(DT)
+	if Game.phase.phase == "combat" and Menu.current() == "" then
+		local count = Draw.drawn
+		cost.frames += 1
+		cost.labels += count
+		cost.writes += writes
+		cost.seconds += os.clock() - from
+		cost.most = math.max(cost.most, count)
+		cost.mostWrites = math.max(cost.mostWrites, writes)
+	end
 	run.Heartbeat:Fire(DT)
 	if frames % 300 == 0 then
 		local n = 0
@@ -928,6 +1016,8 @@ for k, n in sent do
 end
 table.sort(names)
 print(`{RUNS} runs in {math.round((clock - 100) / 60)} simulated minutes, damage taken {math.floor(damageTaken)}, most labels created {labels}`)
+print(`fights: {cost.labels // cost.frames} labels and {cost.writes // cost.frames} property writes a frame, at most {cost.most} and {cost.mostWrites}; {string.format("%.1f", cost.seconds / cost.frames * 1000)} ms in this simulator`)
+print(`{sheets} images made, never more than {math.floor(mostEditable / 1e6)} MB of them editable`)
 assert(next(saved), "nothing was saved")
 for _, data in saved do
 	local count = 0

@@ -26,7 +26,8 @@ snap.Parent = ReplicatedStorage
 PhysicsService:RegisterCollisionGroup("Characters")
 PhysicsService:CollisionGroupSetCollidable("Characters", "Characters", false)
 
-type Session = { tokens: number, slack: number, ready: boolean, stateAt: number, placed: number, saving: boolean }
+-- placed: when the server last moved them, settle: how long to give their client to follow. pull: studs per second of quicksand.
+type Session = { tokens: number, slack: number, ready: boolean, stateAt: number, placed: number, settle: number, saving: boolean, pull: number, pullUntil: number }
 local sessions: { [Player]: Session } = {}
 
 ---------------------------------------------------------------- events out
@@ -55,6 +56,11 @@ sim = Sim.new(defs, os.time() + math.floor(os.clock() * 1000), function(name: st
 			task.spawn(Save.write, plr)
 		end
 	end
+	if name == "pull" then
+		for _, s in sessions do
+			s.pull, s.pullUntil = data.power, os.clock() + data.time + 0.6 -- it starts later on their screen
+		end
+	end
 	if only then
 		net:FireClient(only, name, data)
 		return
@@ -81,7 +87,8 @@ local function putAt(plr: Player, x: number, z: number)
 	end
 	local s = sessions[plr]
 	if s then
-		s.placed = os.clock()
+		-- Old positions keep arriving until their client has heard about this. More so on a slow connection.
+		s.placed, s.settle = os.clock(), math.clamp(0.25 + plr:GetNetworkPing() * 3, 0.35, 1.2)
 	end
 end
 
@@ -121,7 +128,7 @@ local function onPlayer(plr: Player)
 	if sessions[plr] then
 		return
 	end
-	sessions[plr] = { tokens = 60, slack = 10, ready = false, stateAt = 0, placed = os.clock(), saving = false }
+	sessions[plr] = { tokens = 60, slack = 10, ready = false, stateAt = 0, placed = os.clock(), settle = 1, saving = false, pull = 0, pullUntil = 0 }
 	sim:addPlayer(plr, plr.DisplayName, plr.UserId)
 	sim.players[plr].locked = true -- no spending until the save has loaded
 	plr.CharacterAdded:Connect(function(c)
@@ -148,6 +155,15 @@ saveSoon = function(plr: Player, s: Session)
 		s.saving = false
 		Save.write(plr)
 	end)
+end
+
+-- Tickets and crates can only be spent on the server that holds your save, so nobody spends them twice by hopping servers.
+local function shop(plr: Player): boolean
+	if TEST or Save.ready(plr) then
+		return true
+	end
+	net:FireClient(plr, "notice", { text = "YOUR SAVE IS NOT READY YET. TRY AGAIN IN A MOMENT" })
+	return false
 end
 
 local handlers: { [string]: (Player, Session, ...any) -> () } = {
@@ -182,7 +198,7 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 				net:FireClient(plr, "say", { text = "YOUR SAVE IS SLOW TO LOAD" })
 			end)
 			if record and sim.players[plr] then
-				sim.players[plr].locked = not Save.ready(plr)
+				sim.players[plr].locked = false -- see `shop`
 				net:FireClient(plr, "settings", record.settings or {})
 				local progress = record.progress
 				if TEST then
@@ -197,6 +213,14 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 					end
 				end
 				sim:setProgress(plr, progress)
+				if not TEST then
+					task.spawn(Save.hold, plr, function(newer: any)
+						-- The server they came from only finished saving now.
+						if sim.players[plr] then
+							sim:setProgress(plr, newer)
+						end
+					end)
+				end
 				-- Skins sold as game passes.
 				for id, pass in defs.Skins.robux do
 					local ok, owns = pcall(function()
@@ -235,7 +259,7 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 	end,
 	dash = function(plr, s, dx, dz)
 		if num(dx) and num(dz) and sim:dash(plr, dx, dz) then
-			s.slack += T.DashSpeed * T.DashTime + 6
+			s.slack = math.min(90, s.slack + T.DashSpeed * T.DashTime + 6)
 		end
 	end,
 	ability = function(plr)
@@ -280,16 +304,20 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 		saveSoon(plr, s)
 	end,
 	buySkin = function(plr, s, id)
-		sim:buySkin(plr, id)
-		saveSoon(plr, s)
+		if shop(plr) then
+			sim:buySkin(plr, id)
+			saveSoon(plr, s)
+		end
 	end,
 	wearSkin = function(plr, s, core, id)
 		sim:wearSkin(plr, core, id)
 		saveSoon(plr, s)
 	end,
 	openCrate = function(plr, s)
-		sim:openCrate(plr)
-		saveSoon(plr, s)
+		if shop(plr) then
+			sim:openCrate(plr)
+			saveSoon(plr, s)
+		end
 	end,
 	equip = function(plr, s, core, slot, id)
 		sim:equip(plr, core, slot, id)
@@ -316,7 +344,7 @@ end)
 -- walk speed. Dashes add to it. Going over the budget snaps them back.
 local function readPosition(plr: Player, p: any, s: Session, dt: number)
 	local r = root(plr)
-	if not r or os.clock() - s.placed < 0.35 then
+	if not r then
 		return
 	end
 	local walk = sim:walkSpeed(p)
@@ -324,8 +352,15 @@ local function readPosition(plr: Player, p: any, s: Session, dt: number)
 	if humanoid and humanoid.WalkSpeed ~= walk then
 		humanoid.WalkSpeed = walk
 	end
-	s.slack = math.min(s.slack + math.max(walk, 10) * 1.25 * dt, 45)
+	if s.slack < 60 then -- enough to catch up after 3 seconds of silence
+		local speed = math.max(walk, 10) * 1.25 + (if os.clock() < s.pullUntil then s.pull else 0)
+		s.slack = math.min(60, s.slack + speed * dt)
+	end
 	local x, z = r.Position.X, r.Position.Z
+	local since = os.clock() - s.placed
+	if since < 0.1 or since < s.settle and (x - p.x) ^ 2 + (z - p.z) ^ 2 > 8 ^ 2 then
+		return -- still on the way to where we put them
+	end
 	if x ~= x or z ~= z or r.Position.Y ~= r.Position.Y then -- not a number: every check below would let it through
 		putAt(plr, p.x, p.z)
 		return
@@ -340,17 +375,26 @@ local function readPosition(plr: Player, p: any, s: Session, dt: number)
 end
 
 local function sendSnapshot()
-	local count = math.min(sim.enemyCount, 90)
-	if count <= 0 then
-		return
+	-- 10 bytes per enemy after a time stamp. Unreliable remotes drop anything over 900 bytes, so big crowds travel in parts.
+	local left = sim.enemyCount
+	local b, at, size
+	local function finish()
+		for plr, s in sessions do
+			if s.ready then
+				snap:FireClient(plr, b)
+			end
+		end
 	end
-	-- 10 bytes per enemy keeps 60 enemies under the unreliable remote size limit.
-	local b = buffer.create(count * 10)
-	local at = 0
 	for _, e in sim.enemies do
-		if at >= count * 10 then
+		if left <= 0 then
 			break
 		end
+		if not b then
+			size = 4 + math.min(left, 80) * 10
+			b, at = buffer.create(size), 4
+			buffer.writeu32(b, 0, math.floor(sim.time * 1000) % 4294967296)
+		end
+		left -= 1
 		buffer.writeu16(b, at, e.id)
 		buffer.writei16(b, at + 2, math.round(e.x * 100))
 		buffer.writei16(b, at + 4, math.round(e.z * 100))
@@ -365,8 +409,14 @@ local function sendSnapshot()
 		local cold = if sim:isFrozen(e) then math.ceil((e.frozenUntil - sim.time) * 5) else math.ceil(e.chill / 100 * 15)
 		buffer.writeu8(b, at + 9, burn + math.clamp(cold, 0, 15) * 16)
 		at += 10
+		if at >= size then
+			finish()
+			b = nil
+		end
 	end
-	snap:FireAllClients(b)
+	if b then
+		finish() -- fewer than counted; the rest is zeros, which is nobody
+	end
 end
 
 for _, plr in Players:GetPlayers() do

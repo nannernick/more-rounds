@@ -234,13 +234,14 @@ local function arcade(l: any)
 		end
 		local zone = Game.zone(chapter)
 		local tone = if nightmare then BAD else hex(zone.color)
+		l.y = Draw.top -- clear of Roblox's own buttons
 		l:panel(8, 8, 122, 34, 60, tone, tone:Lerp(INK, 0.86))
 		l:text(`CHAPTER {chapter}`, 69, 14, 66, TEXT, { align = "c" })
 		l:text(zone.short, 69, 27, 66, tone, { align = "c" })
 		for _, dir in { -1, 1 } do
 			local can = chapter + dir >= 1 and chapter + dir <= best + 1
 			local ax = if dir < 0 then 17 else 121
-			local over, click = button(if dir < 0 then "chapterDown" else "chapterUp", ax - 9, 8, 18, 34)
+			local over, click = button(if dir < 0 then "chapterDown" else "chapterUp", ax - 9, 8 + Draw.top, 18, 34)
 			l:sprite("arrow", ax, 25, 67, { rot = if dir < 0 then 90 else -90, scale = if over and can then 2 else 1.5, tint = if can then (if over then WHITE else tone) else hex("#3a3448") })
 			if click then
 				if can then
@@ -253,7 +254,7 @@ local function arcade(l: any)
 			end
 		end
 		local open = chapter <= best
-		local over, click = button("nightmare", 8, 46, 122, 17)
+		local over, click = button("nightmare", 8, 46 + Draw.top, 122, 17)
 		l:panel(8, 46, 122, 17, 60, if nightmare then BAD elseif over and open then WHITE else hex("#4a3f6b"), if nightmare then hex("#4a0a18") else hex("#1d182a"))
 		l:text(if nightmare then "NIGHTMARE: ON" elseif open then "NIGHTMARE: OFF" elseif over then "BEAT CHAPTER FIRST" else "NIGHTMARE: LOCKED", 69, 51, 66, if nightmare then hex("#ff8a96") elseif open then TEXT else hex("#6d6486"), { align = "c" })
 		if click then
@@ -268,6 +269,7 @@ local function arcade(l: any)
 			l:sprite("ticket", 19, 74, 66)
 			l:text(`{Game.Progress.tickets(data)}`, 33, 70, 66, hex("#ff8ad0"))
 		end
+		l.y = 0
 	end
 	if not inserted then
 		local bx, by = w - 74, 8

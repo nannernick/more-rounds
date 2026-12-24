@@ -41,7 +41,7 @@ local function drawCards(l: any)
 	if Game.menuOpen then
 		return
 	end
-	local y, limit = 34, Draw.height - 78
+	local y, limit = math.max(34, Draw.top), Draw.height - 78
 	for i = #cards, 1, -1 do
 		local c = cards[i]
 		c.age += dt
