@@ -55,6 +55,7 @@ return function(Sim: any)
 		p.partStats = self.defs.Parts.total(p.progress, p.core)
 		local s = {} :: any
 		s.dashes = 1 + self:has(p, "Energy")
+		s.recharge = self.T.DashRecharge / (1 + 0.2 * self:has(p, "Energy"))
 		p.maxHp = 100
 		if p.core then
 			local c = self.defs.Cores[p.core]
@@ -83,19 +84,20 @@ return function(Sim: any)
 			s.interval /= self:bonus(p, "rate")
 			s.pierce += self:part(p, "pierce")
 			if s.heat then
-				s.heat /= self:bonus(p, "reload")
+				s.cool, s.overheat = self.T.HeatCool * self:bonus(p, "reload"), self.T.OverheatTime / self:bonus(p, "reload")
 			else
 				s.reload /= self:bonus(p, "reload")
 			end
 			local barrel, slugs, drum = self:has(p, "Barrel"), self:has(p, "Slugs"), 1 + 0.4 * self:has(p, "Mag") + self:part(p, "ammo")
 			-- Sawn Barrel is worth the same to a shotgun and a rifle: the total goes up 20% per level, split over more bullets.
-			s.damage *= (1 + 0.3 * slugs) * (1 + 0.05 * p.over.Power) * s.pellets * (1 + 0.2 * barrel) / (s.pellets + barrel)
+			s.damage *= (1 + 0.3 * slugs) * s.pellets * (1 + 0.2 * barrel) / (s.pellets + barrel)
 			s.interval *= 1.08 ^ slugs / (1 + 0.25 * self:has(p, "Trigger"))
 			s.pellets += barrel
 			if s.spread < 6 * barrel then
 				s.spread = 6 * barrel
 			end
 			s.pierce += self:has(p, "Drill")
+			s.through = 0.1 * self:has(p, "Drill") + self:part(p, "through")
 			if s.heat then
 				s.heat /= drum
 			else
@@ -505,6 +507,9 @@ return function(Sim: any)
 				return
 			end
 		end
+		if item.id == "Repair" and p.hp >= p.maxHp then
+			return
+		end
 		p.scrap -= item.price
 		p.shop[item.id] = true
 		p.dirty = true
@@ -653,6 +658,10 @@ return function(Sim: any)
 		p.hp = p.maxHp * self.T.ReviveHp
 		p.safeUntil = self.time + 1.5
 		p.dirty = true
+		if p.stats.mag then
+			p.ammo, p.reloadAt, p.power = p.stats.mag, nil, false
+			self:sendAmmo(p)
+		end
 		self.emit("up", { key = p.key })
 	end
 
@@ -665,7 +674,7 @@ return function(Sim: any)
 			return
 		end
 		if self.time < p.lockUntil then
-			amount *= 0.5
+			amount *= self.defs.Cores.Steel.ability.taken
 		end
 		p.hp -= amount
 		p.safeUntil = self.time + self.T.HitInvuln
@@ -729,13 +738,13 @@ return function(Sim: any)
 			local rate = self:fireRate(p)
 			p.fireTokens = math.min(math.max(2, 0.35 * rate), p.fireTokens + dt * rate)
 			if p.dashes < p.stats.dashes then
-				p.dashes = math.min(p.stats.dashes, p.dashes + dt / T.DashRecharge)
+				p.dashes = math.min(p.stats.dashes, p.dashes + dt / p.stats.recharge)
 			end
 			if p.reloadAt and self.time - p.reloadAt >= p.stats.reload then
 				p.ammo, p.reloadAt, p.power = p.stats.mag, nil, false
 			end
 			if p.heat > 0 and self.time - p.lastShot > T.HeatCoolDelay then
-				p.heat = math.max(0, p.heat - T.HeatCool * dt)
+				p.heat = math.max(0, p.heat - (p.stats.cool or T.HeatCool) * dt)
 			end
 			if p.down then
 				local helped = false

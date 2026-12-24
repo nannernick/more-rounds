@@ -39,6 +39,10 @@ return function(Sim: any)
 			return
 		end
 		if p then
+			amount *= 1 + 0.05 * p.over.Power
+			if p.unique == "Winter" and self:isFrozen(e) then
+				amount *= 1.3
+			end
 			local crit = 0.12 * self:has(p, "Coin") + self:part(p, "crit")
 			if crit > 0 and kind ~= "burn" and self:rand() < crit then
 				amount *= 2.5
@@ -105,7 +109,7 @@ return function(Sim: any)
 		local x, z = e.x, e.z
 		-- Chain reactions are delayed slightly: it looks better and can't recurse.
 		if self:has(p, "Keg") > 0 then
-			local dmg = math.min(140, 10 + e.maxHp * 0.25 * self:has(p, "Keg"))
+			local dmg = e.maxHp * 0.15 * self:has(p, "Keg")
 			self:after(0.08, function()
 				self:explode(x, z, 8, dmg, p, "boom")
 			end)
@@ -114,7 +118,7 @@ return function(Sim: any)
 			for _, o in self:enemiesNear(x, z, 12) do
 				self:burn(o, e.burn, p)
 			end
-			self.emit("ring", { x = x, z = z, r = 9, style = "Fire" })
+			self.emit("ring", { x = x, z = z, r = 12, style = "Fire" })
 		end
 		if self:isFrozen(e) and p.unique == "Casket" then
 			for _ = 1, 2 do
@@ -290,7 +294,12 @@ return function(Sim: any)
 		if e.chill >= 100 then
 			e.chill = 0
 			-- The boss shrugs off a freeze quickly.
-			e.frozenUntil = self.time + (if e.boss then 0.6 else self.T.FreezeTime + (if p and p.unique == "Winter" then 1 else 0))
+			e.frozenUntil = self.time + (if e.boss then 0.6 else self.T.FreezeTime) + (if p and p.unique == "Winter" then 1 else 0)
+			if e.boss and p and p.unique == "Casket" then
+				for _ = 1, 2 do
+					self:ghost(e.x, e.z, p)
+				end
+			end
 			if p and p.unique == "Winter" then
 				self.emit("ring", { x = e.x, z = e.z, r = 11, style = "Frost" })
 				for _, o in self:enemiesNear(e.x, e.z, 11) do
@@ -302,7 +311,8 @@ return function(Sim: any)
 		end
 	end
 
-	function Sim:chain(from: any, targets: number, dmg: number, p: any, kind: string)
+	-- Returns how many it reached. each: also called on everyone it jumps to.
+	function Sim:chain(from: any, targets: number, dmg: number, p: any, kind: string, each: ((any) -> ())?): number
 		local hit, points, at = { [from.id] = true }, { from.x, from.z }, from
 		for _ = 1, targets do
 			local best, bestD = nil, self.T.ChainRange
@@ -321,11 +331,15 @@ return function(Sim: any)
 			table.insert(points, best.x)
 			table.insert(points, best.z)
 			at = best
+			if each then
+				each(best)
+			end
 			self:damage(best, dmg, p, kind)
 		end
 		if #points > 2 then
 			self.emit("arc", { points = points, style = kind })
 		end
+		return #points / 2 - 1
 	end
 
 	-- Secondaries call this so every weapon matches your core.
@@ -366,8 +380,13 @@ return function(Sim: any)
 			if self.time < p.overheatUntil - 0.15 then
 				return
 			end
+			-- Lockdown counts as fully hot.
+			local hot = if self.time < p.lockUntil then 1 else math.min(1, p.heat / 100)
 			if p.unique == "RedHot" then
-				bonus = 1 + math.min(1, p.heat / 100)
+				bonus = 1 + hot
+			end
+			if hot > 2 / 3 then
+				bonus *= self:lastThird(p)
 			end
 			if self.time >= p.lockUntil then
 				p.heat += s.heat
@@ -386,7 +405,7 @@ return function(Sim: any)
 				self:sendAmmo(p)
 				return
 			end
-			bonus = if p.power then T.PerfectBonus else 1
+			bonus = (if p.power then T.PerfectBonus else 1) * (if p.ammo <= s.mag / 3 then self:lastThird(p) else 1)
 			p.ammo -= 1
 			if p.ammo <= 0 then
 				self:startReload(p)
@@ -404,6 +423,16 @@ return function(Sim: any)
 				p.shots[id] = nil
 			end
 		end
+	end
+
+	-- What bigger magazines add to their last third, or to a gun that is nearly too hot.
+	function Sim:lastThird(p: any): number
+		return 1 + 0.25 * self:has(p, "Mag") + self:part(p, "last")
+	end
+
+	-- Bonus for hitting someone from this far away.
+	function Sim:upClose(p: any, d: number): number
+		return if d < 12 then 1 + 0.4 * self:has(p, "Knuckles") + self:part(p, "close") else 1
 	end
 
 	-- Nocturne's price for a shot. Returns the damage multiplier it bought.
@@ -434,7 +463,7 @@ return function(Sim: any)
 			self:explode(p.x, p.z, 18, 160 * self:flat(), p, "boom")
 		else
 			p.heat = 0
-			p.overheatUntil = self.time + self.T.OverheatTime
+			p.overheatUntil = self.time + p.stats.overheat
 		end
 	end
 
@@ -480,13 +509,12 @@ return function(Sim: any)
 			self:popBarrel(e, p)
 			return
 		end
-		self:bulletHit(p, e, s.damage * shot.bonus, travelled, s)
+		-- Drill Bits: every enemy it already went through makes the bullet hit harder.
+		self:bulletHit(p, e, s.damage * shot.bonus * (1 + s.through * (#hits - 1)), travelled, s)
 	end
 
 	function Sim:bulletHit(p: any, e: any, dmg: number, travelled: number, s: any)
-		if travelled < 14 then
-			dmg *= 1 + 0.4 * self:has(p, "Knuckles") + self:part(p, "close")
-		end
+		dmg *= self:upClose(p, travelled)
 		if p.core == "Fire" then
 			self:burn(e, s.burn, p)
 		elseif p.core == "Frost" then
@@ -504,7 +532,10 @@ return function(Sim: any)
 			p.hitCount += 1
 			if self.time < p.overcharge or p.hitCount >= s.chainEvery then
 				p.hitCount = 0
-				self:chain(e, self.defs.Cores.Storm.chainTargets, dmg * (if p.unique == "Railgun" then 0.4 else 1.2), p, "shock")
+				local power = dmg * (if p.unique == "Railgun" then 0.4 else 1.2)
+				if self:chain(e, self.defs.Cores.Storm.chainTargets, power, p, "shock") == 0 then
+					self:damage(e, power * 0.35, p, "shock") -- nobody to jump to, so it jumps back
+				end
 			end
 		end
 		if p.unique == "Colony" then
@@ -515,7 +546,11 @@ return function(Sim: any)
 			end
 		end
 		if self:has(p, "Fork") > 0 then
-			self:chain(e, self:has(p, "Fork"), dmg * 0.4, p, "hit")
+			self:chain(e, self:has(p, "Fork"), dmg * 0.4, p, "hit", if p.core == "Fire" then function(o)
+				self:burn(o, s.burn * 0.4, p)
+			end elseif p.core == "Frost" then function(o)
+				self:chill(o, self.defs.Cores.Frost.chill * 0.4, p)
+			end else nil)
 		end
 		self:damage(e, dmg, p, "hit")
 	end
@@ -538,7 +573,7 @@ return function(Sim: any)
 		if self:has(p, "Boots") > 0 then
 			for _, e in self:enemiesNear(p.x, p.z, reach + 4) do
 				if self.Geo.distToSeg(e.x, e.z, p.x, p.z, x2, z2) < e.radius + 3 then
-					self:damage(e, 50 * self:flat() * self:has(p, "Boots"), p, "boom")
+					self:damage(e, 50 * self:flat() * self:has(p, "Boots") * self:upClose(p, 0), p, "boom")
 				end
 			end
 		end
@@ -672,7 +707,7 @@ return function(Sim: any)
 					if not e.boss then
 						e.x, e.z = self.Geo.resolve(e.x + ex / el * w.knock, e.z + ez / el * w.knock, e.radius, self.boxes, self.T.Half)
 					end
-					self:damage(e, w.damage * self:flat(), p, "boom")
+					self:damage(e, w.damage * self:flat() * self:upClose(p, el - e.radius), p, "boom")
 					if not e.dead then
 						self:applyElement(e, p, 2)
 					end

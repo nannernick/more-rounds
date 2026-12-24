@@ -649,12 +649,17 @@ for _, id in defs.Items.Order do
 	end
 end
 sim:recompute(p)
-local dmg = p.stats.damage
+p.levels.Coin = 0 -- no lucky hits while measuring
+e = dummy(sim, 20, 0)
+sim:damage(e, 100, p, "hit")
 p.choices = {}
 sim:addChoice(p, "item")
 check("with everything maxed you are offered an overclock", p.choices[1].kind == "overclock")
+hp = e.hp
 sim:pickItem(1, 1)
-check("which makes you stronger", p.stats.damage > dmg)
+p.levels.Coin = 0
+sim:damage(e, 100, p, "boom")
+check("which adds 5% to every kind of damage", math.abs(hp - e.hp - 105) < 1e-6)
 for n = 1, 20 do
 	local s = setup("Fire")
 	s.rngState, s.floor = n * 7919, 2
@@ -754,6 +759,160 @@ for id, w in defs.Secondaries do
 		check(id .. " explains itself", #w.stats >= 2 and #w.desc > 10)
 	end
 end
+
+-- Cards say what the code does
+local Items = defs.Items
+local function says(text: string, value: number, what: string)
+	check(`the card is right about {what}: {text}`, text:find(`{math.round(value * 10) / 10}`, 1, true))
+end
+for level = 1, Items.MaxLevel do
+	local _, bare = setup("Storm")
+	for id, stat in { Slugs = { "damage", 1 }, Trigger = { "interval", -1 }, Mag = { "heat", -1 }, Drill = { "through", 0 }, Energy = { "recharge", -1 } } do
+		local core = if id == "Mag" then "Steel" else "Storm" -- magazines round to whole bullets, heat does not
+		local _, with = setup(core, { [id] = level })
+		local _, bare = setup(core)
+		local key, sign = stat[1], stat[2]
+		local value = if sign == 0 then with.stats[key] elseif sign > 0 then with.stats[key] / bare.stats[key] - 1 else bare.stats[key] / with.stats[key] - 1
+		local line = Items[id].stats[level]
+		says(if id == "Drill" or id == "Energy" then line[2] else line[1], math.round(value * 100), id)
+	end
+	local s, w = setup("Storm", { Barrel = level })
+	check("Sawn Barrel adds bullets and total damage", w.stats.pellets == 1 + level and math.abs(w.stats.pellets * w.stats.damage / bare.stats.damage - 1 - 0.2 * level) < 1e-6)
+	says(Items.Barrel.stats[level][2], 20 * level, "Barrel")
+	s, w = setup("Storm", { Plate = level })
+	says(Items.Plate.stats[level][1], w.maxHp - bare.maxHp, "Plate")
+	-- damage and healing, measured
+	s, w = setup("Storm", { Boots = level })
+	local foe = dummy(s, 6, 0)
+	s:dash(1, 1, 0)
+	says(Items.Boots.stats[level][1], 5000 - foe.hp, "Boots")
+	s, w = setup("Storm", { Knuckles = level })
+	foe = dummy(s, 6, 0)
+	s:bulletHit(w, foe, 100, 11, w.stats)
+	says(Items.Knuckles.stats[level][1], 5000 - foe.hp - 100, "Knuckles")
+	foe.hp = 5000
+	s:bulletHit(w, foe, 100, 13, w.stats)
+	check("and Brass Knuckles do nothing further out", foe.hp == 4900)
+	s, w = setup("Storm", { Knuckles = level, Boots = 1 })
+	foe = dummy(s, 6, 0)
+	s:dash(1, 1, 0)
+	check("they count for dashes", math.abs(5000 - foe.hp - 50 * (1 + 0.4 * level)) < 1e-6)
+	s, w = setup("Storm", { Keg = level })
+	foe = dummy(s, 6, 0)
+	local victim = dummy(s, 9, 0)
+	victim.maxHp = 1000
+	s:kill(victim, w)
+	wait(s, 0.15)
+	says(Items.Keg.stats[level][1], (5000 - foe.hp) / 10, "Keg")
+	s, w = setup("Storm", { Fang = level })
+	w.hp = 50
+	s:kill(dummy(s, 9, 0), w)
+	says(Items.Fang.stats[level][1], w.hp - 50, "Fang")
+	s, w = setup("Storm", { Tags = level })
+	w.abilityAt = 100
+	s:kill(dummy(s, 9, 0), w)
+	says(Items.Tags.stats[level][1], 100 - w.abilityAt, "Tags")
+	s, w = setup("Storm", { Fork = level })
+	foe = dummy(s, 6, 0)
+	local reached = 0
+	for i = 1, 5 do
+		dummy(s, 6 + i * 6, 0)
+	end
+	s:bulletHit(w, foe, 100, 20, w.stats)
+	for _, o in s.enemies do
+		reached += if o ~= foe and math.abs(5000 - o.hp - 40) < 1e-6 then 1 else 0
+	end
+	says(Items.Fork.stats[level][1], reached, "Fork")
+	s, w = setup("Storm", { Drone = level })
+	dummy(s, 20, 0)
+	w.damageDone = 0
+	wait(s, 15)
+	check("Scrap Drone shoots as often as it says", math.abs(w.damageDone / 15 / 16 - level / 0.75) < 0.35)
+	s, w = setup("Storm", { Spinner = level })
+	w.secondary = "Blast"
+	says(Items.Spinner.stats[level][1], math.round((1 - s:secondaryCooldown(w) / defs.Secondaries.Blast.cooldown) * 100), "Spinner")
+end
+
+-- Synergies
+sim, p = setup("Frost", { Drill = 3 })
+local line = { dummy(sim, 10, 0), dummy(sim, 18, 0) }
+sim:fire(1, 1, 0, 0, 0)
+wait(sim, 0.4)
+sim:claimHit(1, 1, 1, line[1].id)
+sim:claimHit(1, 1, 1, line[2].id)
+check("Drill Bits hit the second one harder", math.abs((5000 - line[2].hp) / (5000 - line[1].hp) - 1.3) < 1e-6)
+sim, p = setup("Fire", { Fork = 1 })
+line = { dummy(sim, 10, 0), dummy(sim, 18, 0) }
+sim:bulletHit(p, line[1], 10, 20, p.stats)
+check("Tuning Fork spreads fire", line[2].burn > 0 and line[2].burn < line[1].burn)
+sim, p = setup("Storm", { Mag = 1 })
+p.ammo = p.stats.mag
+sim:fire(1, 1, 0, 0, 0)
+p.ammo, p.fireTokens = 5, 2
+sim:fire(1, 2, 0, 0, 0)
+check("Drum Mag pays off in the last third", p.shots[1].bonus == 1 and p.shots[2].bonus == 1.25)
+sim, p = setup("Steel", { Mag = 1 }, "RedHot")
+sim:fire(1, 1, 0, 0, 0)
+sim:ability(1)
+p.fireTokens = 2
+sim:fire(1, 2, 0, 0, 0)
+check("a gun near its limit counts too, and Lockdown is fully hot", p.shots[1].bonus == 1 and p.shots[2].bonus == 2 * 1.25)
+sim, p = setup("Storm")
+e = dummy(sim, 20, 0)
+for _ = 1, 4 do
+	sim:bulletHit(p, e, 10, 20, p.stats)
+end
+check("Volt's 4th hit jumps back when there is only one target", math.abs(5000 - e.hp - 44.2) < 1e-6)
+sim, p = setup("Frost", nil, "Casket")
+e = dummy(sim, 20, 0)
+e.boss = true
+sim:chill(e, 300, p)
+wait(sim, 0.8)
+check("Open Casket works on bosses", 5000 - e.hp == 140)
+sim, p = setup("Frost", nil, "Winter")
+e = dummy(sim, 20, 0)
+sim:chill(e, 100, p)
+sim:damage(e, 100, p, "hit")
+check("Dead Winter hurts the frozen more and holds them longer", math.abs(5000 - e.hp - 130) < 1e-6 and e.frozenUntil - sim.time > defs.Tuning.FreezeTime + 0.9)
+
+-- Down and up again, and spending on nothing
+sim, p = setup("Storm")
+p.ammo = 0
+sim:startReload(p)
+sim:hurt(p, 999, 0, 0)
+check("going down stops the reload", p.down and p.reloadAt == nil)
+sim:heal(p, 50)
+check("nothing heals you while you are down", p.hp == 0)
+sim:revive(p)
+check("you get up with a full magazine", not p.down and p.ammo == p.stats.mag)
+sim.phase, sim.room.kind, p.hp, p.scrap, p.x = "clear", "shop", p.maxHp, 50, 3
+local meat
+for i, item in defs.Run.Shop do
+	meat = if item.id == "Repair" then i else meat
+end
+sim:buy(1, meat)
+check("no paying for a heal at full health", p.scrap == 50 and not p.shop.Repair)
+p.hp = 10
+sim:buy(1, meat)
+check("it works when you are hurt", p.scrap < 50 and p.hp == 10 + p.maxHp * 0.5)
+
+-- Two players with the same effect keep their own credit
+sim, p = setup("Fire", { Fang = 1 })
+q = sim:addPlayer(2, "b")
+sim.phase = "clear"
+sim:selectCore(2, "Fire")
+sim.phase = "combat"
+q.x, q.z = 0, 5
+e = dummy(sim, 20, 0)
+e.hp, p.hp, q.hp = 5, 50, 50
+sim:burn(e, 1, p)
+sim:burn(e, 5, q)
+wait(sim, 0.7)
+check("a burn kill belongs to whoever lit it last", e.dead and q.kills == 1 and p.kills == 0 and p.hp == 50)
+sim:burn(dummy(sim, 20, 0), 5, q)
+sim:removePlayer(2)
+wait(sim, 1)
+check("fires keep burning after their owner leaves", next(sim.enemies) ~= nil)
 
 -- Every zone points at things that exist.
 local artText = require("@lune/fs").readFile("src/client/Art.luau")

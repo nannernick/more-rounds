@@ -902,7 +902,7 @@ RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, 
 		Bullets.pending = {}
 	end
 	local max = Game.state and Game.state.stats.dashes or 1
-	Hud.dashes = math.min(max, Hud.dashes + dt / T.DashRecharge)
+	Hud.dashes = math.min(max, Hud.dashes + dt / (Game.state and Game.state.stats.recharge or T.DashRecharge))
 
 	worldLayer:clear()
 	hudLayer:clear()

@@ -715,6 +715,7 @@ local function shop(l: any)
 				blocked = blocked and it.level >= Game.Items.MaxLevel
 			end
 		end
+		blocked = blocked or item.id == "Repair" and s.hp >= s.maxHp
 		local can = not sold and not blocked and s.scrap >= item.price
 		local x = cx - 206 + (i - 1) * 104
 		local _, click, y = card(l, "shop" .. i, x, 70, 100, 126, if can then GOLD else hex("#4a3f6b"), i * 0.04)

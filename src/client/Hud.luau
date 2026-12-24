@@ -244,7 +244,7 @@ local function drawGun(l: any, alpha: number)
 	local by = y + h - 17
 	if s.stats.heat then
 		local hot = now < Gun.overheatUntil
-		local frac = if hot then (Gun.overheatUntil - now) / Game.Tuning.OverheatTime else Gun.heat / 100
+		local frac = if hot then (Gun.overheatUntil - now) / Game.state.stats.overheat else Gun.heat / 100
 		local c = if hot then (if math.floor(now * 10) % 2 == 0 then BAD else hex("#ffb0b8")) else GOLD:Lerp(BAD, math.clamp(frac, 0, 1))
 		bar(l, x + 7, by + 7, w - 14, 6, math.clamp(frac, 0, 1), c, 22, alpha)
 		for i = 1, 3 do
@@ -605,7 +605,7 @@ function Hud.draw(l: any)
 		l:rect(x, y, bw, bh, hex("#332b42"), 87)
 		if s.stats.heat then
 			local hot = now < Gun.overheatUntil
-			local frac = if hot then (Gun.overheatUntil - now) / T.OverheatTime else math.clamp(Gun.heat / 100, 0, 1)
+			local frac = if hot then (Gun.overheatUntil - now) / Game.state.stats.overheat else math.clamp(Gun.heat / 100, 0, 1)
 			l:rect(x, y, bw * frac, 4, if hot then (if math.floor(now * 10) % 2 == 0 then BAD else TEXT) else GOLD:Lerp(BAD, frac), 88)
 		elseif at then
 			l:rect(x + bw * T.PerfectFrom, y, bw * (T.PerfectTo - T.PerfectFrom), bh, if Gun.jammed then DIM else GOLD, 88)

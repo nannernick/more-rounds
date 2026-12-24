@@ -291,8 +291,14 @@ local function report(label: string, cores: { string }, skill: number, options: 
 	print(`{label}: won {wins}/{RUNS}, avg floor {string.format("%.1f", floors / RUNS)}, best {maxFloor}, winning time {wins > 0 and math.round(winTime / wins) or 0}s, max enemies {maxE}, floor secs {table.concat(times, " ")}, scrap per floor {table.concat(scrap, " ")}`)
 end
 
-local only = process.args[2] -- lune run tests/run.luau 12 zones | cores
-if only ~= "zones" then
+local only = process.args[2] -- lune run tests/run.luau 12 zones | cores | 7 (every character in that chapter)
+local at = tonumber(only)
+if at then
+	for _, core in defs.Cores.Order do
+		report(`{core}, chapter {at}, bot skill 0.9`, { core }, 0.9, { chapter = at, parts = math.clamp(at, 1, 4) })
+	end
+end
+if only ~= "zones" and not at then
 	for _, skill in { 0.35, 0.9 } do
 		for _, core in defs.Cores.Order do
 			report(`{core} solo, bot skill {skill}`, { core }, skill)
@@ -301,7 +307,7 @@ if only ~= "zones" then
 	report("4-player, bot skill 0.6", { "Fire", "Frost", "Storm", "Steel" }, 0.6)
 	report("4-player with Blood, bot skill 0.6", { "Blood", "Frost", "Storm", "Blood" }, 0.6)
 end
-if only ~= "cores" then
+if only ~= "cores" and not at then
 	-- every zone, geared the way a player who got there would be
 	for chapter, core in { "Storm", "Fire", "Frost", "Storm", "Blood", "Frost", "Steel", "Blood" } do
 		report(`{core}, chapter {chapter} {defs.Zones[chapter].short}, bot skill 0.9`, { core }, 0.9, { chapter = chapter, parts = math.clamp(chapter, 1, 4) })

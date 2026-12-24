@@ -11,7 +11,7 @@ return {
 	},
 	Storm = {
 		name = "VOLT", color = "#b78bff", tagline = "Nobody has seen the face.",
-		gun = "ARC RIFLE", gunDesc = "Fast fire, every 4th hit chains", element = "SHOCKS A NEARBY ENEMY TOO",
+		gun = "ARC RIFLE", gunDesc = "Every 4th hit chains, or jumps back if nobody is near", element = "SHOCKS A NEARBY ENEMY TOO",
 		hp = 90, walk = 21,
 		damage = 11, interval = 0.11, pellets = 1, spread = 0, jitter = 4, range = 46, speed = 125, pierce = 0,
 		mag = 36, reload = 1.35, chainEvery = 4, chainTargets = 2,
@@ -28,10 +28,10 @@ return {
 	Steel = {
 		name = "TETANUS", color = "#e0913f", tagline = "Rusty. Do not touch.",
 		gun = "BIG REGRET", gunDesc = "Minigun. No reload, but it overheats", element = "HITS A LITTLE HARDER",
-		hp = 145, walk = 17.5,
-		damage = 10, interval = 0.075, pellets = 1, spread = 0, jitter = 7, range = 48, speed = 120, pierce = 0,
+		hp = 155, walk = 18.5,
+		damage = 11, interval = 0.075, pellets = 1, spread = 0, jitter = 7, range = 48, speed = 120, pierce = 0,
 		heat = 1.6,
-		ability = { name = "LOCKDOWN", desc = "Become a turret: huge fire rate, no heat, half damage", cooldown = 13, duration = 4 },
+		ability = { name = "LOCKDOWN", desc = "Stand still, fire like mad, no heat, and shrug off most of what hits you", cooldown = 13, duration = 4, taken = 0.4 },
 	},
 	Blood = {
 		name = "NOCTURNE", color = "#ff3a5a", tagline = "Pays in blood.",
