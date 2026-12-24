@@ -75,6 +75,7 @@ function Gun.step(dt: number, firing: boolean): boolean
 	local s, now = Game.state.stats, Clock.now()
 	if Gun.reloadAt and now - Gun.reloadAt >= s.reload then
 		Gun.ammo, Gun.reloadAt, Gun.power = s.mag, nil, false
+		Sfx.play("loaded")
 	end
 	local locked = Game.left(Game.state.lock) > 0
 	if locked then

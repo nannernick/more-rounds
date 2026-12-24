@@ -21,14 +21,14 @@ local KEYS: { [string]: string } = {
 	Space = "dash", LeftShift = "dash", ButtonA = "dash", ButtonL2 = "dash",
 	Q = "ability", ButtonL1 = "ability", E = "secondary", ButtonR1 = "secondary",
 	R = "reload", ButtonB = "reload", F = "interact", ButtonX = "interact",
-	One = "pick1", Two = "pick2", Three = "pick3", Four = "pick4", Five = "pick5", P = "pause", Tab = "pause", ButtonY = "pause",
+	One = "pick1", Two = "pick2", Three = "pick3", Four = "pick4", Five = "pick5", T = "taunt", DPadUp = "taunt", P = "pause", Tab = "pause", ButtonY = "pause",
 }
 local mouseDown, triggerDown = false, false
 -- Shown on the controls page: { action, keyboard, gamepad, touch }
 Input.guide = {
 	{ "MOVE", "WASD", "LEFT STICK", "LEFT THUMB" }, { "AIM", "MOUSE", "RIGHT STICK", "RIGHT THUMB" }, { "SHOOT", "LEFT CLICK", "R2 OR AIM", "AIM" },
 	{ "DASH", "SPACE / SHIFT", "A OR L2", "DASH" }, { "ABILITY", "Q", "LB", "Q" }, { "SECONDARY", "E / RIGHT CLICK", "RB", "E" },
-	{ "RELOAD", "R", "B", "R" }, { "INTERACT", "F", "X", "GRAB" }, { "PAUSE", "P / TAB", "Y", "II" },
+	{ "RELOAD", "R", "B", "R" }, { "INTERACT", "F", "X", "GRAB" }, { "TAUNT", "T", "D-PAD UP", "-" }, { "PAUSE", "P / TAB", "Y", "II" },
 }
 local aimTouch: InputObject? = nil
 local menuTouch: InputObject? = nil

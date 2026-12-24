@@ -5,7 +5,7 @@ local Input = require(script.Parent.Input)
 local Sfx = require(script.Parent.Sfx)
 local Settings = require(script.Parent.Settings)
 local Clock = require(script.Parent.Clock)
-local Hud = require(script.Parent.Hud)
+local GunArt = require(script.Parent.GunArt)
 local World = require(script.Parent.World)
 local Options = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Options"))
 local hex = Draw.hex
@@ -83,7 +83,7 @@ local switchedAt = -9
 local function cycle(by: number)
 	selected += by
 	switchedAt = os.clock()
-	Sfx.play("coin")
+	Sfx.play("switch")
 end
 
 function Menu.selected(): string
@@ -177,7 +177,7 @@ local function arcade(l: any)
 	else
 		local c, color = Game.Cores[pickId], Game.color(pickId)
 		l:rect(sx, sy, 38, sh, color:Lerp(INK, 0.72), 16)
-		l:sprite(pickId .. "_run", sx + 19, sy + 34, 20, { frame = math.floor(now * 11) % 6 + 1 })
+		l:sprite(pickId .. "_run", sx + 19, sy + 34, 20, { frame = math.floor(now * 13) % 8 + 1 })
 		local y = sy + 3
 		local function lines(text: string, tint: Color3)
 			for _, line in Draw.wrap(text, 114) do
@@ -246,11 +246,16 @@ local function arcade(l: any)
 			end
 		end
 		l:sprite("disc", x, floorY + 3, 26, { sx = 1.5, sy = 0.3, tint = Color3.new(0, 0, 0), alpha = 0.55 })
-		local size = if id == "Fire" or id == "Storm" then 84 else 100
-		local frame, look = math.floor(now * 5) % 4 + 1, Game.loadout(id).core
-		local bodyY = floorY - size / 2 + 6
-		World.portrait(l, id, look, x, bodyY, 28, frame, 3, 1 - slide)
-		l:sprite(id .. "_idle", x, bodyY, 31, { frame = frame, scale = 3, white = true, tint = color, alpha = slide * 0.8 })
+		-- They show off when you pick them, then fidget now and then.
+		local age = now - math.max(switchedAt, 0)
+		local anim, frame = "idle", math.floor(now * 6) % 6 + 1
+		if age < 1.6 then
+			anim, frame = "taunt", math.floor(age * 10) % 8 + 1
+		elseif age % 7 > 5.6 then
+			anim, frame = "quirk", math.floor(age % 7 * 8) % 8 + 1
+		end
+		local size = if id == "Fire" or id == "Storm" then 78 else 84
+		World.body(l, id, anim, frame, Game.loadout(id).core, x, floorY - size / 2 + 6, 28, { scale = 2.4, alpha = 1 - slide, flash = slide * 0.8 })
 		local gx, gy = cx + side + slide * 60 + away, math.floor(top + 162 + math.sin(now * 2) * 3)
 		if Settings.fancy == 1 then
 			l:sprite("glow", gx, gy, 26, { sx = 2.4, sy = 1.7, tint = color, alpha = 0.4 })
@@ -278,7 +283,7 @@ local function arcade(l: any)
 			l:panel(gx - lw / 2, top + 114 - (if over then 1 else 0), lw, 16, 33, if over then WHITE else tone, if over then tone:Lerp(INK, 0.35) else tone:Lerp(INK, 0.7))
 			l:text(label, gx, top + 118 - (if over then 1 else 0), 38, if over then WHITE elseif fresh then GOLD:Lerp(WHITE, beat) else tone:Lerp(WHITE, 0.4 + 0.4 * beat), { align = "c" })
 		end
-		Hud.gun(l, id, Game.loadout(id), gx, gy, 26, { rot = math.sin(now * (if over then 5 else 1.3)) * 4, alpha = 1 - slide, scale = if over then 1.1 else 1 })
+		GunArt.draw(l, id, Game.loadout(id), gx, gy, 26, { rot = math.sin(now * (if over then 5 else 1.3)) * 4, alpha = 1 - slide, scale = if over then 1.1 else 1 })
 		if click then
 			Menu.openParts(id)
 		end
@@ -356,11 +361,11 @@ local function arcade(l: any)
 		local step = if t >= SINKS then 3 elseif t >= LANDS then 2 elseif t >= TOSS then 1 else 0
 		if step > coinStep then
 			coinStep = step
-			Sfx.play(({ "coin", "ui", "insert" })[step])
+			Sfx.play(({ "flip", "clink", "insert" })[step])
 		end
 		if not coinSent and t >= SINKS + 0.26 then
 			coinSent = true
-			Sfx.play("clear")
+			Sfx.play("start")
 			Menu.send("core", inserted, endless)
 		end
 	else
@@ -531,11 +536,10 @@ local function choice(l: any)
 			l:rect(0, 0, Draw.width, Draw.height, INK, 100, math.min(0.72, intro * 3))
 			if intro < 1.02 and intro > 0.42 and now - lastTick > 0.1 then
 				lastTick = now
-				Sfx.play("reload")
+				Sfx.play("rattle")
 			elseif intro >= 1.02 and not burstPlayed then
 				burstPlayed = true
-				Sfx.play("boom")
-				Sfx.play("item")
+				Sfx.play("burst")
 			end
 		end
 		chestIntro(l, intro, GOLD)
@@ -669,9 +673,12 @@ local function shop(l: any)
 			l:text(line, x + 50, y + 58 + k * 10, 120, DIM, { align = "c" })
 		end
 		l:text(if sold then "SOLD OUT" elseif blocked then "CAN'T USE" else `{item.price} SCRAP`, x + 50, y + 110, 120, if can then GOLD elseif sold then DIM else BAD, { align = "c" })
+		if not can and click then
+			Sfx.play("deny")
+		end
 		if can and (click or Menu.key == i) then
 			Menu.send("buy", i)
-			Sfx.play("item")
+			Sfx.play("buy")
 		end
 	end
 	local _, leave, y = card(l, "leave", cx - 50, 212, 100, 22, GOOD, 0.2)
@@ -853,11 +860,11 @@ local function settingsPage(l: any)
 		dragging = nil
 	end
 	for i, o in Options do
-		local y = 28 + i * 23
+		local y = 30 + i * 21
 		local value = Settings[o.id]
 		local x, w = cx + 14, 110
 		local over, click = button((if o.kind == "slider" then "slider" else "toggle") .. o.id, cx - 150, y - 6, 300, 21)
-		l:rect(cx - 150, y - 6, 300, 21, if over then hex("#2c2440") else hex("#1d182a"), 160)
+		l:rect(cx - 150, y - 6, 300, 19, if over then hex("#2c2440") else hex("#1d182a"), 160)
 		l:text(o.name, cx - 142, y + 1, 168, if over then WHITE else TEXT)
 		local new = value
 		if o.kind == "slider" then
@@ -948,7 +955,7 @@ local function partsPage(l: any)
 		l:rect(x + 3, y + i * 10, 216, 1, hex("#2a2338"), 164)
 	end
 	l:sprite("glow", gx, gy, 164, { sx = 2.6, sy = 1.3, tint = color, alpha = 0.45 })
-	Hud.gun(l, core, loadout, gx, gy + math.floor(math.sin(now * 2) * 2), 165, {})
+	GunArt.draw(l, core, loadout, gx, gy + math.floor(math.sin(now * 2) * 2), 165, {})
 	for _, slot in Parts.Slots do
 		local left, up = slot.id == "core" or slot.id == "grip", slot.id == "core" or slot.id == "barrel"
 		local sx, sy = if left then x + 5 else x + 189, if up then y + 5 else y + 59
@@ -957,7 +964,7 @@ local function partsPage(l: any)
 		local over, click = button("slot" .. slot.id, sx, sy, 28, 28)
 		local on = partsSlot == slot.id
 		local edge = if id then Game.rarityColor(data.parts[id]) elseif on then WHITE else hex("#6d6486")
-		local a = Hud.anchor[core][slot.id]
+		local a = GunArt.anchor[core][slot.id]
 		l:line(sx + (if left then 28 else 0), sy + 14, gx + a[1], gy + a[2], 1, if on then WHITE else edge, 170, if on then 0.9 else 0.45)
 		l:panel(sx, sy, 28, 28, 171, if on and math.sin(now * 7) > 0 then WHITE else edge, if over then hex("#2c2440") else nil)
 		if id then
@@ -1009,7 +1016,7 @@ local function partsPage(l: any)
 		end
 		if click and rarity > 0 and not locked then
 			Menu.send("equip", core, partsSlot, if equipped then nil else id)
-			Sfx.play(if equipped then "ui" else "reload")
+			Sfx.play(if equipped then "ui" else "snap")
 		end
 	end
 	l:text(if locked then `{slot.name}: UNLOCKS AT LEVEL {slot.level}` else slot.name, rx, 77, 168, if locked then BAD else TEXT)
@@ -1044,7 +1051,7 @@ local function controlsPage(l: any)
 	local cx = Draw.width / 2
 	local column = if Input.mode == "touch" then 4 elseif Input.mode == "gamepad" then 3 else 2
 	for i, row in Input.guide do
-		local y = 36 + i * 17
+		local y = 36 + i * 16
 		l:rect(cx - 120, y - 4, 240, 15, if i % 2 == 0 then hex("#1d182a") else hex("#262036"), 160)
 		l:text(row[1], cx - 112, y, 168, TEXT)
 		l:text(row[column], cx + 112, y, 168, GOLD, { align = "r" })

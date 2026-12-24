@@ -6,6 +6,10 @@ local View = require(script.Parent.View)
 local Fx = require(script.Parent.Fx)
 local Settings = require(script.Parent.Settings)
 local Clock = require(script.Parent.Clock)
+local Gun = require(script.Parent.Gun)
+local GunArt = require(script.Parent.GunArt)
+local Art = require(script.Parent.Art)
+local Sfx = require(script.Parent.Sfx)
 local hex = Draw.hex
 
 local World = { enemies = {} :: { [number]: any }, boss = nil :: any, actors = {} :: { [any]: any } }
@@ -157,20 +161,34 @@ local GUN: any = {
 	Frost = { feet = 10, hand = 2, out = 9, kick = 5, size = 36, reach = 22 }, Steel = { feet = 10, hand = 0, out = 11, kick = 2, size = 36, reach = 17 },
 }
 
--- How far each animation frame drops the upper body, matching art/characters.py.
-local BOB_IDLE, BOB_RUN = { 0, 0, 1, 1 }, { 0, 1, 0, 0, 1, 0 }
 local HAS_BACK: { [string]: boolean } = { Dragon = true, Phoenix = true, Railgun = true, Blink = true, Casket = true, Winter = true }
 
--- A standing character with their core part's look, for the main screen.
-function World.portrait(l: any, core: string, unique: string?, x: number, y: number, z: number, frame: number, scale: number, alpha: number)
-	local f, bob = math.floor(os.clock() * 6) % 2 + 1, BOB_IDLE[frame] * scale
+-- One character frame with their core part's outfit. o: scale, alpha, flip, white, tint, flash (0-1, in their color)
+function World.body(l: any, core: string, anim: string, frame: number, unique: string?, x: number, y: number, z: number, o: any)
+	local name = `{core}_{anim}`
+	local scale, alpha, flip = o.scale or 1, o.alpha or 1, o.flip or false
+	local bob = Art.Bob[name]
+	local f = math.floor(os.clock() * 6) % 2 + 1
+	local bx, by = 0, 0
+	if bob then
+		bx, by = bob[frame * 2 - 1] * scale * (if flip then -1 else 1), bob[frame * 2] * scale
+	end
 	if unique and HAS_BACK[unique] then
-		l:sprite(`u_{unique}_back`, x, y + bob, z - 1, { frame = f, scale = scale, alpha = alpha })
+		l:sprite(`u_{unique}_back`, x + bx, y + by, z - 1, { frame = f, scale = scale, alpha = alpha, flip = flip })
 	end
-	l:sprite(core .. "_idle", x, y, z, { frame = frame, scale = scale, alpha = alpha })
+	l:sprite(name, x, y, z, { frame = frame, scale = scale, alpha = alpha, flip = flip })
 	if unique then
-		l:sprite(`u_{unique}_body`, x, y + bob, z + 1, { frame = f, scale = scale, alpha = alpha })
+		l:sprite(`u_{unique}_body`, x + bx, y + by, z + 1, { frame = f, scale = scale, alpha = alpha, flip = flip })
 	end
+	if o.flash and o.flash > 0 then
+		l:sprite(name, x, y, z + 4, { frame = frame, scale = scale, flip = flip, white = true, tint = o.tint or Game.color(core), alpha = o.flash })
+	end
+end
+
+function World.taunt(key: any)
+	local a = actor(key)
+	a.tauntAt = Clock.now()
+	Sfx.play("taunt_" .. (Game.cores[key] or "Fire"), if key == Players.LocalPlayer then 1 else 0.6)
 end
 
 function World.drawPlayers(l: any, dt: number)
@@ -209,7 +227,7 @@ function World.drawPlayers(l: any, dt: number)
 				table.remove(a.trail, i)
 			elseif i % 2 == 0 then
 				local tx, ty = View.screen(tr.x, tr.z)
-				l:sprite(core .. "_run", tx, ty + g.feet - size / 2, z - 1, { frame = 2, flip = tr.facing < 0, white = true, tint = Game.color(core), alpha = 0.55 * (1 - t) })
+				l:sprite(core .. "_dash", tx, ty + g.feet - size / 2, z - 1, { flip = tr.facing < 0, white = true, tint = Game.color(core), alpha = 0.55 * (1 - t) })
 			end
 		end
 		Fx.glow(l, x, y + 2, 46, Game.color(core), if mine then 0.3 else 0.2, 9)
@@ -222,11 +240,26 @@ function World.drawPlayers(l: any, dt: number)
 			continue
 		end
 		local moving = a.speed > 3 and not dashing
-		local name = if moving or dashing then core .. "_run" else core .. "_idle"
 		-- Run backwards when moving away from where you aim.
 		local back = (nx - (a.lastX or nx)) * a.facing < -0.01
 		a.lastX = nx
-		local frame = if dashing then 1 elseif moving then (if back then 5 - math.floor(now * 12) % 6 else math.floor(now * 12) % 6) + 1 else math.floor(now * 5) % 4 + 1
+		if moving or dashing or now - a.shotAt < 1 or now - a.hurtAt < 1 or (mine and Gun.reloadAt ~= nil) then
+			a.busyAt = now
+			a.tauntAt = -9
+		end
+		local rest = now - (a.busyAt or now)
+		local taunting = now - (a.tauntAt or -9) < 1.6
+		local anim, frame = "idle", math.floor(now * 6) % 6 + 1
+		if dashing then
+			anim, frame = "dash", math.floor(now * 14) % 2 + 1
+		elseif moving then
+			anim, frame = "run", math.floor(now * 14 * (if back then -1 else 1)) % 8 + 1
+		elseif taunting then
+			anim, frame = "taunt", math.floor((now - a.tauntAt) * 10) % 8 + 1
+		elseif rest > 4 and (rest - 4) % 6 < 1.6 and not Game.menuOpen then -- bored
+			anim, frame = "quirk", math.floor((rest - 4) % 6 * 8) % 8 + 1
+		end
+		local empty = anim == "taunt" or anim == "quirk" -- both hands busy, so the gun is put away
 		if moving and now - a.puffAt > 0.24 then
 			a.puffAt = now
 			Fx.puff(nx - a.facing * 0.5, nz + 2.3, nil, 0.45)
@@ -238,37 +271,36 @@ function World.drawPlayers(l: any, dt: number)
 		local turret = core == "Steel" and a.buff == "lockdown" and now < (a.buffUntil or 0)
 		if turret then
 			local age, left = now - a.buffAt, a.buffUntil - now
-			name = "Steel_turret"
 			frame = if age < 0.08 or left < 0.08 then 4 elseif age < 0.16 or left < 0.16 then 3 else math.floor(now * 6) % 2 + 1
 		end
 		local gx, gy = x + math.cos(a.aim) * (g.out - kick), y + g.hand + math.sin(a.aim) * (g.out - kick) * 0.8 - (if turret then 9 else 0)
 		-- Aiming up tucks the gun behind the body.
 		local gunZ = if math.sin(a.aim) < -0.35 and not turret then z - 3 else z + 2
-		-- Core parts change how you look: pieces behind and in front of the body, moving with its bob.
 		local unique = Game.uniques[plr]
-		local uFrame, flipped = math.floor(now * 6) % 2 + 1, a.facing < 0
+		local flipped = a.facing < 0
 		if not blink then
-			local bob = if name == core .. "_idle" then BOB_IDLE[frame] elseif name == core .. "_run" then BOB_RUN[frame] else 0
-			if unique and not turret and HAS_BACK[unique] then
-				l:sprite(`u_{unique}_back`, x, cy + bob, z - 1, { frame = uFrame, flip = flipped })
+			if turret then
+				l:sprite("Steel_turret", x, cy, z, { frame = frame, flip = flipped })
+			else
+				World.body(l, core, anim, frame, unique, x, cy, z, { flip = flipped, flash = if hurt then 1 else 0, tint = WHITE })
 			end
-			l:sprite(name, x, cy, z, { frame = frame, flip = flipped })
-			if unique and not turret then
-				l:sprite(`u_{unique}_body`, x, cy + bob, z + 1, { frame = uFrame, flip = flipped })
+			if not empty or turret then
+				-- Mirror instead of turning upside down: flipping horizontally plus 180 degrees keeps the grip below.
+				local shot = now - a.shotAt
+				local pose, progress = 1, if mine then Gun.progress() else nil
+				if core == "Steel" then
+					pose = (if shot < 0.25 then math.floor(now * 24) % 3 else 0) + (if shot < 0.05 then 4 else 1)
+				elseif progress then
+					pose = if progress < 0.25 then 3 elseif progress < 0.65 then 4 elseif progress < 0.9 then 5 else 1
+				elseif shot < 0.05 then
+					pose = 2
+				end
+				local tip = if progress and progress < 0.95 then math.sin(progress * math.pi) * 14 else 0
+				GunArt.draw(l, core, if mine then Game.loadout(core) else { core = unique }, gx, gy, gunZ, {
+					frame = pose, flip = flipped, scale = if turret then 0.52 else 0.42, rot = math.deg(a.aim) + (if flipped then 180 + tip else -tip),
+					coreFrame = if core == "Steel" then math.min(7, (if mine then math.floor(Gun.heat / 100 * 6) else 0) + 1) else nil,
+				})
 			end
-			local spin = if core ~= "Steel" then math.floor(now * 9) % 4 + 1 elseif now - a.shotAt < 0.25 then math.floor(now * 24) % 3 + 1 else 1
-			-- Mirror instead of turning upside down: flipping horizontally plus 180 degrees keeps the grip below.
-			local scale, rot = if turret then 1.25 else 1, math.deg(a.aim) + (if flipped then 180 else 0)
-			if unique == "Twin" then -- the second minigun, held behind the first
-				l:sprite("gun_" .. core, gx - math.cos(a.aim) * 3, gy - 6, z - 4, { frame = 4 - spin, scale = scale, flip = flipped, rot = rot })
-			end
-			l:sprite("gun_" .. core, gx, gy, gunZ, { frame = spin, scale = scale, flip = flipped, rot = rot })
-			if unique then
-				l:sprite(`u_{unique}_gun`, gx, gy, gunZ + 1, { frame = uFrame, scale = scale, flip = flipped, rot = rot })
-			end
-		end
-		if hurt then
-			l:sprite(name, x, cy, z + 4, { frame = frame, flip = a.facing < 0, white = true })
 		end
 		if a.buff and now < a.buffUntil and not turret then
 			l:sprite("ring", x, y + 4, 9, { sx = 0.6 + 0.05 * math.sin(now * 20), sy = 0.35, tint = Game.color(core), alpha = 0.9 })
@@ -309,7 +341,34 @@ function World.add(info: any)
 	if def.boss then
 		World.boss = e
 	end
-	Fx.puff(info.x, info.z, hex(def.color), if def.boss then 4 else 1.6)
+	-- A hatch of light opens and they climb out of it.
+	local color = hex(def.color)
+	Fx.run(0.45, function(l, t)
+		local x, y = View.screen(info.x, info.z)
+		local open = math.sin(math.min(1, t * 1.4) * math.pi)
+		local w = (if def.boss then 40 else 13) * open
+		l:sprite("disc", x, y + 8, 8, { sx = w / 16, sy = w / 40, tint = color, alpha = 0.8 * open })
+		l:line(x, y + 8, x, y + 8 - (if def.boss then 90 else 34) * open, w * 1.1, color, 9, 0.35 * (1 - t))
+		Fx.glow(l, x, y + 4, w * 2.2, color, 0.7 * open, 9)
+	end)
+	Fx.puff(info.x, info.z, color, if def.boss then 4 else 1.2)
+end
+
+-- Knocked off their feet: they tumble away from you, flash white and burst.
+function World.corpse(e: any, x: number, z: number)
+	local dx, dz = x - Game.pos.X, z - Game.pos.Z
+	local d = math.max(1, math.sqrt(dx * dx + dz * dz))
+	local throw, spin = 7 + math.random() * 5, (if dx >= 0 then 1 else -1) * (220 + math.random() * 260)
+	local vx, vz = dx / d * throw, dz / d * throw
+	local scale, flip = if e.elite then 1.5 else 1, e.facing < 0
+	Fx.run(0.38, function(l, t)
+		local k = 1 - (1 - t) ^ 2
+		local sx, sy = View.screen(x + vx * k, z + vz * k)
+		local lift = math.sin(math.min(1, t * 1.1) * math.pi) * 15
+		local s = scale * (if t > 0.75 then 1 + (t - 0.75) * 1.6 else 1)
+		l:sprite("shadow", sx, sy + 8, 10, { scale = 0.8 * (1 - t * 0.5), alpha = 0.35 })
+		l:sprite(e.kind .. "_wind", sx, sy - 4 - lift, 1210, { frame = 1, rot = spin * k, scale = s, flip = flip, white = t < 0.12 or t > 0.8, alpha = if t > 0.8 then (1 - t) * 5 else 1 })
+	end)
 end
 
 function World.remove(id: number, x: number?, z: number?)
@@ -323,6 +382,9 @@ function World.remove(id: number, x: number?, z: number?)
 	end
 	if x and z then
 		local boss = e.def.boss
+		if not boss then
+			World.corpse(e, x, z)
+		end
 		if boss then
 			Fx.bossDeath(x, z, hex(e.def.color))
 		end
@@ -415,20 +477,82 @@ function World.drawEnemies(l: any)
 		-- squash when hit, stretch while winding up
 		local sq = math.max(0, 1 - (now - (e.squashAt or -9)) / 0.12) * (if boss then 0.05 else 0.16) + (if wind and not frozen then math.sin(now * 40) * 0.04 else 0)
 		local wide, tall = scale * (1 + sq), scale * grow * (1 - sq)
+		local lean = 0
+		if frozen then
+			lean = 0
+		elseif boss then
+			-- Bosses breathe, and lean into what they are doing. They shudder more as they fall apart.
+			local breath = math.sin(now * (if e.hp < 0.34 then 6 elseif e.hp < 0.67 then 4 else 2.4)) * 0.018
+			wide, tall = wide * (1 - breath), tall * (1 + breath)
+			lean = if wind then -6 * e.facing elseif charging then 9 * e.facing else math.sin(now * 1.7) * 1.5
+			if e.hp < 0.67 and not wind then
+				cx += math.floor(math.sin(now * 43) * (if e.hp < 0.34 then 1.4 else 0.6) + 0.5)
+			end
+		else
+			-- A bouncing waddle on the move, a pull back before an attack, a lunge after it.
+			if e.wasWind and not wind then
+				e.lungeAt = now
+			end
+			local lunge = math.max(0, 1 - (now - (e.lungeAt or -9)) / 0.18)
+			lean = math.sin(e.moved * 1.1 + e.seed) * 7
+			cy -= math.abs(math.sin(e.moved * 1.1 + e.seed)) * 2
+			if wind then
+				lean = -13 * e.facing
+				cx -= 2 * e.facing
+			elseif lunge > 0 then
+				lean = 16 * e.facing * lunge
+				cx += math.cos(e.face) * 7 * math.sin(lunge * math.pi)
+				cy += math.sin(e.face) * 5 * math.sin(lunge * math.pi)
+				wide, tall = wide * (1 + 0.14 * lunge), tall * (1 - 0.1 * lunge)
+			elseif charging then
+				lean = 18 * e.facing
+			end
+		end
+		if wind and not e.wasWind and not frozen then
+			if e.kind == "Exploder" then
+				Sfx.play("fuse")
+			elseif e.kind == "Charger" then
+				Sfx.play("charge", 0.6)
+			end
+		elseif boss and charging and not e.wasCharging then
+			Sfx.play("charge")
+		end
+		if burning and not e.wasBurning then
+			Sfx.play("burn")
+		end
+		e.wasWind, e.wasCharging, e.wasBurning = wind, charging, burning
 		cy += art * scale * sq * 0.4
 		l:sprite("shadow", x, y + FEET[e.kind] * scale, 10, { scale = e.radius / 1.9 * (if boss then 1 else 0.95), alpha = 0.4 })
-		local o = { frame = frame, flip = flip, sx = wide, sy = tall }
+		local o = { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean }
 		if e.elite then
 			-- Gold outline: the silhouette drawn one pixel out on each side.
 			for _, d in { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } } do
-				l:sprite(name, cx + d[1], cy + d[2], z - 1, { frame = frame, flip = flip, sx = wide, sy = tall, white = true, tint = hex("#ffc93c") })
+				l:sprite(name, cx + d[1], cy + d[2], z - 1, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, tint = hex("#ffc93c") })
 			end
 		end
 		l:sprite(name, cx, cy, z, o)
 		if now < e.flashUntil then
-			l:sprite(name, cx, cy, z + 1, { frame = frame, flip = flip, sx = wide, sy = tall, white = true, alpha = (if boss then 0.6 else 1) * (if Settings.flash == 1 then 1 else 0.3) })
+			l:sprite(name, cx, cy, z + 1, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, alpha = (if boss then 0.6 else 1) * (if Settings.flash == 1 then 1 else 0.3) })
 		elseif frozen or chilled or shield then
-			l:sprite(name, cx, cy, z + 1, { frame = frame, flip = flip, sx = wide, sy = tall, white = true, tint = hex(if shield then "#ffffff" else "#7fdcff"), alpha = if frozen then 0.65 elseif shield then 0.5 else 0.3 })
+			l:sprite(name, cx, cy, z + 1, { frame = frame, flip = flip, sx = wide, sy = tall, rot = lean, white = true, tint = hex(if shield then "#ffffff" else "#7fdcff"), alpha = if frozen then 0.65 elseif shield then 0.5 else 0.3 })
+		end
+		if boss and Settings.fancy == 1 and not frozen then
+			-- Damage shows: smoke past the first third, fire and sparks near the end, a red glow when it is about to swing.
+			if e.hp < 0.67 and math.random() < 0.12 then
+				Fx.puff(e.x + math.random(-4, 4), e.z - 3, hex("#4a4452"), 0.9)
+			end
+			if e.hp < 0.34 then
+				l:sprite("flame", cx - 13, cy - 16, z + 2, { frame = math.floor(now * 10) % 2 + 1 })
+				l:sprite("flame", cx + 15, cy - 2, z + 2, { frame = math.floor(now * 10 + 1) % 2 + 1 })
+				if math.random() < 0.18 then
+					Fx.sparks(e.x + math.random(-3, 3), e.z - 2, math.random() * 6.28, hex("#ffd76a"), 2)
+				end
+			end
+			local angry = (if wind then 0.55 + 0.25 * math.sin(now * 30) else 0) + (if e.hp < 0.34 then 0.25 elseif e.hp < 0.67 then 0.12 else 0)
+			Fx.glow(l, cx, cy, 62, hex("#ff3d3d"), angry, 1574)
+		end
+		if wind and not boss and not frozen then
+			Fx.glow(l, cx, cy, e.radius * 9, hex("#ff5a4a"), 0.4 + 0.2 * math.sin(now * 40), 1574)
 		end
 		if burning then
 			local n = if boss then 3 else 1

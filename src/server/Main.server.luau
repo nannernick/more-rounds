@@ -224,6 +224,11 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 			sim:useSecondary(plr, x, z)
 		end
 	end,
+	taunt = function(plr)
+		if sim:canAct(sim.players[plr]) then
+			sim.emit("taunt", { key = plr })
+		end
+	end,
 	interact = function(plr)
 		sim:interact(plr)
 	end,

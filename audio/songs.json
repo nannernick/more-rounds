@@ -1,0 +1,38 @@
+{
+ "menu": {
+  "calm": 0.4,
+  "combat": 61.4,
+  "length": 60.0,
+  "bpm": 128
+ },
+ "foundry": {
+  "calm": 0.4,
+  "combat": 46.05116,
+  "length": 44.65116,
+  "bpm": 172
+ },
+ "cold": {
+  "calm": 0.4,
+  "combat": 46.05116,
+  "length": 44.65116,
+  "bpm": 172
+ },
+ "neon": {
+  "calm": 0.4,
+  "combat": 46.05116,
+  "length": 44.65116,
+  "bpm": 172
+ },
+ "shop": {
+  "calm": 0.4,
+  "combat": 32.87542,
+  "length": 31.47542,
+  "bpm": 122
+ },
+ "boss": {
+  "calm": 0.4,
+  "combat": 45.03637,
+  "length": 43.63637,
+  "bpm": 176
+ }
+}

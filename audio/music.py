@@ -1,0 +1,114 @@
+"""Writes every song. Each file holds two mixes of the same loop, [calm][combat], which the game fades between.
+   python3 music.py            all songs
+   python3 music.py foundry    just one"""
+import sys, json
+from synth import *
+
+MIN = [0, 2, 3, 5, 7, 8, 10]
+def deg(scale, d): return scale[d % len(scale)] + 12 * (d // len(scale))
+
+# key: midi root. chords: one per bar, 4 or 8 bars, semitones above the key. lead: (step, scale degree, length) over 4 bars.
+SONGS = dict(
+    menu=dict(bpm=128, key=53, scale=MIN, house=True, chords=[(0, 3, 7, 10), (8, 12, 15, 19), (3, 7, 10, 14), (10, 14, 17, 20)], arp=[0, 2, 4, 7, 4, 2, 5, 4],
+              lead=[(0, 7, 3), (3, 9, 3), (6, 11, 2), (10, 9, 4), (16, 8, 3), (19, 7, 3), (22, 5, 6), (32, 7, 3), (35, 9, 3), (38, 11, 2), (42, 13, 4), (48, 11, 3), (51, 10, 3), (54, 8, 8)], flavor="arcade"),
+    foundry=dict(bpm=172, key=50, scale=MIN, chords=[(0, 3, 7, 10), (0, 3, 7, 10), (8, 12, 15, 19), (10, 14, 17, 20)], arp=[0, 4, 7, 4, 2, 4, 9, 7],
+                 lead=[(0, 7, 2), (3, 7, 2), (6, 9, 4), (12, 8, 3), (16, 7, 2), (19, 4, 6), (32, 7, 2), (35, 9, 2), (38, 11, 4), (44, 10, 3), (48, 8, 4), (54, 6, 4), (60, 4, 4)], flavor="metal"),
+    cold=dict(bpm=172, key=47, scale=MIN, chords=[(0, 7, 10, 14, 15), (8, 12, 15, 19, 22), (5, 8, 12, 15, 19), (3, 7, 10, 14, 17)], arp=[0, 4, 9, 7, 11, 9, 4, 8],
+              lead=[(0, 11, 6), (8, 9, 4), (14, 8, 2), (16, 7, 10), (32, 9, 6), (40, 11, 4), (46, 13, 2), (48, 14, 6), (56, 11, 8)], flavor="glass"),
+    neon=dict(bpm=172, key=52, scale=[0, 1, 3, 5, 7, 8, 10], chords=[(0, 3, 7, 10), (1, 5, 8, 12), (0, 3, 7, 10), (-2, 1, 5, 8)], arp=[0, 0, 7, 0, 5, 0, 8, 7],
+              lead=[(0, 7, 1), (2, 7, 1), (4, 8, 2), (7, 7, 3), (12, 5, 4), (18, 7, 2), (22, 10, 2), (26, 8, 6), (32, 7, 1), (34, 7, 1), (36, 11, 2), (39, 10, 3), (44, 8, 4), (50, 7, 4), (56, 4, 8)], flavor="acid"),
+    shop=dict(bpm=122, key=51, scale=MIN, house=True, chords=[(0, 3, 7, 10, 14), (5, 8, 12, 15, 19), (10, 14, 17, 20, 24), (3, 7, 10, 14, 17)], arp=[0, 4, 2, 7, 4, 9, 7, 4],
+              lead=[(2, 9, 2), (5, 8, 1), (6, 7, 4), (14, 4, 2), (18, 7, 2), (22, 8, 6), (34, 11, 2), (37, 9, 1), (38, 8, 4), (46, 7, 2), (50, 9, 8)], flavor="lounge", bars=16),
+    boss=dict(bpm=176, key=54, scale=[0, 1, 3, 5, 7, 8, 11], chords=[(0, 3, 7), (0, 3, 7), (1, 5, 8), (-1, 3, 7)], arp=[0, 7, 3, 7, 0, 8, 3, 7],
+              lead=[(0, 7, 3), (3, 8, 3), (6, 7, 2), (8, 11, 6), (16, 10, 3), (19, 9, 3), (22, 8, 8), (32, 7, 3), (35, 8, 3), (38, 11, 2), (40, 14, 6), (48, 13, 3), (51, 11, 3), (54, 10, 10)], flavor="boss"),
+)
+
+
+def bass_note(note, n, kind):
+    f = hz(note)
+    if kind == "sub": return sine(f, n) * .8 + tri(f, n) * .3
+    x = sum(saw(f * d, n, p) for d, p in ((1, 0), (1.011, .3), (.99, .7), (2.004, .1))) / 3  # detuned reese
+    t = np.arange(n) / SR; wob = .5 + .5 * np.sin(2 * np.pi * (2.87 if kind == "reese" else 5.73) * t)
+    dark, open_ = filt(x, None, 320), filt(x, None, 1500 if kind == "reese" else 2600, res=1.2)
+    return drive(dark * (1 - wob) + open_ * wob, 2.4) * .55 + sine(f, n) * .75
+
+
+def build(name, combat):
+    c = SONGS[name]; flavor, house = c["flavor"], c.get("house"); bars = c.get("bars", 32); s = Song(c["bpm"], bars, .12 if house else .06); key = c["key"]; full = combat or flavor == "boss"
+    for bar in range(bars):
+        at, sec = bar * 16, bar * 4 // bars; ch = c["chords"][bar % len(c["chords"])]; root = key + ch[0]; last = bar % 8 == 7
+        # ---- drums
+        if house:
+            for b in range(4): s.kick(at + b * 4, .8 if combat else .5, not combat); s.add("drums", hat(True), at + b * 4 + 2, .3 if combat or sec else .16, .2)
+            if combat or sec: s.add("drums", snare(.7) if combat else rim(), at + 4, .5); s.add("drums", snare(.7) if combat else rim(), at + 12, .5)
+            for k in range(0, 16, 1 if combat else 2): s.add("drums", hat(), at + k, .16 * (1.3 if k % 4 == 2 else .8), -.3)
+        elif full:
+            hit = combat and flavor == "boss"; pat = ([0, 10], [0, 6, 10], [0, 3, 10], [0, 10, 13])[bar % 4]
+            for k in pat: s.kick(at + k, .95)
+            for k in (4, 12): s.add("drums", snare(), at + k, .85)
+            for k in ((7, 9, 15), (7, 14), (2, 9, 15), (6, 9, 14, 15))[bar % 4]: s.add("drums", snare(.5), at + k, .22, .15)
+            for k in range(16):
+                if k % 2 == 0 or rng.random() < (.75 if hit else .45): s.add("drums", hat(k % 8 == 6), at + k, .3 * (1.25 if k % 4 == 2 else .75), -.25 if k % 4 else .2)
+            if sec >= 2 or hit:  # house kick pulse underneath, the "housey" half
+                for b in range(4): s.add("drums", hat(True), at + b * 4 + 2, .24, .3)
+            if last: [s.add("drums", snare(), at + k, .35 + .05 * i) for i, k in enumerate((11, 13, 14, 15))]
+            if bar % 8 == 0: s.add("drums", crash(), at, .3, .2)
+            if last and sec < 3: s.add("fx", riser(8 * s.step), at + 8, .5)
+        else:
+            if sec: [s.kick(at + b * 4, .5, True) for b in range(4)]
+            for k in range(2, 16, 4): s.add("drums", hat(sec >= 2), at + k, .22, .2)
+            for k in (4, 12): s.add("drums", rim(), at + k, .28 if sec else .14, -.2)
+        if flavor == "metal":
+            for k in ((3, 11), (6,), (3, 14), (6, 10, 13))[bar % 4]: s.add("drums", clang(62 + (bar * 5 + k) % 9), at + k, .3 if full else .14, .5 if k % 2 else -.5)
+        # ---- bass
+        low = root - 12 if root >= 50 else root
+        while low > 45: low -= 12
+        if house:
+            for k in (2, 6, 10, 14) if not combat else (2, 3, 6, 10, 11, 14): s.add("bass", bass_note(low, s.dur(1.6), "sub") * adsr(s.dur(1.6), .003, .05, .7, .02), at + k, .75)
+        elif full:
+            kind = "growl" if flavor in ("boss", "metal") and sec % 2 else "reese"
+            for k, ln, up in (((0, 6, 0), (6, 4, 0), (10, 6, 0)), ((0, 3, 0), (3, 3, 12), (6, 4, 0), (10, 4, 7), (14, 2, 12)))[(bar + sec) % 2]:
+                n = s.dur(ln * .94); s.add("bass", bass_note(low + up, n, kind) * adsr(n, .004, .1, .85, .015), at + k, .62)
+        elif sec: n = s.dur(15); s.add("bass", bass_note(low, n, "sub") * adsr(n, .02, .2, .8, .1), at, .55)
+        # ---- chords: soft pad when calm, house stabs when busy
+        voices = [key + 12 + v for v in ch]
+        n = s.dur(16); pad = sum(filt(saw(hz(v) * d, n, .13 * i), 180, 1500 if not full else 1000) for i, v in enumerate(voices) for d in (.996, 1.004)) / len(voices)
+        s.add("pad", np.stack([pad, np.roll(pad, 430)]) * adsr(n, .15, .2, .85, .2), at, .26 if full else .4)
+        if house or (full and sec in (1, 2, 3)) or (not full and sec >= 2):
+            for k in ((0, 3, 6, 10), (2, 5, 8, 11, 14))[bar % 2] if house or full else (0, 6): 
+                n = s.dur(1.3); st = sum(fm(hz(v), n, 2, 1.8, 14) * .6 + pulse(hz(v), n, .25) * .22 for v in voices) / len(voices); s.add("stab", st * decay(n, 9) * adsr(n, .002, .05, .9, .02), at + k, .5 if full else .34, .15 * (-1) ** k)
+        # ---- 8-bit arpeggio
+        if full or sec != 1 or flavor == "glass":
+            for k in range(0, 16, 1 if full or house else 2):
+                if flavor == "lounge" and k % 4 == 3: continue
+                d = c["arp"][(k + bar) % 8 if full else k // 2 % 8]; v = key + 24 + deg(c["scale"], d + c["scale"].index(ch[0] % 12)); n = s.dur(1.1)
+                while v > key + 43: v -= 12
+                if flavor == "glass": x = fm(hz(v + 12), s.dur(3), 3.01, 1.6, 10) * decay(s.dur(3), 7) * .9
+                elif flavor == "acid":
+                    m = s.dur(1); x = acid(saw(hz(v - 24), m) * .5, sweep(500 + 2600 * (.5 + .5 * np.sin((bar + k / 16) / 8 * 2 * np.pi)), 260, m, 16)) * adsr(m, .002, .05, .8, .01) * 1.1
+                else: x = pulse(hz(v), n, .125 if (bar // 2) % 2 else .25) * decay(n, 11) * .62
+                s.add("arp", fade(x), at + k, (.3 if full else .26) * (1.2 if k % 4 == 0 else .85), .45 * (-1) ** (k // 2))
+        # ---- lead
+        if (full and sec in ((3,) if flavor == "boss" and not combat else (1, 2, 3) if flavor == "boss" else (1, 3))) or (not full and sec == 3) or (house and sec in (1, 3)):
+            for k, d, ln in c["lead"]:
+                if k // 16 != bar % 4: continue
+                v = key + 12 + deg(c["scale"], d); n = s.dur(ln * .92); t = np.arange(n) / SR; vib = 1 + .006 * np.sin(2 * np.pi * 5.6 * t) * np.minimum(1, t * 5); f = hz(v) * vib
+                x = (pulse(f, n, .5) * .5 + pulse(f * 2, n, .25) * .2) if full else (chiptri(f, n) * .9 + fm(f, n, 2, .8, 6) * .3)
+                s.add("lead", x * adsr(n, .004, .12, .62, .03), at + k % 16, .36 if full else .32)
+        if flavor == "boss" and sec % 2 == 0 and bar % 4 == 3: n = s.dur(16); s.add("fx", filt(pulse(hz(key + 24) * (1 + .12 * np.sign(np.sin(2 * np.pi * np.arange(n) / SR * (c["bpm"] / 60)))), n, .5), 400, 3000) * adsr(n, .1, .1, .9, .2), at, .14)
+    for b in ("arp", "lead"):
+        if b in s.bus: s.echo(b, 3)
+    if "arp" in s.bus: s.bus["arp"] = np.stack([filt(x, 180 if flavor == "acid" else 300, 7500 if full else 5200, 2) for x in s.bus["arp"]])
+    if "lead" in s.bus: s.bus["lead"] = np.stack([filt(x, 200, 6500, 2) for x in s.bus["lead"]])
+    if not full and "drums" in s.bus: s.bus["drums"] = np.stack([filt(x, None, 9000, 2) for x in s.bus["drums"]])
+    return s.mix(dict(pad=.5, stab=.35, arp=.35 if flavor != "glass" else .7, lead=.3, drums=.06, fx=.3), ("bass", "pad", "stab", "arp"), .185 if full else .125), s.n
+
+
+if __name__ == "__main__":
+    for name in sys.argv[1:] or SONGS:
+        rng = np.random.default_rng(11); parts = []; info = []; at = 0
+        for combat in (False, True):
+            x, n = build(name, combat); post = secs(.6); part = np.concatenate([np.zeros((2, secs(.4))), x, x[:, :post] * np.linspace(1, 0, post) ** .3], 1)  # the loop runs on past its end, so a late jump is not heard
+            info.append((at + secs(.4)) / SR); parts.append(part); at += part.shape[1]
+        save(name + ".ogg", np.concatenate(parts, 1), 4)
+        print(json.dumps(dict(name=name, calm=round(info[0], 5), combat=round(info[1], 5), length=round(n / SR, 5), bpm=SONGS[name]["bpm"])), flush=True)

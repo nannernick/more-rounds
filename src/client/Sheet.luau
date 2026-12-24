@@ -1,11 +1,12 @@
--- Turns the pixel data in Art.luau into images at startup, so nothing needs uploading to Roblox.
+-- Turns the pixel data in ArtSheet1-4 into images at startup, so nothing needs uploading to Roblox.
 -- In a published game this needs "Enable Mesh / Image APIs" (Creator Dashboard > Configure > Settings).
--- Prefer uploaded images? Upload the four PNG sheets in art/ and list their ids here, in this order:
--- sheet.png, sheet_white.png, sheet2.png, sheet2_white.png
-local IDS: { string } = {} -- e.g. { "rbxassetid://1", "rbxassetid://2", "rbxassetid://3", "rbxassetid://4" }
+-- Prefer uploaded images? Upload the eight PNG sheets in art/ and list their ids here, in this order:
+-- sheet.png, sheet_white.png, sheet2.png, sheet2_white.png, sheet3.png, ... sheet4_white.png
+local IDS: { string } = {} -- e.g. { "rbxassetid://1", "rbxassetid://2", ... }
 
 local AssetService = game:GetService("AssetService")
 local Art = require(script.Parent.Art)
+local SHEETS: { any } = { require(script.Parent.ArtSheet1), require(script.Parent.ArtSheet2), require(script.Parent.ArtSheet3), require(script.Parent.ArtSheet4) }
 local Sheet = { color = {} :: { any }, white = {} :: { any }, failed = false }
 
 local function decode(sheet: any): (buffer, buffer)
@@ -14,8 +15,8 @@ local function decode(sheet: any): (buffer, buffer)
 		lookup[c] = i - 1
 	end
 	local palette, whites = {}, {}
-	for i = 1, #Art.Palette, 8 do
-		local r, g, b, a = tonumber(Art.Palette:sub(i, i + 1), 16), tonumber(Art.Palette:sub(i + 2, i + 3), 16), tonumber(Art.Palette:sub(i + 4, i + 5), 16), tonumber(Art.Palette:sub(i + 6, i + 7), 16)
+	for i = 1, #sheet.Palette, 8 do
+		local r, g, b, a = tonumber(sheet.Palette:sub(i, i + 1), 16), tonumber(sheet.Palette:sub(i + 2, i + 3), 16), tonumber(sheet.Palette:sub(i + 4, i + 5), 16), tonumber(sheet.Palette:sub(i + 6, i + 7), 16)
 		assert(r and g and b and a)
 		table.insert(palette, bit32.bor(r, bit32.lshift(g, 8), bit32.lshift(b, 16), bit32.lshift(a, 24)))
 		table.insert(whites, bit32.bor(0xffffff, bit32.lshift(a, 24)))
@@ -54,13 +55,13 @@ local function decode(sheet: any): (buffer, buffer)
 	return color, white
 end
 
-if #IDS == 4 then
-	for i = 1, 2 do
+if #IDS == #SHEETS * 2 then
+	for i in SHEETS do
 		Sheet.color[i], Sheet.white[i] = Content.fromUri(IDS[i * 2 - 1]), Content.fromUri(IDS[i * 2])
 	end
 else
 	local ok, err = pcall(function()
-		for i, sheet in Art.Sheets do
+		for i, sheet in SHEETS do
 			local size = Vector2.new(Art.Width, sheet.Height)
 			local color, white = decode(sheet)
 			local function make(pixels: buffer): any

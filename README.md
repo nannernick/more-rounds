@@ -8,11 +8,21 @@ Pixel-art top-down roguelite shooter for Roblox, 1-4 players. Insert a character
 **Developer way:** install [Rojo](https://rojo.space) and its Studio plugin, run `rojo serve`, then connect from the plugin. Rebuild the place file with `rojo build -o MoreRounds.rbxl`.
 
 **Before publishing**
-- Turn on **Allow Mesh / Image APIs** (Studio: Experience Settings > Security). The art is built from code, and without this setting published games show an error screen instead. To avoid the setting, upload the four `art/sheet*.png` images and list their ids in `src/client/Sheet.luau`.
+- Turn on **Allow Mesh / Image APIs** (Studio: Experience Settings > Security). The art is built from code, and without this setting published games show an error screen instead. To avoid the setting, upload the eight `art/sheet*.png` images and list their ids in `src/client/Sheet.luau`.
 - Set max players per server to **4**.
 - Saves use DataStores, which only work once the game is published. To test them in Studio, also turn on **Enable Studio Access to API Services**. Without it everything works but resets each time.
 
 To test co-op, use Studio's Test tab with 2-4 players and a local server.
+
+## Sound and music
+Roblox only plays audio you have uploaded, so this is a one-time job:
+1. Go to create.roblox.com > Creations > Development Items > Audio > Upload Asset.
+2. Upload the `.ogg` files from `audio/`.
+3. Copy each asset id into `src/shared/AudioIds.luau`.
+
+Upload from the same account or group that owns the game, or the sounds will not be allowed to play in it. Until then effects use Roblox's built-in sounds and there is no music.
+
+`effects.ogg` holds every effect. Each song file holds a calm and a combat version of the same loop, which the game fades between. To change them, edit `audio/sfx.py` or `audio/music.py` and run `python3 audio/build.py` (needs numpy and ffmpeg), then upload the changed file again.
 
 ## Controls
 | Action | Keyboard | Gamepad | Touch |
@@ -24,6 +34,7 @@ To test co-op, use Studio's Test tab with 2-4 players and a local server.
 | Secondary | E or right click | RB | E |
 | Reload | R | B | R |
 | Interact | F | X | GRAB |
+| Taunt | T | D-pad up | |
 | Pause | P or Tab | Y | II |
 
 Playing alone, pausing freezes the game. In co-op the menu opens but the fight goes on.
@@ -67,8 +78,10 @@ To try every part in Studio, set `TestParts = true` in `Tuning.luau`. It only wo
 ## Where things are
 ```
 art/            Python scripts that draw every sprite. Run `python3 art/build.py` after editing (needs Pillow).
+audio/          Python scripts that write every sound and song, and the finished .ogg files.
 src/shared/     Game data. Most balance changes and new content happen here.
-  Tuning, Cores (characters), Items, Secondaries, Enemies (and bosses), Rooms, Run (floors, spawns, shop), Parts (gun parts, rarities, drop odds), Progress (XP and saved gear), Options (settings), Geo (math)
+  Tuning, Cores (characters), Items, Secondaries, Enemies (and bosses), Rooms, Run (floors, spawns, shop), Parts (gun parts, rarities, drop odds), Progress (XP and saved gear), Options (settings), Geo (math),
+  AudioIds (your uploaded audio), Sounds (generated)
 src/server/
   Main.server   Remotes, characters, movement checks
   Sim           Floors, rooms, doors, run flow
@@ -79,11 +92,12 @@ src/server/
   Arena         Invisible walls
 src/client/
   Main.client   Frame loop, aiming, server events
-  Draw, Sheet   Sprite renderer and art loading      Art   Generated, do not edit
+  Draw, Sheet   Sprite renderer and art loading      Art, ArtSheet1-4   Generated, do not edit
   World, Bullets, Fx, View                           Everything in the room
-  Gun           Ammo, reload and heat prediction
+  Gun, GunArt   Ammo, reload and heat prediction; drawing guns with their parts
+  Music, Sfx    Song choice and mixing, sound effects
   Hud, Menu     HUD, arcade menu, item cards, shop, results, pause, settings, gun parts
-  Input, Sfx, Game, Settings, Clock (game time, stops while paused)
+  Input, Game, Settings, Clock (game time, stops while paused)
 ```
 
 The client shows shots instantly and reports hits. The server checks ammo, heat, fire rate, timing, range, direction and walls, and calculates all damage.
@@ -93,7 +107,6 @@ The client shows shots instantly and reports hits. The server checks ammo, heat,
 - **Gun feel:** `Cores.luau`. Reload window: `PerfectFrom` and `PerfectTo` in `Tuning.luau`
 - **Part strength and drop odds:** `Parts.luau`
 - **New room:** add boxes to `Rooms.luau` (edges on multiples of 4)
-- **Sounds:** `client/Sfx.luau` uses built-in placeholder sounds
 
 ## Tests
 Needs [Lune](https://github.com/lune-org/lune).

@@ -1,5 +1,4 @@
-"""The four playable characters. 32x32 (Tetanus 48x48), facing right. Guns are separate sprites that
-rotate around the hands. Frames: <Key>_idle x4, <Key>_run x6, <Key>_down x1."""
+"""Tetanus in Lockdown, and simple versions of the characters that the core part outfits are fitted to."""
 from kit import *
 
 # (front leg x, lift), (back leg x, lift), body bob for each run frame
@@ -209,22 +208,9 @@ def turret_form(f, drop=0):
     return s.outline()
 
 
-def fallen(draw):
-    s = draw(STAND, 0, 0, True)
-    n = max(s.w, s.h)
-    o = Spr(n)
-    o.im.paste(s.im, ((n - s.w) // 2, (n - s.h) // 2))
-    r = Spr(n)
-    r.im.paste(o.im.rotate(90), (0, n // 6))
-    r.p = r.im.load()
-    return r
-
-
-for key, draw in (("Fire", cinder), ("Storm", volt), ("Frost", mortician), ("Steel", tetanus)):
-    add(key + "_idle", *[f.thick() for f in (draw(STAND, 0, 0), draw(STAND, 0, 1), draw(STAND, 1, 2), draw(STAND, 1, 1, True))])
-    add(key + "_run", *[draw(p, 0, 1 + i % 3).thick() for i, p in enumerate(RUN)])
-    add(key + "_down", fallen(draw).thick())
+# The players themselves are drawn in heroes.py. These small ones are only used to trim outfits in uniques.py.
+BASE = {key: draw(STAND, 0, 0).thick().im for key, draw in (("Fire", cinder), ("Storm", volt), ("Frost", mortician), ("Steel", tetanus))}
 add("Steel_turret", turret_form(0).thick(), turret_form(1).thick(), turret_form(0, 1).thick(), turret_form(1, 2).thick())
 
 if __name__ == "__main__":
-    preview([k + "_" + a for k in ("Fire", "Storm", "Frost", "Steel") for a in ("idle", "run")] + ["Steel_turret"], "/tmp/chars.png", 4, 10)
+    preview(["Steel_turret"], "/tmp/chars.png", 4, 10)

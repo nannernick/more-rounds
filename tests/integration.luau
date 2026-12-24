@@ -140,7 +140,18 @@ method("DataStoreService", "GetDataStore", function()
 	}
 end)
 method("DataModel", "BindToClose", function() end)
-method("Sound", "Play", function() end)
+local played: { [string]: number } = {}
+method("Sound", "Play", function(s)
+	s:SetAttribute("Playing", s.Looped)
+	if s.Looped then
+		s.TimePosition = s.PlaybackRegion.Min
+	end
+	local key = if s.Looped then s.Name .. "@" .. math.floor(s.PlaybackRegion.Min) else string.format("%.3f", s.PlaybackRegion.Min)
+	played[key] = (played[key] or 0) + 1
+end)
+method("Sound", "Stop", function(s)
+	s:SetAttribute("Playing", false)
+end)
 method("Debris", "AddItem", function(_, o)
 	o:Destroy()
 end)
@@ -298,9 +309,12 @@ load = function(path: string)
 		end
 	end
 	local source = fs.readFile(file)
+	if file:find("AudioIds") then
+		source = source:gsub("= 0,", "= 1,") -- pretend everything is uploaded
+	end
 	-- The Shared folder is loaded from disk instead of ReplicatedStorage.
 	source = source:gsub('game:GetService%("ReplicatedStorage"%):WaitForChild%("Shared"%)', "SHARED"):gsub('ReplicatedStorage:WaitForChild%("Shared"%)', "SHARED")
-	source = source:gsub("plr%.UserId", "1234") -- Lune cannot read this property
+	source = source:gsub("plr%.UserId", "1234"):gsub("%.IsPlaying", ':GetAttribute("Playing")'):gsub("t%.%a+%.IsLoaded", "true") -- Lune cannot read these
 	-- Lune stores a part's CFrame but not its derived Position.
 	for _, name in { "root", "r", "t%.head" } do
 		source = source:gsub(`([^%w%.]){name}%.Position`, `%1{name:gsub("%%", "")}.CFrame.Position`)
@@ -410,6 +424,7 @@ local CORES = { "Fire", "Storm", "Frost", "Steel", "Fire" }
 local SPOT = { Fire = { -178, 88 }, Storm = { 178, 88 }, Frost = { -178, 192 }, Steel = { 178, 192 } }
 local arcadeAt = clock
 local lastScreen = ""
+local resting, tauntAt, tauntedOn = -9, -9, {} :: { [string]: boolean }
 local gots, gotAt, partCount, partAt = 0, -9, 0, -99
 local pauseFrames, frozenAt, bench = 0, 0, 0
 while runs < 5 and frames < 60 * 60 * 60 do
@@ -428,6 +443,20 @@ while runs < 5 and frames < 60 * 60 * 60 do
 	end
 	local intro = load("src/client/Clock").now() - load("src/client/Hud").bossAt
 	once("intro_" .. (info.boss or ""), info.boss ~= nil and intro > 0.8 and intro < 1)
+	-- Stand still in a cleared room now and then: fidget, then taunt.
+	if screen == "" and info.phase == "clear" and info.kind == "start" and info.floor == 1 then
+		local a = World.actor(me)
+		if clock - Game.phaseAt < 9 and runs < 4 then
+			resting = clock
+		end
+		once("quirk_" .. core, a.busyAt ~= nil and load("src/client/Clock").now() - a.busyAt > 4.5 and load("src/client/Clock").now() - a.busyAt < 5.4)
+		if a.busyAt and load("src/client/Clock").now() - a.busyAt > 5.8 and not tauntedOn[core] then
+			tauntedOn[core] = true
+			press("T")
+			tauntAt = clock
+		end
+		once("taunt_" .. core, tauntAt > 0 and clock - tauntAt > 0.4 and clock - tauntAt < 1.2)
+	end
 	for i, at in { 1.2, 2, 2.85, 3.6 } do
 		once(`drop{i}_{runs}`, clock - partAt > at and clock - partAt < at + 0.2)
 	end
@@ -650,6 +679,12 @@ while runs < 5 and frames < 60 * 60 * 60 do
 				once("burning", foe.status % 16 >= 3 and foe.status // 16 == 0)
 				once("frozen", foe.flags // 2 % 2 == 1)
 			end
+			local mine = World.actor(me)
+			for _, foe in World.enemies do
+				once("lunge", foe.lungeAt ~= nil and load("src/client/Clock").now() - foe.lungeAt < 0.1)
+			end
+			once("boss_hurt_" .. (info.boss or ""), World.boss ~= nil and World.boss.hp < 0.3 and World.boss.flags // 8 % 2 == 1)
+			once("dash_" .. core, load("src/client/Clock").now() - mine.dashAt < 0.12)
 			once("unique_" .. (s.unique or "none"), s.unique ~= nil and count >= 4 and clock - lastClick > 1.5)
 			local gameNow = load("src/client/Clock").now()
 			local cast = gameNow - (World.actor(me).castAt or -99)
@@ -703,6 +738,9 @@ while runs < 5 and frames < 60 * 60 * 60 do
 		end
 		gx, gz = Server:steer({ x = pos.X, z = pos.Z, radius = 1.4 }, goal.x, goal.z)
 	end
+	if resting == clock then
+		gx, gz = 0, 0
+	end
 	-- Stand-in for Roblox physics.
 	local walk = character:FindFirstChild("Humanoid").WalkSpeed
 	root.AssemblyLinearVelocity = Vector3.new(gx * walk, 0, gz * walk)
@@ -746,6 +784,19 @@ for _, data in saved do
 	end
 	assert(count >= 9 and data.progress.loadout.Frost.core == "Casket", "parts were not saved")
 	print(`saved: Cinder XP {data.progress.xp.Fire}, {count} parts, sound {data.settings and data.settings.sound}`)
+end
+local effects, silent = load("src/shared/Sounds").Effects, {}
+for name, where in effects do
+	if not played[string.format("%.3f", where[1])] then
+		table.insert(silent, name)
+	end
+end
+table.sort(silent)
+print("sounds never heard: " .. table.concat(silent, " "))
+for key, n in played do
+	if key:find("@") then
+		print(`song {key} started {n} times`)
+	end
 end
 print("events: " .. table.concat(names, " "))
 local list = {}

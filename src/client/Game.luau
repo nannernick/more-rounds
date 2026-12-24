@@ -29,6 +29,7 @@ local Game = {
 	fresh = {} :: { [string]: boolean }, -- parts not looked at yet
 	lootUntil = 0, -- parts are still flying around; screens wait for this
 	xp = nil :: any, -- { amount, total, level, up } from the last floor
+	bossPhase = 1,
 	menuOpen = false, -- a screen has taken over the mouse
 	shopOpen = false,
 	exitUntil = nil :: number?,

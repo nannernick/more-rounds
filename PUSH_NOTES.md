@@ -1,6 +1,16 @@
 # Push notes
 
-**Latest: gun parts**
+**Latest: sound, music and character polish (update 1 of 3)**
+- 71 new sound effects: soft guns, crunchy hits and kills, its own sound for each rarity, chest, boss and menu action
+- 6 songs, each with a calm and a combat mix the game fades between. Music muffles when paused, down or nearly dead, and dips for big moments
+- Music volume setting
+- **Needs 7 uploads to hear them**, see Sound and music in the README
+- Players redrawn with twice the detail and bolder shapes, each with their own run, dash, bored fidget and taunt (T)
+- Guns in your hands are now the detailed ones, parts included, and show reloads
+- Enemies climb out of the floor, waddle, pull back and lunge when attacking, and tumble away when killed
+- Bosses breathe, lean into attacks, glow before they swing, and smoke and burn as they take damage
+
+**Gun parts**
 - Uniques are now permanent core parts. They drop from bosses and slot into each character's gun, along with 12 new barrels, mags and grips
 - Four rarities (common to legendary), with a reserved OP tier that never drops yet
 - Click the gun on the main screen to edit it. This replaces the upgrade points; XP levels now unlock slots and improve luck
@@ -34,4 +44,4 @@
 - 4 characters, 16 items, 12 uniques, 3 bosses, normal and endless runs
 - Arcade menu, timed reload, overheating minigun, floors with connected rooms
 
-Not included yet: Robux purchases, final sound.
+Not included yet: Robux purchases.

@@ -11,6 +11,7 @@ local Sheet = require(script.Parent.Sheet)
 local View = require(script.Parent.View)
 local Fx = require(script.Parent.Fx)
 local Sfx = require(script.Parent.Sfx)
+local Music = require(script.Parent.Music)
 local World = require(script.Parent.World)
 local Bullets = require(script.Parent.Bullets)
 local Input = require(script.Parent.Input)
@@ -118,6 +119,11 @@ Input.action = function(name: string)
 		send("ability")
 	elseif name == "secondary" then
 		send("secondary", aimPoint.X, aimPoint.Y)
+	elseif name == "taunt" then
+		if Clock.now() - (World.actor(me).tauntAt or -9) > 1.6 then
+			World.taunt(me)
+			send("taunt")
+		end
 	elseif name == "reload" then
 		Gun.reload()
 	elseif name == "interact" then
@@ -193,7 +199,7 @@ local function updateGun(dt: number)
 	}, true)
 	World.actor(me).shotAt = Clock.now()
 	Fx.casing(px, pz, if math.cos(a) >= 0 then 1 else -1)
-	Sfx.play(s.core)
+	Sfx.play(if s.unique == "Dragon" or s.unique == "Railgun" then "shot_" .. s.unique else "shot_" .. s.core)
 	View.addShake(if s.stats.interval < 0.2 then 0.12 else 0.42)
 	if View.shake > 0.55 and s.stats.interval < 0.2 then
 		View.shake = 0.55
@@ -215,9 +221,11 @@ function on.phase(info: any)
 		table.clear(Game.pickups)
 		table.clear(Game.scrap)
 		Game.shopOpen = false
+		Game.bossPhase = 1
 		if info.floor ~= old.floor then
 			fadeAt = Clock.now()
 			if info.floor > 0 then
+				Sfx.play("ladder")
 				Hud.say(`FLOOR {info.floor}`, 1.8, hex("#ffc93c"))
 				Hud.floorAt = Clock.now()
 				beamAt = Clock.now() + 0.35
@@ -230,6 +238,8 @@ function on.phase(info: any)
 	end
 	if info.phase == "combat" and info.kind == "boss" then
 		Hud.boss(info.boss)
+		Sfx.play("boss_in")
+		Music.dip(1.2)
 	elseif info.phase == "lobby" then
 		Menu.results = nil
 		table.clear(Game.cores)
@@ -244,6 +254,7 @@ function on.sync(d: any)
 	on.phase(d.phase)
 	for _, e in d.enemies do
 		World.add(e)
+	Sfx.play("spawn")
 	end
 	for _, pk in d.pickups do
 		Game.pickups[pk.id] = pk
@@ -259,6 +270,7 @@ end
 
 function on.core(d: any)
 	Game.cores[d.key] = d.core
+	World.actor(d.key).busyAt = Clock.now()
 	Game.uniques[d.key] = nil
 	if d.key == me then
 		table.clear(Game.found)
@@ -270,6 +282,9 @@ end
 function on.state(s: any)
 	local before = Game.state
 	Game.state, Game.stateAt = s, Clock.now()
+	if before and before.core == s.core and s.hp > before.hp + 7 then
+		Sfx.play("heal")
+	end
 	if not before or before.core ~= s.core then
 		Gun.reset()
 		Hud.dashes = s.stats.dashes
@@ -306,7 +321,7 @@ function on.xp(d: any)
 	Fx.float(`+{d.amount} XP`, Game.pos.X, Game.pos.Z, hex("#7fdcff"))
 	if d.up then
 		Fx.float(`LEVEL {d.level}!`, Game.pos.X, Game.pos.Z - 4, hex("#ffc93c"))
-		Sfx.play("perfect")
+		Sfx.play("level")
 	end
 end
 
@@ -326,17 +341,25 @@ end
 
 function on.spawn(e: any)
 	World.add(e)
+	Sfx.play("spawn")
 end
 
 function on.die(d: any)
+	local e = World.enemies[d.id]
 	World.remove(d.id, d.x, d.z)
-	Sfx.play("kill")
+	if e and e.def.boss then
+		Sfx.play("boss_die")
+		Music.dip(2.4)
+	else
+		Sfx.play(if e and (e.elite or e.kind == "Charger") then "kill_big" else "kill")
+	end
 end
 
 function on.warp(d: any)
 	local e = World.enemies[d.id]
 	if e then
 		e.samples = {}
+		Sfx.play("teleport", if e.def.boss then 1 else 0.5)
 	end
 end
 
@@ -349,7 +372,7 @@ function on.damage(list: { any })
 			if d[3] ~= "burn" then
 				World.flash(e)
 				if mine then
-					Sfx.play("hit")
+					Sfx.play(if d[3] == "crit" then "crit" elseif e.flags // 16 % 2 == 1 then "shield" else "hit")
 				end
 			end
 		end
@@ -360,6 +383,7 @@ function on.shot(d: any)
 	if d.key ~= me then
 		local a = World.actor(d.key)
 		a.aim, a.shotAt = d.aim, Clock.now()
+		Sfx.play("shot_" .. d.core, 0.35)
 		Bullets.fire(d, false)
 	end
 end
@@ -370,11 +394,18 @@ function on.dash(d: any)
 	end
 end
 
+function on.taunt(d: any)
+	if d.key ~= me then
+		World.taunt(d.key)
+	end
+end
+
 function on.buff(d: any)
 	local a = World.actor(d.key)
 	a.buff, a.buffAt, a.buffUntil = d.kind, Clock.now(), Clock.now() + d.time
 	if d.kind == "lockdown" then
 		View.addShake(0.8)
+		Sfx.play("lockdown")
 		for _ = 1, 6 do
 			Fx.puff(a.x + math.random(-3, 3), a.z + 2, nil, 1)
 		end
@@ -407,7 +438,7 @@ end
 
 function on.ring(d: any)
 	Fx.ring(d)
-	Sfx.play("boom")
+	Sfx.play(if d.style == "Frost" then "ice" else "boom", if d.r and d.r < 7 then 0.5 else 1)
 	View.addShake(0.35)
 end
 
@@ -425,10 +456,12 @@ end
 
 function on.down(d: any)
 	Game.downed[d.key] = true
+	Sfx.play("down")
 end
 
 function on.up(d: any)
 	Game.downed[d.key] = nil
+	Sfx.play("revive")
 end
 
 function on.clear(d: any)
@@ -498,7 +531,7 @@ function on.part(d: any)
 			if not landed then
 				landed = true
 				View.addShake(0.4 + d.rarity * 0.25)
-				Sfx.play("item")
+				Sfx.play("drop_" .. ({ "common", "rare", "epic", "legendary", "legendary" })[d.rarity])
 				Fx.ring({ x = lx, z = lz, r = 5 + d.rarity * 2, style = "boom" })
 				Fx.burst(lx, lz, color, 8 + d.rarity * 6, 16)
 			end
@@ -523,7 +556,7 @@ function on.part(d: any)
 		l:sprite(sprite, x + (px - x) * fly, y - lift + (py - 26 - y + lift) * fly, 1605, { rot = if k < 1 then k * 720 * side else 0, scale = 1 - fly * 0.3 })
 		if t > 0.99 and not caught then
 			caught = true
-			Sfx.play("perfect")
+			Sfx.play(if d.on and not d.old then "snap" else "item")
 			showOff(sprite, color, part.name, if d.on and not d.old then "SNAPPED ONTO YOUR GUN" elseif d.old then `NOW {rarity.name}` else `NEW {rarity.name} PART`, HOLD)
 		end
 	end)
@@ -535,11 +568,15 @@ end
 
 function on.results(d: any)
 	Menu.results = d
+	Sfx.play(if d.win then "win" else "lose")
+	Music.dip(2.2)
 end
 
 function on.bossPhase(d: any)
 	Fx.ring({ x = d.x, z = d.z, r = 20, style = "enemy" })
 	View.addShake(1.2)
+	Sfx.play("boss_phase")
+	Game.bossPhase = d.phase
 	Hud.say(if d.phase == 3 then "MELTDOWN!" else "IT'S ANGRY!", 1.4, hex("#ff3d55"))
 end
 
@@ -575,26 +612,37 @@ function on.unscrap(d: any)
 		if d.key == me then
 			Fx.float(`+{math.floor(pile.amount)}`, pile.x, pile.z, hex("#ffc93c"))
 		end
-		Sfx.play("coin")
+		Sfx.play("scrap")
 	end
 end
 
 function on.cast(d: any)
 	Fx.cast(d)
+	Sfx.play(({ Fire = "boom", Frost = "ice", Storm = "overcharge" })[d.core] or "lockdown")
 	World.actor(d.key).castAt = Clock.now()
 end
 
 function on.arc(d: any)
 	Fx.arc(d.points, d.style)
+	if d.style == "shock" then
+		Sfx.play("zap")
+	end
 end
 
-on.bullets = Bullets.enemy
-on.warn = Fx.warn
-on.line = Fx.line
+-- Enemy attacks: draw them, and give each its own sound.
+local function loud(draw: (any) -> (), sound: string): (any) -> ()
+	return function(d: any)
+		draw(d)
+		Sfx.play(sound)
+	end
+end
+on.bullets = loud(Bullets.enemy, "enemy_shot")
+on.warn = loud(Fx.warn, "warn")
+on.line = loud(Fx.line, "laser")
 on.lob = Fx.lob
 on.cone = Fx.cone
 on.wall = Fx.wall
-on.meteor = Fx.meteor
+on.meteor = loud(Fx.meteor, "rain")
 on.turret = Fx.turret
 on.turretShot = Fx.turretShot
 
@@ -612,6 +660,29 @@ end)
 
 ---------------------------------------------------------------- frame loop
 
+-- Which song fits right now, how intense, and how muffled.
+local SONGS = { "foundry", "cold", "neon" }
+local function stepMusic(dt: number)
+	local p = Game.phase
+	local s = Game.state
+	local song, heat, muffled = "menu", 0, if Clock.paused then 1 else 0
+	if s and s.core and p.floor > 0 and p.phase ~= "results" and Menu.current() ~= "arcade" then
+		local fighting = p.phase == "combat"
+		if p.kind == "boss" and fighting then
+			song, heat = "boss", if (Game.bossPhase or 1) >= 2 then 1 else 0
+		else
+			song = if p.kind == "shop" then "shop" else SONGS[World.theme()]
+			heat = if fighting then 1 else 0
+		end
+		if s.down then
+			muffled = 1
+		elseif s.hp < s.maxHp * 0.25 and fighting then
+			muffled = math.max(muffled, 0.45)
+		end
+	end
+	Music.step(dt, song, heat, muffled)
+end
+
 local camera = workspace.CurrentCamera
 RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, function(realDt: number)
 	local dt = if Clock.paused then 0 else realDt
@@ -626,6 +697,7 @@ RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, 
 		Game.pos = root.Position
 	end
 	View.step(dt, Game.pos.X, Game.pos.Z)
+	stepMusic(realDt)
 	Input.step()
 	World.stepEnemies()
 	if root and Game.canAct() then
