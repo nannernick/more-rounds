@@ -449,9 +449,6 @@ function on.buff(d: any)
 			Fx.puff(a.x + math.random(-3, 3), a.z + 2, nil, 1)
 		end
 	end
-	if d.key == me then
-		Hud.say(string.upper(d.kind), 0.9, Game.color(Game.state.core))
-	end
 end
 
 function on.buffend(d: any)
@@ -742,7 +739,7 @@ function on.weapon(d: any)
 	Sfx.play("item")
 	showOff("icon_" .. d.id, hex("#ffc93c"), w.name, if d.old then `DROPPED {Game.Secondaries[d.old].name}` else nil, 1.6)
 	local card = Tip.secondary(d.id)
-	card.note = if Input.mode == "touch" then "USE IT WITH THE E BUTTON" else `USE IT WITH [{Input.label("secondary")}]`
+	card.note = if Input.mode == "touch" then "TAP ITS ICON TO USE IT" else `USE IT WITH [{Input.label("secondary")}]`
 	Hud.card(card)
 end
 
