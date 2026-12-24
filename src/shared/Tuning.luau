@@ -20,8 +20,8 @@ return {
 	PerfectBonus = 1.3,
 
 	HeatCoolDelay = 0.25,
-	HeatCool = 65, -- letting go in time must beat overheating
-	OverheatTime = 2.6,
+	HeatCool = 115, -- letting go in time must beat overheating by a lot
+	OverheatTime = 3.4,
 
 	ReviveRadius = 7,
 	ReviveTime = 3,
@@ -36,7 +36,7 @@ return {
 
 	TestParts = false, -- Studio only: own every part at legendary. Progress is not saved while this is on
 	LootTime = 5, -- after a boss: doors and the ladder wait while parts drop
-	LootEquip = 3.1, -- when a dropped part snaps onto your gun, as the animation reaches you
+	LootEquip = 3.1, -- when a dropped part has reached you, and may be offered
 	InteractRange = 7,
 	ScrapRange = 4, -- walk this close to a scrap pile to grab it
 	ScrapPull = 11, -- from this close it slides towards you, faster the nearer it is

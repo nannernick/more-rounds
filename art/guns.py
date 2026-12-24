@@ -237,8 +237,40 @@ def core_blood(f):  # a vial of blood set in the cylinder, beating like a heart
     return s
 
 
-for k, d, n in (("Fire", hud_fire, 5), ("Storm", hud_storm, 5), ("Frost", hud_frost, 5), ("Steel", hud_steel, 7), ("Blood", hud_blood, 5)): add("hud_" + k, *[d(i).thick() for i in range(n)])
-for k, d, n in (("Fire", core_fire, 4), ("Storm", core_storm, 4), ("Frost", core_frost, 4), ("Steel", core_steel, 7), ("Blood", core_blood, 4)):
+JADE = ("#0f4a34", "#1f8f5c", "#58e08a", "#a8ffc4", "#f2fff4")
+def curve(x): return round(-5 * ((x - 30) / 65) ** 2) if x > 30 else 0  # the blade bends up towards the tip
+def hud_samurai(f):  # a long sword over its scabbard
+    s = Spr(W, H)
+    for i in range(70):  # scabbard
+        x, y = 16 + i, 34 + curve(16 + i); s.rect(x, y, 1, 8, "#1d2232"); s.px(x, y, "#a9b8d4" if i % 9 else "#eef4ff"); s.px(x, y + 1, "#56627e"); s.rect(x, y + 6, 1, 2, "#10121c")
+    s.box(12, 33, 6, 10, "#ffc93c", "#fff3b8", "#a8700f"); y = 34 + curve(84); s.box(83, y - 1, 7, 10, "#ffc93c", "#fff3b8", "#a8700f"); s.line(34, 33, 34, 42, JADE[2], 3); s.line(40, 33, 40, 41, JADE[1], 2)
+    s.line(37, 41, 33, 46, "#dc2c40", 2); s.line(38, 41, 40, 47, "#a01a30", 2)  # scarf cloth knotted around it
+    for i in range(26):  # grip: dark wrap with diamonds
+        s.rect(3 + i, 12, 1, 10, "#30384e"); s.px(3 + i, 12, "#8a96b4"); s.px(3 + i, 21, "#10121c")
+        k = i % 8; s.rect(3 + i, 13 + abs(k - 4), 1, 2, "#dc2c40"); s.rect(3 + i, 20 - abs(k - 4), 1, 2, "#a01a30")
+    s.box(0, 11, 4, 12, "#ffc93c", "#fff3b8", "#a8700f"); s.box(28, 6, 5, 22, "#ffc93c", "#fff3b8", "#a8700f"); s.rect(30, 9, 1, 16, "#a8700f"); s.box(33, 12, 4, 10, "#c98a3a", "#ffd98a", "#7a4a18")
+    for x in range(37, 97):  # blade: dark spine, bright flat, wavy temper line
+        y = 13 + curve(x); h = 8 if x < 84 else 8 - round((x - 84) * .6); s.rect(x, y, 1, max(1, h), "#c3cfe4"); s.rect(x, y, 1, 2, "#6b7690"); s.px(x, y + 2, "#eef4ff")
+        if h > 5: e = 3 + round(math.sin(x * .7) * .9); s.rect(x, y + h - e, 1, e, "#eef4ff")
+        if h > 1: s.px(x, y + h - 1, JADE[2])
+    s.line(42, 16, 60, 15, "#ffffff")
+    if f == 1: flash(s, 90, 12, JADE[3], 8)
+    return s.outline()
+def core_samurai(f):  # the edge. 1-4 cold with a gleam running along it, then 5-6, 7-8 and 9-10 as the rage builds
+    s = Spr(W, H); hot = 0 if f < 4 else (f - 2) // 2; b = f % 2
+    for x in range(37, 96):
+        top = 13 + curve(x); y = top + (7 if x < 84 else 7 - round((x - 84) * .6)); s.px(x, y, JADE[3 if hot else 2])
+        if hot:
+            s.rect(x, y - hot, 1, hot, JADE[3 if hot < 3 else 4]); s.px(x, y + 1, JADE[2])
+            k = ((x - 37 + b * 4) % 9) / 9; tall = round((2 + hot * 2.6) * k ** 1.6 * (.7 + .3 * math.sin(x * .8 + b)))  # tongues of fire leaning back from the tip
+            if tall > 0: s.rect(x, top - tall, 1, tall, JADE[2]); s.rect(x, top - tall // 2, 1, tall // 2, JADE[3])
+    if not hot: x = 44 + f * 13; [s.rect(x + k, 13 + curve(x), 1, 7, "#ffffff") for k in (0, 1, 4)]
+    s.oval(30, 17, 3.4, 3.4, "#1d2232"); s.oval(30, 17, 2.2, 2.2, JADE[2 + min(2, hot)] if hot or f % 4 < 3 else JADE[3]); s.px(29, 16, "#ffffff")  # jade set in the guard
+    return s
+
+
+for k, d, n in (("Samurai", hud_samurai, 2), ("Fire", hud_fire, 5), ("Storm", hud_storm, 5), ("Frost", hud_frost, 5), ("Steel", hud_steel, 7), ("Blood", hud_blood, 5)): add("hud_" + k, *[d(i).thick() for i in range(n)])
+for k, d, n in (("Samurai", core_samurai, 10), ("Fire", core_fire, 4), ("Storm", core_storm, 4), ("Frost", core_frost, 4), ("Steel", core_steel, 7), ("Blood", core_blood, 4)):
     fr = []
     for i in range(n):
         t = Spr(W + 4, H + 4); t.paste(d(i), 2, 2); fr.append(t)
@@ -246,8 +278,8 @@ for k, d, n in (("Fire", core_fire, 4), ("Storm", core_storm, 4), ("Frost", core
 
 if __name__ == "__main__":
     preview(["gun_Fire", "gun_Storm", "gun_Frost", "gun_Steel"], "/tmp/guns.png", 5, 8)
-    for k in ("Fire", "Storm", "Frost", "Steel", "Blood"):
+    for k in ("Fire", "Storm", "Frost", "Steel", "Blood", "Samurai"):
         SHEET["both_" + k] = []
         for i, b in enumerate(SHEET["hud_" + k]):
             c = b.copy(); c.alpha_composite(SHEET["core_" + k][i % len(SHEET["core_" + k])]); SHEET["both_" + k].append(c)
-    preview(["both_Fire", "both_Storm", "both_Frost", "both_Steel", "both_Blood"], "/tmp/hud.png", 4, 5)
+    preview(["both_Fire", "both_Storm", "both_Frost", "both_Steel", "both_Blood", "both_Samurai"], "/tmp/hud.png", 4, 5)

@@ -2,6 +2,8 @@
 -- simple auto-player. Catches wrong property names, bad types, remote mix-ups and runtime errors.
 --   lune run tests/integration.luau            everything
 --   lune run tests/integration.luau Fire 3     only one run: that character, that chapter
+--   GEAR=Ball,Skates,Watch lune run ...        hands you these items (level 3) and secondaries (one after the other) in every fight
+--   lune run tests/integration.luau Fire train only the training floor, once with each kind of controls
 -- Screenshots go to /tmp/shots, or to the folder in the SHOTS environment variable.
 local fs, luau, roblox = require("@lune/fs"), require("@lune/luau"), require("@lune/roblox")
 local process = require("@lune/process")
@@ -26,6 +28,8 @@ local CFrameEnv = setmetatable({
 
 local clock = 100
 local sheets = 0
+local editable, mostEditable = 0, 0 -- bytes of EditableImages
+local writes = 0 -- label properties set by Draw
 if not fs.isDir(SHOTS) then
 	fs.writeDir(SHOTS)
 end
@@ -84,7 +88,7 @@ sig("Players", "PlayerRemoving")
 for _, n in { "Heartbeat", "PreSimulation" } do
 	sig("RunService", n)
 end
-for _, n in { "InputBegan", "InputEnded", "InputChanged", "LastInputTypeChanged", "WindowFocusReleased" } do
+for _, n in { "InputBegan", "InputEnded", "InputChanged", "LastInputTypeChanged", "WindowFocusReleased", "GamepadDisconnected" } do
 	sig("UserInputService", n)
 end
 sig("GuiService", "MenuOpened")
@@ -142,11 +146,16 @@ method("PhysicsService", "CollisionGroupSetCollidable", function() end)
 method("StarterGui", "SetCore", function() end)
 method("StarterGui", "SetCoreGuiEnabled", function() end)
 method("Humanoid", "SetStateEnabled", function() end)
+local moved: any = nil -- what Ice Skates asked the character to do
+method("Humanoid", "Move", function(_, v)
+	assert(v.Magnitude <= 1.001, "faster than walking")
+	moved = v
+end)
 local saved: { [string]: any } = {}
 method("DataStoreService", "GetDataStore", function()
 	return {
 		GetAsync = function(_, key) return saved[key] end,
-		UpdateAsync = function(_, key, fn) saved[key] = fn(saved[key]) end,
+		UpdateAsync = function(_, key, fn) saved[key] = fn(saved[key]) or saved[key] end,
 	}
 end)
 method("DataModel", "BindToClose", function() end)
@@ -156,7 +165,7 @@ method("Sound", "Play", function(s)
 	if s.Looped then
 		s.TimePosition = s.PlaybackRegion.Min
 	end
-	local key = if s.Looped then s.Name .. "@" .. math.floor(s.PlaybackRegion.Min) else string.format("%.3f", s.PlaybackRegion.Min)
+	local key = if s.Looped then s.Name .. "@" .. math.floor(s.PlaybackRegion.Min) else s.SoundId:match("%d+$") .. string.format("@%.3f", s.PlaybackRegion.Min)
 	played[key] = (played[key] or 0) + 1
 end)
 method("Sound", "Stop", function(s)
@@ -182,16 +191,27 @@ method("UserInputService", "GetLastInputType", function()
 	return Enum.UserInputType.MouseMovement
 end)
 method("UserInputService", "GetFocusedTextBox", function() end)
+method("UserInputService", "GetStringForKeyCode", function()
+	return "ButtonCross" -- a PlayStation pad
+end)
 method("GuiService", "GetGuiInset", function()
 	return Vector2.new(0, 58), Vector2.new(0, 0)
 end)
 method("AssetService", "CreateEditableImage", function(_, o)
 	assert(o.Size.X <= 1024 and o.Size.Y <= 1024, "image too large")
-	return { WritePixelsBuffer = function(self, _, size, pixels)
+	-- The budget of a published game: about six big images.
+	editable += o.Size.X * o.Size.Y * 4
+	mostEditable = math.max(mostEditable, editable)
+	assert(editable <= 25e6, "too many editable images at once")
+	return { Destroy = function()
+		editable -= o.Size.X * o.Size.Y * 4
+	end, WritePixelsBuffer = function(self, _, size, pixels)
 		assert(buffer.len(pixels) == size.X * size.Y * 4)
 		sheets = sheets + 1
-		fs.writeFile(`{SHOTS}/sheet{sheets}.bin`, pixels)
 	end }
+end)
+method("AssetService", "CreateDataModelContentAsync", function(_, image)
+	return "Success", { static = image }
 end)
 method("Camera", "ViewportPointToRay", function(o, x, y)
 	local cf, h = o.CFrame, math.tan(math.rad(o.FieldOfView / 2))
@@ -208,6 +228,7 @@ end)
 local game = Instance.new("DataModel")
 local workspace = game:GetService("Workspace")
 workspace.CurrentCamera = Instance.new("Camera")
+Instance.new("Terrain").Parent = workspace
 local players = game:GetService("Players")
 me = Instance.new("Player")
 me.Name = "Tester"
@@ -244,7 +265,7 @@ method("RemoteEvent", "FireServer", function(_, ...)
 		net.OnServerEvent:Fire(me, table.unpack(args, 1, args.n))
 	end })
 end)
-method("UnreliableRemoteEvent", "FireAllClients", function(_, b)
+method("UnreliableRemoteEvent", "FireClient", function(_, _plr, b)
 	assert(buffer.len(b) <= 900, "snapshot too large for an unreliable remote")
 	table.insert(queue, { at = clock + 0.03, fn = function()
 		snap.OnClientEvent:Fire(b)
@@ -266,14 +287,66 @@ for _, seed in {
 	{ workspace.CurrentCamera, "ViewportSize", VIEW },
 	{ character:FindFirstChild("Humanoid"), "MoveDirection", Vector3.new(0, 0, 0) },
 	{ character:FindFirstChild("HumanoidRootPart"), "AssemblyLinearVelocity", Vector3.new(0, 0, 0) },
+	{ game:GetService("GuiService"), "MenuIsOpen", false },
 	{ game:GetService("UserInputService"), "TouchEnabled", false },
 	{ game:GetService("UserInputService"), "MouseEnabled", true },
 } :: { any } do
 	seed[1][seed[2]] = seed[3]
 end
 
+---------------------------------------------------------------- threads
+
+-- task.wait really waits: threads continue at the start of a later frame.
+local parked: { any } = {}
+local current: thread? = nil
+local function resume(thread: thread, ...)
+	local before = current
+	current = thread
+	local ok, err = coroutine.resume(thread, ...)
+	current = before
+	if not ok then
+		error(`{err}\n{debug.traceback(thread)}`)
+	end
+end
+local function wait(t: number?): number
+	table.insert(parked, { at = clock + (t or 0), thread = current })
+	local from = clock
+	coroutine.yield()
+	return clock - from
+end
+local function spawn(f, ...)
+	resume(coroutine.create(f), ...)
+end
+-- Lune's own pcall loses threads that wait inside it.
+local function guard(f, ...)
+	local inner = coroutine.create(f)
+	local result = table.pack(coroutine.resume(inner, ...))
+	while result[1] and coroutine.status(inner) == "suspended" do
+		result = table.pack(coroutine.resume(inner, coroutine.yield()))
+	end
+	return table.unpack(result, 1, result.n)
+end
+local function stepThreads()
+	local due = {}
+	for i = #parked, 1, -1 do
+		if parked[i].at <= clock then
+			table.insert(due, 1, table.remove(parked, i))
+		end
+	end
+	for _, p in due do
+		resume(p.thread)
+	end
+end
+
 ---------------------------------------------------------------- module loader
 
+-- Read up front: Lune's file functions pause the thread they are called from.
+local files: { [string]: string } = {}
+for _, dir in { "src/client", "src/server", "src/shared" } do
+	for _, name in fs.readDir(dir) do
+		files[`{dir}/{name}`] = fs.readFile(`{dir}/{name}`)
+	end
+end
 local cache: { [string]: any } = {}
 local load: (string) -> any
 local function folderProxy(dir: string)
@@ -301,16 +374,24 @@ load = function(path: string)
 		return cache[path]
 	end
 	local dir = path:match("^(.*)/")
-	local file = if fs.isFile(path .. ".luau") then path .. ".luau" elseif fs.isFile(path .. ".server.luau") then path .. ".server.luau" else path .. ".client.luau"
+	local file = if files[path .. ".luau"] then path .. ".luau" elseif files[path .. ".server.luau"] then path .. ".server.luau" else path .. ".client.luau"
 	local env = {
 		game = gameProxy, workspace = workspace, script = { Parent = folderProxy(dir :: string) },
 		os = { clock = function() return clock end, time = os.time },
-		task = { wait = function() return 0 end, spawn = function(f, ...) f(...) end, delay = function(_, f) f() end },
+		task = { wait = wait, spawn = spawn, delay = function(t, f)
+			spawn(function()
+				wait(t)
+				f()
+			end)
+		end },
+		pcall = guard,
+		WROTE = function() writes += 1 end,
 		require = function(target: any)
 			return load(if type(target) == "string" then `{dir}/{target:sub(3)}` else target.path)
 		end,
 	} :: any
 	env.CFrame = CFrameEnv
+	env.ME = me -- the property would hand out a copy, which no table knows
 	env.Content = { fromObject = function(o) return o end, fromUri = function(o) return o end }
 	env.TweenInfo = { new = function() return {} end }
 	for k, v in roblox :: any do
@@ -318,23 +399,28 @@ load = function(path: string)
 			env[k] = v
 		end
 	end
-	local source = fs.readFile(file)
+	local source = files[file]
 	if file:find("shared/Run.luau") then
 		source = source:gsub("Stages = 5", "Stages = 3") -- shorter chapters keep this test quick
 	end
 	if file:find("AudioIds") then
 		source = source:gsub("= 0,", "= 1,") -- pretend everything is uploaded
 	end
+	source = source:gsub("Players%.LocalPlayer([^%w:])", "ME%1")
 	-- The Shared folder is loaded from disk instead of ReplicatedStorage.
 	source = source:gsub('game:GetService%("ReplicatedStorage"%):WaitForChild%("Shared"%)', "SHARED"):gsub('ReplicatedStorage:WaitForChild%("Shared"%)', "SHARED")
-	source = source:gsub("plr%.UserId", "1234"):gsub("%.IsPlaying", ':GetAttribute("Playing")'):gsub("t%.%a+%.IsLoaded", "true") -- Lune cannot read these
+	source = source:gsub("plr%.UserId", "1234"):gsub("%.IsPlaying", ':GetAttribute("Playing")'):gsub("t%.%a+%.IsLoaded", "true"):gsub("label%.IsLoaded", "true"):gsub("gui%.AbsoluteSize", "full"):gsub("gui%.AbsolutePosition", "Vector2.new(0, -58)") -- Lune cannot read these
 	-- Lune stores a part's CFrame but not its derived Position.
 	for _, name in { "root", "r", "t%.head" } do
 		source = source:gsub(`([^%w%.]){name}%.Position`, `%1{name:gsub("%%", "")}.CFrame.Position`)
 	end
 	-- Lune has no Content type: note which sheet a label uses instead.
-	source = source:gsub("label%.ImageContent = if opt%.white then [^\n]+", 'label:SetAttribute("White", opt.white == true) label:SetAttribute("Sheet", art[1]) if opt.skin then label:SetAttribute("Skin", opt.skin) end')
-	source = source:gsub("label%.ImageContent = content", "")
+	if file:find("Draw") then
+		source = source:gsub("\n(\t+)label([%.%[])", "\n%1WROTE() label%2")
+		source = source:gsub("label%.ImageContent = content", 'local _, _, exact = Sheet.get(sheet, if white then "white" else skin or "color") label:SetAttribute("White", white == true and exact) label:SetAttribute("Sheet", sheet) label:SetAttribute("Skin", if exact then skin else nil)')
+	end
+	source = source:gsub("Players%.LocalPlayer", "Players:GetPlayers()[1]") -- a property hands out a copy, which is another table key
+	source = source:gsub("label%.ImageContent = content", ""):gsub("Enum%.CreateContentResult%.Success", '"Success"')
 	env.SHARED = shared
 	local result = luau.load(source, { debugName = file, environment = env })()
 	cache[path] = if result == nil then true else result
@@ -433,15 +519,273 @@ local function once(name: string, when: boolean)
 		shot(name)
 	end
 end
+local gearItems, gearSeconds, gearNext, heading = {}, {}, 1, Vector3.new(0, 0, 0)
+for id in (process.env.GEAR or ""):gmatch("%w+") do
+	if Game.Secondaries[id] then
+		table.insert(gearSeconds, id)
+	else
+		assert(Game.Items[id], id)
+		table.insert(gearItems, { id = id, level = 3 })
+	end
+end
+load("src/client/Skates").steer = function()
+	return heading
+end
 local labels = 0
+local cost = { frames = 0, labels = 0, writes = 0, most = 0, mostWrites = 0, seconds = 0 } -- of drawing, during fights
 -- Runs 1-4 exercise the menus, then one run per later chapter. The last one is allowed to die.
 local CORES = { "Fire", "Storm", "Frost", "Steel", "Blood", "Blood", "Fire", "Frost", "Storm", "Blood", "Steel", "Fire" }
 local CHAPTER = { 1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 8 }
+CORES[6] = "Samurai"
 local ONE = process.args[1] ~= nil
 if ONE then
 	CORES, CHAPTER = { process.args[1] }, { tonumber(process.args[2]) or 1 }
 end
 local RUNS = #CORES
+-- The training floor comes first: once per kind of controls, or skipped when only one run was asked for.
+local LEARN = if process.args[2] == "train" then { "keyboard", "gamepad", "touch" } elseif ONE then {} else { "keyboard", "gamepad", "touch" }
+if process.args[2] == "train" then
+	RUNS = 0
+end
+local learned, learnAt, spots = 0, 0, {} :: any
+local PAD = { dash = "ButtonA", ability = "ButtonL1", secondary = "ButtonR1", reload = "ButtonB", interact = "ButtonX" }
+local KEY = { dash = "Space", ability = "Q", secondary = "E", reload = "R", interact = "F" }
+local function touchAt(x: number, y: number): any
+	return Vector3.new(x * Draw.scale + Draw.origin.X, y * Draw.scale + Draw.origin.Y, 0)
+end
+local function tap(x: number, y: number)
+	local finger = { UserInputType = Enum.UserInputType.Touch, KeyCode = Enum.KeyCode.Unknown, Position = touchAt(x, y) }
+	uis.InputBegan:Fire(finger, false)
+	uis.InputEnded:Fire(finger)
+end
+local function pad(key: string)
+	uis.InputBegan:Fire({ UserInputType = Enum.UserInputType.Gamepad1, KeyCode = (Enum.KeyCode :: any)[key], Position = Vector3.new() }, false)
+end
+local function act(name: string)
+	if Input.mode == "keyboard" then
+		press((KEY :: any)[name])
+	elseif Input.mode == "gamepad" then
+		pad((PAD :: any)[name])
+	else
+		for _, b in table.clone(Input.touchButtons) do
+			if b.name == name then
+				tap(b.x, b.y)
+				return
+			end
+		end
+	end
+end
+local thumb: any = nil
+-- Points the gun at a place and holds the trigger, or lets go of it.
+local function shootAt(x: number?, z: number?)
+	if not x or not z then
+		if Input.mode == "keyboard" then
+			clickMouse(false)
+		elseif Input.mode == "gamepad" then
+			uis.InputEnded:Fire({ UserInputType = Enum.UserInputType.Gamepad1, KeyCode = Enum.KeyCode.Thumbstick2, Position = Vector3.new() })
+		elseif thumb then
+			uis.InputEnded:Fire(thumb)
+			thumb = nil
+		end
+		return
+	end
+	local at = root.CFrame.Position
+	local dir = Vector2.new(x - at.X, z - at.Z).Unit
+	if Input.mode == "keyboard" then
+		point(View.screen(x, z))
+		clickMouse(true)
+	elseif Input.mode == "gamepad" then
+		uis.InputChanged:Fire({ UserInputType = Enum.UserInputType.Gamepad1, KeyCode = Enum.KeyCode.Thumbstick2, Position = Vector3.new(dir.X, -dir.Y, 0) })
+	else
+		if not thumb then
+			thumb = { UserInputType = Enum.UserInputType.Touch, KeyCode = Enum.KeyCode.Unknown, Position = touchAt(Draw.width - 150, 130) }
+			uis.InputBegan:Fire(thumb, false)
+		end
+		thumb.Position = touchAt(Draw.width - 150 + dir.X * 30, 130 + dir.Y * 30)
+		uis.InputChanged:Fire(thumb)
+	end
+end
+
+-- Does what the lesson on screen says, through the real controls. Returns where to walk.
+local function learn(screen: string, s: any, info: any): (number, number)
+	local now, mode = clock, LEARN[learned + 1]
+	local cx = Draw.width / 2
+	local calm = now - learnAt > 0.7
+	if screen == "arcade" then
+		if not Menu.coinBusy() and Menu.selected() ~= CORES[1] then
+			if frames % 20 == 0 then
+				press("D")
+				learnAt = now
+			end
+		elseif not Menu.coinBusy() and calm then
+			learnAt = now
+			if learned == 0 then
+				point(cx, Draw.height - 64) -- the coin, like anybody would
+			else
+				once("menu_training", true)
+				point(Draw.width - 43, 64)
+			end
+			clickMouse(true)
+			clickMouse(false)
+		end
+	elseif screen == "first" then
+		once("first", now - learnAt > 0.6)
+		if calm then
+			learnAt = now
+			point(cx - 100, 150)
+			clickMouse(true)
+			clickMouse(false)
+		end
+	elseif screen == "trained" then
+		if not spots.home then
+			spots.home, learnAt = true, now
+		elseif calm then
+			once("trained_" .. mode, now - learnAt > 1.5)
+			if now - learnAt > 1.6 then
+				local mine = Server.players[me].progress
+				assert(mine.trained == 1 and mine.ticketsEarned == 5, "training pays 5 tickets, once")
+				assert(mine.xp.Fire == 0 and next(mine.parts) == nil and Game.phase.phase == "lobby" and not Server.training, "training left something behind")
+				uis.LastInputTypeChanged:Fire(Enum.UserInputType.MouseMovement)
+				point(cx - 150, 228)
+				clickMouse(true)
+				clickMouse(false)
+				learned += 1
+				learnAt = now
+				spots = {}
+			end
+		end
+	elseif not info.training or not s then
+		return 0, 0
+	else
+		if Input.mode ~= mode then
+			uis.LastInputTypeChanged:Fire(({ keyboard = Enum.UserInputType.MouseMovement, gamepad = Enum.UserInputType.Gamepad1, touch = Enum.UserInputType.Touch } :: any)[mode])
+			return 0, 0
+		end
+		local t = Server.training
+		local step = t and t.step and t.step.id
+		assert(step == nil or now - (spots.at or now) < 40, `stuck in training at {step} on {mode}`)
+		if screen == "choice" then
+			shootAt()
+			if now - Menu.introStart() > 3 and calm then
+				learnAt = now
+				once("learn_card_" .. mode, true)
+				if mode == "gamepad" then
+					pad("ButtonA")
+				elseif mode == "touch" then
+					tap(cx, 140)
+				else
+					point(cx, 140)
+					clickMouse(true)
+					clickMouse(false)
+				end
+			end
+			return 0, 0
+		elseif screen == "shop" then
+			if calm then
+				learnAt = now
+				local bought = next(s.shop) ~= nil
+				if mode == "gamepad" then
+					pad(if bought then "ButtonB" else "ButtonA")
+				else
+					local x, y = if bought then cx else cx - 156, if bought then 222 else 130
+					if mode == "touch" then
+						tap(x, y)
+					else
+						point(x, y)
+						clickMouse(true)
+						clickMouse(false)
+					end
+				end
+			end
+			return 0, 0
+		elseif screen ~= "" or not step then
+			return 0, 0
+		end
+		if spots.step ~= t.at then
+			spots = { step = t.at, at = now }
+			shootAt()
+		end
+		once(`learn_{step}_{mode}`, now - spots.at > 0.5)
+		once("learn_done", t.doneAt ~= nil and Server.time - t.doneAt > 0.3)
+		if t.doneAt then
+			shootAt()
+			return 0, 0
+		end
+		local pos = root.CFrame.Position
+		local again_ = frames % 30 == 0
+		local function go(x: number, z: number, near: number): (number, number)
+			local dx, dz = x - pos.X, z - pos.Z
+			local d = math.sqrt(dx * dx + dz * dz)
+			if d < near then
+				return 0, 0
+			end
+			return dx / d, dz / d
+		end
+		if step == "move" then
+			return go(t.mark[1], t.mark[2], 1)
+		elseif step == "dash" then
+			local side = if pos.X < -8 then -1 else 1
+			if math.abs(pos.X + 8) > 7 then
+				return go(-8, 0, 1)
+			end
+			character:FindFirstChild("Humanoid").MoveDirection = Vector3.new(-side, 0, 0)
+			if again_ then
+				act("dash")
+			end
+		elseif step == "shoot" or step == "fight" or step == "heat" or step == "rage" then
+			local best, bestD = nil, 1e9
+			for _, e in World.enemies do
+				local d = math.sqrt((e.x - pos.X) ^ 2 + (e.z - pos.Z) ^ 2)
+				if d < bestD then
+					best, bestD = e, d
+				end
+			end
+			spots.cool = spots.cool or step == "heat" and Gun.heat > 75
+			if best and not spots.cool then
+				shootAt(best.x, best.z)
+				return go(best.x, best.z, if s.stats.melee then 6 else 13)
+			end
+			shootAt()
+		elseif step == "reload" then
+			local at = Gun.progress()
+			if not at and again_ or at and at > 0.55 and at < 0.62 and not Gun.tried then
+				act("reload")
+			end
+		elseif step == "barrel" then
+			local _, b = next(Game.barrels)
+			if b then
+				shootAt(b.x, b.z)
+				return go(b.x, b.z, if s.stats.melee then 5 else 17)
+			end
+		elseif step == "ability" then
+			if math.abs(pos.X) + math.abs(pos.Z) > 2 then
+				return go(0, 0, 1)
+			elseif again_ then
+				act("ability")
+			end
+		elseif step == "take" or step == "chest" or step == "shop" then
+			if again_ and now - spots.at > 1.5 and calm then
+				act("interact")
+			end
+			return go(t.mark[1], t.mark[2] + 3, 2)
+		elseif step == "throw" then
+			if again_ then
+				if mode == "keyboard" then
+					point(View.screen(4, -17))
+				else
+					Game.aim = math.atan2(-17 - pos.Z, 4 - pos.X)
+				end
+				act("secondary")
+			end
+		elseif step == "scrap" then
+			return go(-24, 0, 1)
+		else
+			return go(60, 0, 1)
+		end
+	end
+	return 0, 0
+end
+local GIVE = process.args[3] -- a secondary to carry all the time
 local SPOT = { Fire = { -178, 88 }, Storm = { 178, 88 }, Frost = { -178, 192 }, Steel = { 178, 192 }, Blood = { 0, 192 } }
 local arcadeAt = clock
 local lastScreen = ""
@@ -449,18 +793,48 @@ local dark, stepped, rack = false, false, 0
 local resting, tauntAt, tauntedOn = -9, -9, {} :: { [string]: boolean }
 local gots, gotAt, partCount, partAt = 0, -9, 0, -99
 local pauseFrames, frozenAt, bench = 0, 0, 0
+local offerSeen = 0
+local offers, offerId, wasWorn, answered = 0, 0, nil :: string?, nil :: any
+local cheated, cheatedToo, leaving = false, false, false
 local warping, warped, warpFrames, step2 = nil :: any, false, 0, 0
-while runs < RUNS and frames < 60 * 60 * 200 do
+while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 	frames += 1
+	if process.env.WATCH and frames % 1800 == 0 then
+		print(frames // 60, runs, Menu.current(), Game.phase.phase, Game.phase.kind, Game.phase.floor, Game.state and Game.state.core, World and next(World.enemies))
+	end
 	clock += DT
 	while queue[1] and queue[1].at <= clock do
 		table.remove(queue, 1).fn()
 	end
+	stepThreads()
 	local pos = root.CFrame.Position
 	local gx, gz = 0, 0
 	local screen, s, info = Menu.current(), Game.state, Game.phase
 	seen[screen .. "/" .. info.phase .. "/" .. info.kind] = (seen[screen .. "/" .. info.phase .. "/" .. info.kind] or 0) + 1
-	local core = CORES[runs + 1]
+	local core = CORES[runs + 1] or CORES[1]
+	if answered and clock - answered.at > 0.4 then
+		if s and s.core then
+			local has = Server.players[me].progress.loadout[s.core][answered.slot]
+			if has ~= answered.want then
+				local mine = Server.players[me]
+				print("OFFER", Server.phase, "asked", answered.id, "now", s.choice and s.choice.id, "server has", #mine.choices, mine.choices[1] and mine.choices[1].id, mine.choices[1] and mine.choices[1].options[1], "picks", sent.pick, answered.picks, "mouse", answered.x, Menu.dbg, answered.dbg, Game.menuOpen, Input.mode, frames % 2400)
+			end
+			assert(has == answered.want, `{answered.slot} wants {answered.want} has {has}, screen {screen}, phase {info.phase}: the answer to an offer did not count`)
+		end
+		answered = nil
+	end
+	if leaving and runs == 0 and info.phase == "lobby" then
+		runs = sent.results
+	end
+	-- The first run opens a slot early and finds two parts, one of them on the results screen.
+	if learned == #LEARN and runs == 0 and s and s.core == "Fire" and not cheated and info.phase == "clear" and info.kind == "combat" then
+		cheated = true
+		Server:addXp(Server.players[me], 700)
+		Server:givePart(me, "Brake", 2)
+	elseif cheated and not cheatedToo and info.phase == "results" then
+		cheatedToo = true
+		Server:givePart(me, "Long", 3)
+	end
 	if not warped and not warping and runs == 1 and screen == "" and info.phase == "clear" and info.kind == "combat" and clock - Game.phaseAt > 1 then
 		for _, r in info.map do
 			if r.seen and (r.x ~= info.x or r.y ~= info.y) then
@@ -468,11 +842,21 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			end
 		end
 	end
+	if warping and info.x == warping.x and info.y == warping.y then
+		warping, warped = nil, true
+		if screen == "pause" then
+			Menu.open("")
+			screen = Menu.current()
+		end
+	end
 	if (sent.part or 0) ~= partCount then
 		partCount, partAt = sent.part, clock
 	end
 	local intro = load("src/client/Clock").now() - load("src/client/Hud").bossAt
 	once("intro_" .. (info.boss or ""), info.boss ~= nil and intro > 0.8 and intro < 1)
+	local act = World.actor(me)
+	once("land_" .. core, act.dropAt ~= nil and load("src/client/Clock").now() - act.dropAt > 0.26 and load("src/client/Clock").now() - act.dropAt < 0.32)
+	once("won_" .. core, act.winAt ~= nil and load("src/client/Clock").now() - act.winAt > 0.15 and load("src/client/Clock").now() - act.winAt < 0.25)
 	-- Stand still in a cleared room now and then: fidget, then taunt.
 	if screen == "" and info.phase == "clear" and info.kind == "start" and info.floor == 1 then
 		local a = World.actor(me)
@@ -490,7 +874,55 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 	for i, at in { 1.2, 2, 2.85, 3.6 } do
 		once(`drop{i}_{runs}`, clock - partAt > at and clock - partAt < at + 0.2)
 	end
-	if screen ~= "" then
+	if learned < #LEARN then
+		gx, gz = learn(screen, s, info)
+		if learned == #LEARN then
+			arcadeAt = clock
+		end
+	elseif screen == "first" then -- whoever knows how it works skips it
+		once("first", clock - lastClick > 0.6)
+		if clock - lastClick > 0.8 then
+			point(Draw.width / 2 + 100, 150)
+			clickMouse(true)
+			lastClick = clock
+		end
+	elseif screen == "milestone" then
+		if screen ~= lastScreen then
+			lastScreen, lastClick = screen, clock
+		end
+		local since = clock - lastClick
+		once("slot_shut", since > 0.8)
+		once("slot_open", since > 1.2)
+		once("slot_" .. info.phase, since > 2.4)
+		if since > 2.6 then
+			point(Draw.width / 2, 240)
+			clickMouse(true)
+			lastScreen = ""
+		end
+	elseif screen == "offer" then
+		if offerId ~= s.choice.id or frames > offerSeen + 1 then -- new, or back from behind something
+			offerId, lastClick, wasWorn = s.choice.id, clock, Game.loadout(s.core)[Game.Parts.get(s.choice.options[1]).slot]
+			offers += 1
+		end
+		offerSeen = frames
+		-- Take the first, refuse the second, and so on.
+		local take, since = offers % 2 == 1, clock - lastClick
+		local id = s.choice.options[1]
+		if since > 0.8 and since < 0.9 then
+			point(Draw.width / 2, 20)
+		elseif since > 1 and since < 1.4 then
+			once("offer_" .. info.phase .. (if wasWorn then "_swap" else ""), true)
+			assert(Game.loadout(s.core)[Game.Parts.get(id).slot] == wasWorn, "a part went on by itself")
+			point(Draw.width / 2 + (if take then 120 else -120), 236)
+		elseif since > 1.4 and since < 1.4 + DT * 1.5 then
+			once("offer_yes", take)
+			once("offer_no", not take)
+			clickMouse(true)
+			answered = { slot = Game.Parts.get(id).slot, want = if take then id else wasWorn, at = clock, id = s.choice.id, picks = sent.pick, x = info.phase .. Server.phase, dbg = tostring(Menu.dbg) .. tostring(Game.menuOpen) }
+		elseif since > 3 then
+			error("the offer did not go away")
+		end
+	elseif screen ~= "" then
 		if firing then
 			firing = false
 			clickMouse(false)
@@ -507,10 +939,10 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 						lastClick = clock
 						if stepped then
 							once("menu_nightmare", true)
-							point(60, 54)
+							point(60, 54 + Draw.top)
 							dark = true
 						else
-							point(17, 25)
+							point(17, 25 + Draw.top)
 							stepped = true
 						end
 						clickMouse(true)
@@ -612,7 +1044,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 				local mine = Server.players[me].progress
 				if bench == 1 then
 					once("parts_new", true)
-					mine.xp.Frost = 1500
+					mine.xp.Frost = 11000 -- all four slots
 					for id, rarity in { Casket = 4, Avalanche = 3, Heavy = 1, Bayonet = 4, Vented = 2, Extended = 3, Leech = 2, Stock = 2, Coil = 4 } do
 						Server:givePart(me, id, rarity)
 					end
@@ -624,20 +1056,20 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 					point(cx - 228 + 200, 75 + 15) -- barrel slot
 					clickMouse(true)
 				elseif bench == 4 then
-					point(cx + 100, 88 + 3 * 37 + 10) -- Bayonet
+					point(cx + 160, 88 + 29 + 10) -- Bayonet
 					clickMouse(true)
 				elseif bench == 5 then
 					once("parts_barrel", true)
 					point(cx - 228 + 200, 75 + 70) -- mag slot
 					clickMouse(true)
 				elseif bench == 6 then
-					point(cx + 100, 88 + 10) -- Long Mag
+					point(cx + 50, 88 + 10) -- Long Mag
 					clickMouse(true)
 				elseif bench == 7 then
 					point(cx - 228 + 15, 75 + 70) -- grip slot
 					clickMouse(true)
 				elseif bench == 8 then
-					point(cx + 100, 88 + 2 * 37 + 10) -- Charge Coil
+					point(cx + 50, 88 + 29 + 10) -- Charge Coil
 					clickMouse(true)
 				elseif bench == 9 then
 					once("parts_full", true)
@@ -651,7 +1083,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			end
 		elseif warping then
 			-- Click another room on the pause screen's map.
-			if screen ~= "pause" then
+			if screen ~= "pause" and warpFrames < 40 then
 				Menu.open("pause")
 				warpFrames = 0
 			end
@@ -667,14 +1099,11 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 				clickMouse(true)
 				clickMouse(false)
 				step2 = clock
-			elseif warpFrames > 44 then
+			elseif warpFrames > 400 then
+				print("WARP", Input.mode, frames % 2400, screen, info.phase, Server.phase, Server.paused, Server.time, Server.lootUntil, "to", warping.x, warping.y, "at", info.x, info.y, "sent", sent.teleport, s.choice and s.choice.kind, x1, x2, y1, y2, cw, ch)
 				error("teleporting from the pause map did not work")
 			end
-			if info.x == warping.x and info.y == warping.y then
-				warping, warped = nil, true
-				Menu.open("")
-			end
-		elseif screen == "pause" or screen == "parts" and Game.playing() or screen == "settings" or screen == "controls" or screen == "quit" then
+		elseif screen == "pause" or screen == "parts" and Game.playing() or screen == "settings" or screen == "controls" or screen == "book" or screen == "quit" then
 			pauseFrames += 1
 			if pauseFrames == 1 then
 				frozenAt = Server.time
@@ -711,8 +1140,19 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 				Menu.open("quit")
 			elseif pauseFrames == 170 then
 				once("quit", true)
+				Menu.open("book")
+				point(Draw.width / 2 - 100, 44) -- the bosses
+			elseif pauseFrames == 192 then
+				clickMouse(true)
+			elseif pauseFrames == 204 then
+				once("book", true)
+				point(Draw.width / 2, 250) -- back
+			elseif pauseFrames == 208 then
+				clickMouse(true)
+			elseif pauseFrames == 212 then
+				assert(screen == "pause", "the collection did not go back to the pause menu")
 				Menu.open("")
-			elseif pauseFrames > 200 then
+			elseif pauseFrames > 214 then
 				Menu.open("")
 			end
 		elseif screen ~= lastScreen then
@@ -727,10 +1167,15 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			lastClick = clock
 			if screen == "results" then
 				once("results_" .. runs, true)
-				runs = sent.results
-				point(Draw.width / 2, 238)
-				if runs < RUNS then
+				point(Draw.width / 2 - 170, 244) -- main menu
+				if cheatedToo and not leaving then
+					leaving = true -- a part is still waiting: it has to be offered first, then the menu follows by itself
 					clickMouse(true)
+				elseif not cheatedToo or runs > 0 then
+					runs = sent.results
+					if runs < RUNS then
+						clickMouse(true)
+					end
 				end
 			elseif screen == "choice" then
 				once("choice_" .. s.choice.kind, true)
@@ -755,6 +1200,35 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			press("P")
 		end
 		mortal = runs >= RUNS - 1 or info.floor >= 5
+		local owner = Server.players[me]
+		if #gearItems > 0 and not owner.levels[gearItems[1].id] then
+			owner.items = copy(gearItems)
+			Server:recompute(owner)
+			owner.dirty = true
+		end
+		if #gearSeconds > 0 and Server.time > owner.secondaryAt and clock - Game.phaseAt > 1.5 and frames % 40 == 1 then
+			owner.secondary, owner.secondaryAt, owner.dirty = gearSeconds[gearNext], 0, true
+			gearNext = gearNext % #gearSeconds + 1
+		elseif #gearSeconds > 0 then
+			owner.secondaryAt = math.min(owner.secondaryAt, Server.time + 3.4)
+		end
+		if process.env.GEAR then
+			local C, a = load("src/client/Clock"), World.actor(me)
+			local chord, thrown = C.now() - (a.chordAt or -9), C.now() - (a.throwAt or -9)
+			for i = 1, 4 do
+				once(`gear_chord{i}`, sent.chord == i and chord > 0.12 and chord < 0.2)
+			end
+			for i, left in { 2.93, 1.7, 0.4 } do
+				once(`gear_stop{i}`, C.stopped() > 0 and C.stopped() < left)
+			end
+			once("gear_thaw", taken.gear_stop3 and C.stopped() <= 0)
+			once("gear_saw_out", s.secondary == "Saw" and sent.saw ~= nil and thrown > 0.35 and thrown < 0.45)
+			once("gear_saw_back", s.secondary == "Saw" and sent.saw ~= nil and thrown > 0.8 and thrown < 0.9)
+			once("gear_mines", (sent.mine or 0) > (sent.unmine or 0) and s.secondary == "Mines" and thrown > 1)
+			once("gear_skates", a.skates ~= nil and a.speed > 20)
+			once("gear_magnet", load("src/client/Bullets").look.Magnet ~= nil and clock - Game.phaseAt > 3 and C.now() - a.shotAt > 0.05 and C.now() - a.shotAt < 0.12)
+			once("gear_ball", sent.ball ~= nil and clock - Game.phaseAt > 2.5)
+		end
 		local best, bestD = nil, 1e9
 		for _, e in World.enemies do
 			local d = math.sqrt((e.x - pos.X) ^ 2 + (e.z - pos.Z) ^ 2)
@@ -779,8 +1253,12 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			if at and at > 0.55 and not Gun.tried and math.random() < 0.6 then
 				press("R")
 			end
+			if GIVE and s.secondary ~= GIVE then
+				Server.players[me].secondary = nil
+				Server:takeSecondary(Server.players[me], GIVE, 0, 0)
+			end
 			local flow = Server:steer({ x = pos.X, z = pos.Z, radius = 1.4 }, best.x, best.z)
-			if bestD > 13 then
+			if bestD > (if Gun.melee() then best.radius + 5 else 13) then
 				gx, gz = Server:steer({ x = pos.X, z = pos.Z, radius = 1.4 }, best.x, best.z)
 			end
 			assert(flow)
@@ -788,6 +1266,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			for _ in World.enemies do
 				count += 1
 			end
+			once("wave_two", sent.wave ~= nil and count >= 5)
 			once(`fight_{core}`, count >= 7 and clock - Game.phaseAt > 2.4 and s.core == core)
 			once("turret", core == "Steel" and Game.left(s.lock) > 2 and Game.left(s.lock) < 3.4)
 			once(`mod_{info.mod}`, info.mod ~= nil and count >= 5 and clock - Game.phaseAt > 2.8)
@@ -808,6 +1287,9 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			end
 			local mine = World.actor(me)
 			for _, foe in World.enemies do
+				once("wind_" .. foe.kind, not foe.def.boss and foe.wasWind and foe.windAt ~= nil and load("src/client/Clock").now() - foe.windAt > 0.35)
+				once("strike_" .. foe.kind, (foe.kind == "Icebox" or foe.kind == "Boombox") and foe.lungeAt ~= nil and load("src/client/Clock").now() - foe.lungeAt < 0.12)
+				once("hyped", foe.hypeUntil ~= nil and foe.hypeUntil > load("src/client/Clock").now() + 2.9)
 				once("lunge", foe.lungeAt ~= nil and load("src/client/Clock").now() - foe.lungeAt < 0.1)
 			end
 			local b = World.boss
@@ -822,12 +1304,44 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 				once("worm_under", b.hidden)
 				once("worm_rise", b.roseAt ~= nil and now - b.roseAt > 0.1 and now - b.roseAt < 0.2)
 				once("worm_dive", b.kind == "SandWorm" and b.wasCharging)
+				once("dazed_" .. b.kind, now < (b.dazedUntil or 0) - 0.5)
 			end
 			once("boss_hurt_" .. (info.boss or ""), World.boss ~= nil and World.boss.hp < 0.3 and World.boss.flags // 8 % 2 == 1)
+			do -- melee
+				if core == "Samurai" and (mine.stepUntil or 0) > 0 and clock > mine.stepUntil + 0.15 and mine.checked ~= mine.stepUntil then
+					mine.checked = mine.stepUntil
+					local p = Server.players[me]
+					assert((p.x - pos.X) ^ 2 + (p.z - pos.Z) ^ 2 < 25, "Last Step was undone by the movement check")
+				end
+				local t, sw = load("src/client/Clock").now(), mine.swing
+				local n = 0
+				for _, foe in World.enemies do
+					n += if (foe.x - pos.X) ^ 2 + (foe.z - pos.Z) ^ 2 < 196 then 1 else 0
+				end
+				if sw then
+					local kind = if sw.fist then "punch" elseif sw.super then "super_cut" else "cut"
+					for i, k in { 0.15, 0.45, 0.8 } do
+						once(`{kind}{sw.n}{("abc"):sub(i, i)}_{core}`, n >= 2 and (t - sw.at) / sw.time > k and (t - sw.at) / sw.time < k + 0.25)
+					end
+				end
+				for i, at in { 0.3, 0.66, 0.8 } do
+					once(`super{i}_{core}`, mine.superAt ~= nil and t - mine.superAt > at and t - mine.superAt < at + 0.1)
+				end
+				once("super_end_" .. core, mine.sheatheAt ~= nil and t - mine.sheatheAt > 0.2)
+				once("rage_" .. core, (s.rage or 0) > 85 and s.super <= 0)
+				once("furious_" .. core, s.gloves > 0 and s.fury >= 100)
+				for i, at in { 0.02, 0.12, 0.2, 0.37, 0.45 } do
+					once(`step{i}_{core}`, mine.stepUntil ~= nil and mine.castAt ~= nil and t - mine.castAt > at and t - mine.castAt < at + 0.05 and n >= 1)
+				end
+			end
 			once("dash_" .. core, load("src/client/Clock").now() - mine.dashAt < 0.12)
 			once("unique_" .. (s.unique or "none"), s.unique ~= nil and count >= 4 and clock - lastClick > 1.5)
 			local gameNow = load("src/client/Clock").now()
 			local cast = gameNow - (World.actor(me).castAt or -99)
+			local thrown = gameNow - (World.actor(me).throwAt or -99)
+			once("throw_" .. core, thrown > 0.02 and thrown < 0.07)
+			once("flinch_" .. core, gameNow - World.actor(me).hurtAt > 0.09 and gameNow - World.actor(me).hurtAt < 0.15)
+			once("perfect_" .. core, gameNow - Gun.perfectAt > 0.05 and gameNow - Gun.perfectAt < 0.12)
 			for i, t in { 0.12, 0.25, 0.4 } do
 				once(`cast{i}_{core}`, cast > t and cast < t + 0.08 and count >= 2)
 			end
@@ -846,6 +1360,7 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 		local goal: any = nil
 		once("lesson_1", runs == 0 and screen == "" and info.phase ~= "lobby" and clock - Game.phaseAt > 0.6)
 		once("card_part", (sent.part or 0) > 0 and clock - partAt > 3.6 and clock - partAt < 4.6 and screen == "")
+		once("found", (sent.found or 0) > 0 and clock - Game.phaseAt > 1.2 and screen == "")
 		once("card", sent.weapon ~= nil and clock - lastClick > 1 and screen == "")
 		-- Point at the HUD for a moment in every cleared room.
 		local quiet = clock - Game.phaseAt
@@ -888,18 +1403,38 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 			end
 		end
 		gx, gz = Server:steer({ x = pos.X, z = pos.Z, radius = 1.4 }, goal.x, goal.z)
+		if clock - Game.phaseAt > 90 then
+			local rooms = {}
+			for _, r in Server.rooms do
+				table.insert(rooms, `{r.kind}@{r.x},{r.y}{if r.seen then " seen" else ""}{if r.cleared then " cleared" else ""}`)
+			end
+			error(`stuck in {info.kind} {info.x},{info.y} at {pos} going to {goal.x},{goal.z} by {gx},{gz}; route {route()}, menu "{screen}", warping {warping ~= nil}, piles {#Game.scrap}, rooms {table.concat(rooms, "; ")}`)
+		end
 	end
 	if resting == clock then
 		gx, gz = 0, 0
 	end
 	-- Stand-in for Roblox physics.
 	local walk = character:FindFirstChild("Humanoid").WalkSpeed
-	root.AssemblyLinearVelocity = Vector3.new(gx * walk, 0, gz * walk)
+	heading = Vector3.new(gx, 0, gz)
+	root.AssemblyLinearVelocity = if moved then Vector3.new(moved.X * walk, 0, moved.Z * walk) else Vector3.new(gx * walk, 0, gz * walk)
+	moved = nil
 	run.PreSimulation:Fire(DT)
 	local v = root.AssemblyLinearVelocity
 	local x, z = Game.Geo.resolve(pos.X + v.X * DT, pos.Z + v.Z * DT, 1.4, Game.boxes, Game.Tuning.Half)
 	root.CFrame = CFrame.new(x, 3, z)
+	writes = 0
+	local from = os.clock()
 	renderStep(DT)
+	if Game.phase.phase == "combat" and Menu.current() == "" then
+		local count = Draw.drawn
+		cost.frames += 1
+		cost.labels += count
+		cost.writes += writes
+		cost.seconds += os.clock() - from
+		cost.most = math.max(cost.most, count)
+		cost.mostWrites = math.max(cost.mostWrites, writes)
+	end
 	run.Heartbeat:Fire(DT)
 	if frames % 300 == 0 then
 		local n = 0
@@ -909,7 +1444,9 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 		labels = math.max(labels, n)
 	end
 	-- Exercise touch and gamepad drawing briefly.
-	if frames % 2400 == 0 and screen == "" then
+	if learned < #LEARN then
+		continue
+	elseif frames % 2400 == 0 and screen == "" then
 		uis.LastInputTypeChanged:Fire(Enum.UserInputType.Touch)
 		Input.stick, Input.stickFrom = Vector2.new(0.7, -0.4), Vector2.new(Draw.width - 90, Draw.height - 70)
 	elseif frames % 2400 == 40 and Input.mode == "touch" then
@@ -921,15 +1458,22 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 		Input.stick, Input.stickFrom = nil, nil
 	end
 end
-assert(runs == RUNS, `only finished {runs} runs, stuck in {Menu.current()} {Game.phase.phase}/{Game.phase.kind} floor {Game.phase.floor}`)
+assert(learned == #LEARN, "training did not finish")
+assert(not cheatedToo or offers >= 3, "not every part was offered")
+assert(runs >= RUNS, `only finished {runs} runs, stuck in {Menu.current()} {Game.phase.phase}/{Game.phase.kind} floor {Game.phase.floor}`)
 local names = {}
 for k, n in sent do
 	table.insert(names, `{k}={n}`)
 end
 table.sort(names)
 print(`{RUNS} runs in {math.round((clock - 100) / 60)} simulated minutes, damage taken {math.floor(damageTaken)}, most labels created {labels}`)
+print(`training finished {learned} times, {offers} parts offered`)
+cost.frames = math.max(1, cost.frames)
+print(`fights: {cost.labels // cost.frames} labels and {cost.writes // cost.frames} property writes a frame, at most {cost.most} and {cost.mostWrites}; {string.format("%.1f", cost.seconds / cost.frames * 1000)} ms in this simulator`)
+print(`{sheets} images made, never more than {math.floor(mostEditable / 1e6)} MB of them editable`)
 assert(next(saved), "nothing was saved")
 for _, data in saved do
+	assert(RUNS == 0 or next(data.progress.seen), "the collection was not saved")
 	local count = 0
 	for _ in data.progress.parts do
 		count += 1
@@ -937,16 +1481,18 @@ for _, data in saved do
 	assert(ONE or count >= 9 and data.progress.loadout.Frost.core == "Casket", "parts were not saved")
 	print(`saved: Cinder XP {data.progress.xp.Fire}, {count} parts, sound {data.settings and data.settings.sound}`)
 end
-local effects, silent = load("src/shared/Sounds").Effects, {}
-for name, where in effects do
-	if not played[string.format("%.3f", where[1])] then
-		table.insert(silent, name)
+local silent = {}
+for file, effects in { effects = load("src/shared/Sounds").Effects, effects2 = load("src/shared/Sounds").Effects2 } do
+	for name, where in effects do
+		if not played[load("src/shared/AudioIds")[file] .. string.format("@%.3f", where[1])] then
+			table.insert(silent, name)
+		end
 	end
 end
 table.sort(silent)
 print("sounds never heard: " .. table.concat(silent, " "))
 for key, n in played do
-	if key:find("@") then
+	if key:find("^%a") then
 		print(`song {key} started {n} times`)
 	end
 end

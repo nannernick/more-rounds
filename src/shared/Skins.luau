@@ -10,7 +10,7 @@ local Skins = {
 		{ name = "LEGENDARY", color = "#ffb52e", tickets = 1400 },
 	},
 	-- Nightmare crates, in percent. They are only earned, never sold: selling random items for Robux has its own rules.
-	Crate = { tickets = 75, common = 20, rare = 4, legendary = 1, ticketsFrom = 40, ticketsTo = 120, duplicate = 60 },
+	Crate = { tickets = 86.5, common = 11, rare = 2, legendary = 0.5, ticketsFrom = 10, ticketsTo = 30, duplicate = 15 },
 
 	List = {
 		{ id = "GasBlue", core = "Fire", name = "GAS FLAME", rarity = 1, swap = { { 12, 50, 205, 1, 1, 0.66 } } },
@@ -37,6 +37,11 @@ local Skins = {
 		{ id = "Daywalker", core = "Blood", name = "DAYWALKER", rarity = 1, swap = { { 255, 330, 32, 1.1, 1.9 }, { 335, 360, 24, 0.95, 1, 0.4 } } },
 		{ id = "Absinthe", core = "Blood", name = "ABSINTHE", rarity = 2, swap = { { 335, 360, 96, 0.95, 1.1, 0.4 }, { 0, 8, 96, 0.95, 1.1, 0.4 }, { 255, 330, 160, 1.1, 1 } }, aura = "#b4ff4a" },
 		{ id = "BloodMoon", core = "Blood", name = "BLOOD MOON", rarity = 3, all = { 352, 0.86, 1.15 }, aura = "#ff2a4a" },
+
+		{ id = "Sakura", core = "Samurai", name = "SAKURA", rarity = 1, swap = { { 120, 175, 335, 0.8, 1.15 }, { 340, 360, 200, 0.7, 1 }, { 0, 12, 200, 0.7, 1 } } },
+		{ id = "Bluesteel", core = "Samurai", name = "BLUE STEEL", rarity = 1, swap = { { 120, 175, 205, 1, 1.1 }, { 340, 360, 220, 0.6, 0.7 }, { 0, 12, 220, 0.6, 0.7 } } },
+		{ id = "Masterless", core = "Samurai", name = "OUTLAW", rarity = 2, swap = { { 120, 175, 2, 1.2, 1.05 }, { 340, 360, 45, 0.9, 1.1 }, { 0, 12, 45, 0.9, 1.1 } }, aura = "#ff4a3d" },
+		{ id = "GoldenHour", core = "Samurai", name = "GOLDEN HOUR", rarity = 3, all = { 38, 0.8, 1.15 }, aura = "#ffc94a" },
 	} :: { any },
 	robux = {} :: { [string]: number }, -- skin id = game pass id, for example Gilded = 123456
 }

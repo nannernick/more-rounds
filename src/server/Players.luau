@@ -32,6 +32,8 @@ return function(Sim: any)
 		p.shots, p.fireTokens = {}, 1
 		p.ammo, p.reloadAt, p.reloadTried, p.power = 0, nil, false, false
 		p.heat, p.lastShot, p.overheatUntil = 0, 0, 0
+		p.rage, p.rageAt, p.superUntil, p.combo = 0, 0, 0, 0
+		p.fury, p.glovesUntil, p.speed = 0, 0, 0
 		p.down, p.reviveTime, p.safeUntil = false, 0, 0
 		p.droneAt, p.teslaAt, p.xpGained, p.ticketsGained = 0, 0, 0, 0
 		self:recompute(p)
@@ -51,17 +53,19 @@ return function(Sim: any)
 		p.levels = {}
 		for _, it in p.items do
 			p.levels[it.id] = it.level
+			self:discover(p, it.id)
 		end
 		p.partStats = self.defs.Parts.total(p.progress, p.core)
 		local s = {} :: any
 		s.dashes = 1 + self:has(p, "Energy")
+		s.recharge = self.T.DashRecharge / (1 + 0.25 * self:has(p, "Energy") + 0.15 * self:has(p, "Boots") + self:part(p, "dash"))
 		p.maxHp = 100
 		if p.core then
 			local c = self.defs.Cores[p.core]
-			p.maxHp = math.floor(c.hp * self:bonus(p, "health") + 0.5) + 30 * self:has(p, "Plate") + 10 * p.over.Vigor
+			p.maxHp = math.floor(c.hp * self:bonus(p, "health") + 0.5) + 35 * self:has(p, "Plate") + 10 * p.over.Vigor
 			s.damage, s.interval, s.pellets, s.spread, s.jitter = c.damage, c.interval, c.pellets, c.spread, c.jitter
 			s.range, s.speed, s.pierce, s.burn, s.chainEvery = c.range, c.speed, c.pierce, c.burn, c.chainEvery
-			s.reload, s.heat = c.reload, c.heat
+			s.reload, s.heat, s.melee = c.reload, c.heat, c.melee
 			local mag = c.mag
 			if p.unique == "Dragon" then
 				s.damage *= 0.36
@@ -82,22 +86,31 @@ return function(Sim: any)
 			s.damage *= self:bonus(p, "damage")
 			s.interval /= self:bonus(p, "rate")
 			s.pierce += self:part(p, "pierce")
+			s.range *= self:bonus(p, "range")
+			s.speed *= self:bonus(p, "velocity")
+			s.bend = ({ 0, 10, 17, 24 })[self:has(p, "Magnet") + 1]
 			if s.heat then
-				s.heat /= self:bonus(p, "reload")
-			else
+				s.cool, s.overheat = self.T.HeatCool * self:bonus(p, "reload"), self.T.OverheatTime / self:bonus(p, "reload")
+			elseif s.reload then
 				s.reload /= self:bonus(p, "reload")
 			end
 			local barrel, slugs, drum = self:has(p, "Barrel"), self:has(p, "Slugs"), 1 + 0.4 * self:has(p, "Mag") + self:part(p, "ammo")
-			-- Sawn Barrel is worth the same to a shotgun and a rifle: the total goes up 20% per level, split over more bullets.
-			s.damage *= (1 + 0.3 * slugs) * (1 + 0.05 * p.over.Power) * s.pellets * (1 + 0.2 * barrel) / (s.pellets + barrel)
-			s.interval *= 1.08 ^ slugs / (1 + 0.25 * self:has(p, "Trigger"))
-			s.pellets += barrel
-			if s.spread < 6 * barrel then
-				s.spread = 6 * barrel
+			-- Sawn Barrel is worth the same to a shotgun and a rifle: the total goes up 14% per level, split over more bullets.
+			s.damage *= (1 + 0.22 * slugs + 0.05 * self:has(p, "Magnet")) * (1 + 0.14 * barrel)
+			s.interval *= 1.08 ^ slugs / (1 + 0.16 * self:has(p, "Trigger"))
+			if not s.melee then
+				s.damage *= s.pellets / (s.pellets + barrel)
+				s.pellets += barrel
+				s.spread = math.max(s.spread, 6 * barrel)
 			end
 			s.pierce += self:has(p, "Drill")
+			s.through = 0.08 * self:has(p, "Drill") + self:part(p, "through")
 			if s.heat then
 				s.heat /= drum
+			elseif s.melee then
+				-- What would be ammo and reloading fills the rage bar faster instead.
+				s.rage = drum * self:bonus(p, "reload")
+				s.range *= 1 + 0.08 * self:has(p, "Magnet")
 			else
 				s.mag = math.floor(mag * drum + 0.5)
 			end
@@ -128,16 +141,50 @@ return function(Sim: any)
 		p.core = id
 		self:resetPlayer(p)
 		if self.phase ~= "lobby" then
-			-- Joining mid-run: one item for each floor already done, plus the head start.
-			for _ = 2, self.floor + math.min(self.defs.Run.SkipItemsMax, (self.chapter - 1) * self.defs.Run.Stages) do
+			-- Joining mid-run: one item for each floor already done.
+			for _ = 2, self.floor do
 				self:addChoice(p, "item")
 			end
 		end
 		self.emit("core", { key = key, core = id, skin = p.progress.wearing[id], chapter = self.chapter, nightmare = self.nightmare })
 		self.emit("unique", { key = key, id = p.unique })
+		for _, e in self.enemies do -- joined in the middle of a fight
+			self:discover(p, e.kind)
+		end
 	end
 
 	------------------------------------------------------------ permanent progress
+
+	-- Adds something to the player's collection for good. Tells them only when it is new.
+	function Sim:discover(p: any, id: string)
+		local kind = self.defs.Progress.kind(id)
+		if self.training or not kind or p.progress.seen[id] then
+			return
+		end
+		p.progress.seen[id] = true
+		self.emit("found", { id = id, kind = kind }, p.key)
+	end
+
+	-- What you are being shown right now counts too: the cards of an item choice, and a secondary on the floor next to you.
+	function Sim:lookAround(p: any)
+		local choice = p.choices[1]
+		if choice and choice ~= p.shownChoice and self.phase == "clear" then
+			p.shownChoice = choice
+			for _, id in choice.options do
+				self:discover(p, id)
+			end
+		end
+		local best, bestD = nil, self.T.InteractRange ^ 2
+		for _, pk in if p.down then {} else self.pickups do
+			local d = (pk.x - p.x) ^ 2 + (pk.z - p.z) ^ 2
+			if d < bestD then
+				best, bestD = pk, d
+			end
+		end
+		if best then
+			self:discover(p, best.kind)
+		end
+	end
 
 	-- What your slotted gun parts add to a stat.
 	function Sim:part(p: any, stat: string): number
@@ -183,52 +230,69 @@ return function(Sim: any)
 
 	------------------------------------------------------------ gun parts
 
-	-- The one way to hand out a part: boss drops use it, and game passes or events can too.
-	-- Never lowers a rarity you already own. If the slot is free on the gun you are holding, it snaps in after `wait` seconds.
+	-- The one way to hand out a part: boss drops use it, and game passes or events can too. Never lowers a rarity you already own.
+	-- Nothing gets slotted by itself. A part you never had before is offered after `wait` seconds, if its slot is open.
 	function Sim:givePart(key: any, id: string, rarity: number, wait: number?): boolean
 		local p, part = self.players[key], self.defs.Parts.get(id)
-		if not p or not part or (p.progress.parts[id] or 0) >= rarity then
+		local old = p and p.progress.parts[id] or 0
+		if not p or not part or old >= rarity then
 			return false
 		end
 		p.progress.parts[id] = rarity
 		self:progressChanged(p)
-		local core = p.core
-		local function snap()
-			if core and self.players[key] == p and p.core == core and self:wouldSnap(p, id) then
-				p.progress.loadout[core][part.slot] = id
-				self:progressChanged(p)
-			end
-		end
-		if wait then
-			self:after(wait, snap)
-		else
-			snap()
+		if old == 0 then
+			self:offerPart(p, id, wait)
 		end
 		return true
 	end
 
-	function Sim:wouldSnap(p: any, id: string): boolean
-		local slot = self.defs.Parts.get(id).slot
-		return p.progress.loadout[p.core][slot] == nil and self.defs.Progress.canEquip(p.progress, p.core, slot, id)
+	-- Asks whether a part should go on the gun they are playing, if its slot is open.
+	function Sim:offerPart(p: any, id: string, wait: number?)
+		local core = p.core
+		if not core or not self.defs.Progress.canEquip(p.progress, core, self.defs.Parts.get(id).slot, id) then
+			return
+		end
+		local offer = { id = self:id(), kind = "part", options = { id } }
+		if wait then
+			self:after(wait, function()
+				if self.players[p.key] == p and p.core == core then
+					table.insert(p.choices, offer)
+					p.dirty = true
+				end
+			end)
+		else
+			table.insert(p.choices, offer)
+			p.dirty = true
+		end
 	end
 
 	-- Every player rolls their own drops, so nobody competes for loot.
 	function Sim:dropParts(x: number, z: number, won: boolean)
 		local P, Parts = self.defs.Progress, self.defs.Parts
-		local count = if won then 2 else 1
+		local function rand()
+			return self:rand()
+		end
 		self.lootUntil = self.time + self.T.LootTime
 		for key, p in self.players do
-			for i = 1, if p.core then count else 0 do
-				local id, rarity = Parts.roll(p.progress, p.core, self.chapter + (self.floor - 1) / 2 + (if self.nightmare then self.defs.Run.Nightmare.luck else 0), (P.level(p.progress.xp[p.core])), function()
-					return self:rand()
-				end)
+			if not p.core then
+				continue
+			end
+			local n = 0
+			local function drop(id: string?, rarity: number)
 				if id then
+					n += 1
 					local old = p.progress.parts[id]
-					local on = self:givePart(key, id, rarity, if won then nil else self.T.LootEquip) and (self:wouldSnap(p, id) or p.progress.loadout[p.core][Parts.get(id).slot] == id)
-					self.emit("part", { id = id, rarity = rarity, old = old, x = x, z = z, n = i, on = on }, key)
+					self:givePart(key, id, rarity, if won then nil else self.T.LootEquip)
+					self.emit("part", { id = id, rarity = rarity, old = old, x = x, z = z, n = n }, key)
 				else
 					self:addXp(p, Parts.DuplicateXp)
 				end
+			end
+			if won or self:rand() < Parts.DropChance then
+				drop(Parts.roll(p.progress, self.chapter + (self.floor - 1) / 2 + (if self.nightmare then self.defs.Run.Nightmare.luck else 0), (P.level(p.progress.xp[p.core])), rand))
+			end
+			if won and self:rand() < Parts.CoreChance * (if self.nightmare then 2 else 1) then
+				drop(Parts.rollCore(p.progress, p.core, rand))
 			end
 		end
 	end
@@ -260,6 +324,18 @@ return function(Sim: any)
 				self.emit("tickets", { amount = amount, total = p.ticketsGained }, key)
 			end
 		end
+	end
+
+	-- They made it through the training floor. Pays once in a lifetime. Returns whether it did.
+	function Sim:trained(key: any): boolean
+		local p = self.players[key]
+		if not p or p.progress.trained > 0 then
+			return false
+		end
+		p.progress.trained = 1
+		p.progress.ticketsEarned += self.defs.Progress.TrainingTickets
+		self.emit("progress", p.progress, key)
+		return true
 	end
 
 	function Sim:chapterBeaten()
@@ -345,10 +421,16 @@ return function(Sim: any)
 		p.progress.xp[p.core] += amount
 		local after = P.level(p.progress.xp[p.core])
 		p.xpGained += amount
-		local tickets = 0
-		for level = math.max(before + 1, P.LevelRewardsFrom), after do
-			tickets += P.LevelTickets
-			if level % P.LevelPartEvery == 0 then
+		local tickets = P.LevelTickets * (after - before)
+		for level = before + 1, after do
+			local opened = false
+			for _, slot in self.defs.Parts.Slots do
+				if slot.level == level then
+					opened = true
+					self:openSlot(p, slot)
+				end
+			end
+			if not opened and level % P.LevelPartEvery == 0 then
 				self:levelPart(p)
 			end
 		end
@@ -361,17 +443,40 @@ return function(Sim: any)
 		self.emit("xp", { amount = amount, total = p.xpGained, level = after, up = after > before }, p.key)
 	end
 
+	-- A new slot on the gun: the biggest step a character takes. It never opens empty.
+	function Sim:openSlot(p: any, slot: any)
+		local Parts = self.defs.Parts
+		local new = Parts.starter(p.progress, slot.id, p.core, function()
+			return self:rand()
+		end)
+		local id = new
+		if new then
+			self:givePart(p.key, new, if slot.id == "core" then Parts.CoreRarity else 1)
+		else
+			-- Something that fits has been waiting for this. Offer the best of it.
+			for _, owned in Parts.list(slot.id, p.core) do
+				if (p.progress.parts[owned] or 0) > (id and p.progress.parts[id] or 0) then
+					id = owned
+				end
+			end
+			if id and not p.progress.loadout[p.core][slot.id] then
+				self:offerPart(p, id)
+			end
+		end
+		-- part: what comes with it. new: you did not have it before.
+		self.emit("slot", { slot = slot.id, core = p.core, part = id, rarity = p.progress.parts[id], new = new ~= nil }, p.key)
+	end
+
 	-- A rare or better part for reaching a level.
 	function Sim:levelPart(p: any)
-		local Parts = self.defs.Parts
-		for _ = 1, 40 do
-			local id, rarity = Parts.roll(p.progress, p.core, 6, self.defs.Progress.MaxLevel, function()
+		for _ = 1, 60 do
+			local id, rarity = self.defs.Parts.roll(p.progress, 6, self.defs.Progress.MaxLevel, function()
 				return self:rand()
 			end)
 			if id and rarity >= 2 then
 				local old = p.progress.parts[id]
 				self:givePart(p.key, id, rarity)
-				self.emit("part", { id = id, rarity = rarity, old = old, x = p.x, z = p.z, n = 3, on = p.progress.loadout[p.core][Parts.get(id).slot] == id }, p.key)
+				self.emit("part", { id = id, rarity = rarity, old = old, x = p.x, z = p.z, n = 3 }, p.key)
 				return
 			end
 		end
@@ -437,7 +542,21 @@ return function(Sim: any)
 	function Sim:pickItem(key: any, i: any, slot: any)
 		local p = self.players[key]
 		local choice = p and p.choices[1]
-		if not choice or (self.phase ~= "clear" and self.phase ~= "combat") then
+		if not choice or (self.phase ~= "clear" and self.phase ~= "combat" and not (self.phase == "results" and choice.kind == "part")) then
+			return
+		end
+		if choice.kind == "part" then
+			-- 1 puts it on the gun, 0 leaves things as they are. You own it either way.
+			local id = choice.options[1]
+			local at = self.defs.Parts.get(id).slot
+			if i == 1 and self.defs.Progress.canEquip(p.progress, p.core, at, id) then
+				p.progress.loadout[p.core][at] = id
+			elseif i ~= 0 then
+				return
+			end
+			table.remove(p.choices, 1)
+			self:progressChanged(p)
+			p.dirty = true
 			return
 		end
 		local items = self.defs.Items
@@ -505,6 +624,9 @@ return function(Sim: any)
 				return
 			end
 		end
+		if item.id == "Repair" and p.hp >= p.maxHp then
+			return
+		end
 		p.scrap -= item.price
 		p.shop[item.id] = true
 		p.dirty = true
@@ -543,6 +665,7 @@ return function(Sim: any)
 	function Sim:takeSecondary(p: any, kind: string, x: number, z: number)
 		local old = p.secondary
 		p.secondary, p.secondaryAt = kind, 0
+		self:discover(p, kind)
 		p.dirty = true
 		if old then
 			x, z = self.Geo.resolve(x, z, 2, self.boxes, self.T.Half)
@@ -573,7 +696,7 @@ return function(Sim: any)
 					self.emit("unscrap", { id = id, key = key })
 					for _, o in self.players do
 						if o.core then
-							o.scrap += pile.amount
+							o.scrap += pile.amount * self:bonus(o, "scrap")
 							o.dirty = true
 						end
 					end
@@ -653,6 +776,10 @@ return function(Sim: any)
 		p.hp = p.maxHp * self.T.ReviveHp
 		p.safeUntil = self.time + 1.5
 		p.dirty = true
+		if p.stats.mag then
+			p.ammo, p.reloadAt, p.power = p.stats.mag, nil, false
+			self:sendAmmo(p)
+		end
 		self.emit("up", { key = p.key })
 	end
 
@@ -665,8 +792,12 @@ return function(Sim: any)
 			return
 		end
 		if self.time < p.lockUntil then
-			amount *= 0.5
+			amount *= self.defs.Cores.Steel.ability.taken
 		end
+		if self.time < p.glovesUntil then
+			amount *= self.defs.Secondaries.Gloves.taken
+		end
+		amount *= math.max(0.3, 1 - 0.05 * self:has(p, "Plate") - self:part(p, "guard"))
 		p.hp -= amount
 		p.safeUntil = self.time + self.T.HitInvuln
 		p.dirty = true
@@ -700,7 +831,7 @@ return function(Sim: any)
 		if self.paused or p.down or not p.core or self.phase == "lobby" or self.time < p.lockUntil then
 			return 0
 		end
-		return self.defs.Cores[p.core].walk * self:bonus(p, "speed") * (if self.phase == "clear" then self.T.ClearSpeed else 1) * (if self.time < p.slowUntil then 0.65 else 1)
+		return self.defs.Cores[p.core].walk * (self:bonus(p, "speed") + 0.04 * self:has(p, "Energy") + ({ 0, 0.22, 0.34, 0.46 })[self:has(p, "Skates") + 1]) * (if self.phase == "clear" then self.T.ClearSpeed else 1) * (if self.time < p.slowUntil then 0.65 else 1)
 	end
 
 	function Sim:nearestPlayer(x: number, z: number): (any, number)
@@ -717,7 +848,16 @@ return function(Sim: any)
 	end
 
 	function Sim:fireRate(p: any): number
-		return (1 / p.stats.interval) * (if self.time < p.rateUntil then p.rateMul else 1)
+		if self.time < p.glovesUntil then
+			local w = self.defs.Secondaries.Gloves
+			return (1 + p.fury / 100 * w.faster) / w.interval
+		end
+		local rate = (1 / p.stats.interval) * (if self.time < p.rateUntil then p.rateMul else 1)
+		if p.stats.melee then
+			local c = self.defs.Cores[p.core]
+			rate *= if self.time < p.superUntil then c.super.rate else 1 + p.rage / 100 * c.rage.faster
+		end
+		return rate
 	end
 
 	function Sim:stepPlayers(dt: number)
@@ -727,15 +867,21 @@ return function(Sim: any)
 				continue
 			end
 			local rate = self:fireRate(p)
+			-- How fast they are really going, for Ice Skates.
+			local moved = math.sqrt((p.x - (p.lastX or p.x)) ^ 2 + (p.z - (p.lastZ or p.z)) ^ 2) / dt
+			p.lastX, p.lastZ = p.x, p.z
+			p.speed += (math.min(moved, 60) - p.speed) * math.min(1, dt * 5)
+			self:stepRage(p, dt)
+			self:lookAround(p)
 			p.fireTokens = math.min(math.max(2, 0.35 * rate), p.fireTokens + dt * rate)
 			if p.dashes < p.stats.dashes then
-				p.dashes = math.min(p.stats.dashes, p.dashes + dt / T.DashRecharge)
+				p.dashes = math.min(p.stats.dashes, p.dashes + dt / p.stats.recharge)
 			end
-			if p.reloadAt and self.time - p.reloadAt >= p.stats.reload then
+			if p.reloadAt and p.stats.mag and self.time - p.reloadAt >= p.stats.reload then
 				p.ammo, p.reloadAt, p.power = p.stats.mag, nil, false
 			end
 			if p.heat > 0 and self.time - p.lastShot > T.HeatCoolDelay then
-				p.heat = math.max(0, p.heat - T.HeatCool * dt)
+				p.heat = math.max(0, p.heat - (p.stats.cool or T.HeatCool) * dt)
 			end
 			if p.down then
 				local helped = false
@@ -764,7 +910,7 @@ return function(Sim: any)
 			ability = math.max(0, p.abilityAt - self.time), abilityMax = core and core.ability.cooldown / self:bonus(p, "ability") or 1,
 			secondary = p.secondary, secondaryLeft = math.max(0, p.secondaryAt - self.time),
 			secondaryMax = p.secondary and self:secondaryCooldown(p) or 1,
-			rate = math.max(0, p.rateUntil - self.time), rateMul = p.rateMul, lock = math.max(0, p.lockUntil - self.time),
+			rate = math.max(0, p.rateUntil - self.time), rateMul = p.rateMul, rage = p.rage, super = math.max(0, p.superUntil - self.time), gloves = math.max(0, p.glovesUntil - self.time), fury = p.fury, lock = math.max(0, p.lockUntil - self.time),
 		}
 	end
 end

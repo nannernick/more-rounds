@@ -3,7 +3,7 @@ u_<Id>_back (behind the character), u_<Id>_body (in front), u_<Id>_hud (on the g
 import characters
 from kit import *
 
-OWNER = dict(Dragon="Fire", Phoenix="Fire", Meteor="Fire", Railgun="Storm", Tesla="Storm", Blink="Storm", Avalanche="Frost", Casket="Frost", Winter="Frost", Twin="Steel", Meltdown="Steel", RedHot="Steel", Vein="Blood", Colony="Blood", Noon="Blood")
+OWNER = dict(Dragon="Fire", Phoenix="Fire", Meteor="Fire", Railgun="Storm", Tesla="Storm", Blink="Storm", Avalanche="Frost", Casket="Frost", Winter="Frost", Twin="Steel", Meltdown="Steel", RedHot="Steel", Vein="Blood", Colony="Blood", Noon="Blood", Moon="Samurai", Oni="Samurai", Mirror="Samurai")
 
 ML, MET, MD = "#d3d9e6", "#7d8494", "#474c5c"
 
@@ -129,7 +129,23 @@ def noon_body(s, f):  # striped poncho and a star
     tri(s, "#a8401c", (15, 17), (27, 17), (30, 24), (22, 27), (12, 24)); s.line(14, 21, 29, 21, "#ffc93c"); s.line(13, 23, 28, 24, "#f4ecd6"); star(s, 24, 19, 2, "#ffe27a"); s.px(24 + f, 18, "#ffffff")
 
 
-for n, w, h, fb, fk in (("Vein", 44, 36, vein_body, vein_back), ("Colony", 44, 36, colony_body, colony_back), ("Noon", 44, 36, noon_body, noon_back),
+# ------------------------------------------------------------------ Ronin, 44x36
+def moon_back(s, f):  # a cold moon hangs behind him
+    s.oval(20, 12, 16, 11.9, "#e9fff2"); s.oval(25, 9, 14, 10.4, "#00000000"); [s.oval(x, y, 1.6, 1.2, "#a8dcc0") for x, y in ((9, 14), (13, 19), (10, 8))]; [star(s, x, y, 1 + f, "#a8ffc4") for x, y in ((37, 5), (33, 14))]
+def moon_body(s, f):  # silver crescent on the hat, pale trim
+    s.oval(21, 6, 3, 3, "#ffffff"); s.oval(22.4, 5.2, 2.4, 2.4, "#58e08a"); s.line(12, 10, 31, 10, "#e9fff2"); s.rect(16, 18, 9, 1, "#e9fff2"); s.px(14 + f, 25, "#a8ffc4"); s.px(28 - f, 26, "#a8ffc4")
+def oni_body(s, f):  # the mask covers what the scarf did not
+    s.grid(14, 9, ["RRRRRRRRRRRRRR", "RrrRRRRRRRrrRR", "RIIrRRRRRrIIRR", "RIGGIRRRIGGIRR", "RRIIRRRRRIIRR.", ".RRWIWIWIWRRR.", "..RWWWWWWWRR..", "...RRRRRRR...."], {"R": "#d8283a", "r": "#8a1420", "I": INK, "G": "#a8ffc4" if f else "#58e08a", "W": "#ffffff"})
+    tri(s, "#e8d8b0", (15, 9), (11, 1), (19, 7)); tri(s, "#e8d8b0", (24, 7), (32, 0), (28, 9)); s.line(12, 3, 16, 8, "#fff8e0"); s.line(31, 2, 27, 7, "#fff8e0")
+def oni_back(s, f):  # a wild white mane
+    for i in range(8): y = 9 + i * 2.6; x = 7 - (3 - abs(i - 3.5)) - (i + f) % 2 * 2; tri(s, "#c9bfd0" if i % 2 else "#f4eef8", (18, 10 + i * 1.4), (18, 14 + i * 1.4), (x, y + 3))
+def mirror_body(s, f):  # a mirror for a breastplate
+    s.grid(16, 17, ["SWWWSSB", "WWWSSSB", "WWSSSBB", ".SSSBB.", "..BBB.."], {"W": "#ffffff", "S": "#b8d4f0", "B": "#5a7a9c"}); s.line(17 + f * 2, 21, 20 + f * 2, 17, "#ffffff")
+def mirror_back(s, f):  # shards that follow him, each with a bit of the room in it
+    for i, (x, y) in enumerate(((5, 7), (2, 17), (7, 26), (37, 5), (40, 15), (36, 24))): d = (i + f) % 2; tri(s, "#5a7a9c", (x, y - 4 + d), (x + 3, y + d), (x - 1, y + 4 + d)); tri(s, "#d8ecff", (x, y - 4 + d), (x + 1, y + d), (x - 1, y + 3 + d)); s.px(x, y - 1 + d, "#ffffff")
+
+
+for n, w, h, fb, fk in (("Moon", 44, 36, moon_body, moon_back), ("Oni", 44, 36, oni_body, oni_back), ("Mirror", 44, 36, mirror_body, mirror_back), ("Vein", 44, 36, vein_body, vein_back), ("Colony", 44, 36, colony_body, colony_back), ("Noon", 44, 36, noon_body, noon_back),
                         ("Dragon", 32, 32, dragon_body, dragon_back), ("Phoenix", 32, 32, phoenix_body, phoenix_back), ("Meteor", 32, 32, meteor_body, None),
                         ("Railgun", 32, 32, railgun_body, railgun_back), ("Tesla", 32, 32, tesla_body, None), ("Blink", 32, 32, blink_body, blink_back),
                         ("Avalanche", 32, 36, avalanche_body, None), ("Casket", 32, 36, casket_body, casket_back), ("Winter", 32, 36, winter_body, winter_back),
@@ -204,6 +220,21 @@ def noon_hud(s, f):  # gold plated, a sun on the muzzle
     s.box(44, 14, 34, 9, "#ffc93c", "#fff3b8", "#a8700f"); [s.line(48 + k * 7, 21, 51 + k * 7, 16, "#a8700f") for k in range(4)]
     for a in range(8): t = a * .785 + f * .39; s.line(86 + math.cos(t) * 5, 18 + math.sin(t) * 5, 86 + math.cos(t) * 10, 18 + math.sin(t) * 10, "#ff8a2b", 2)
     s.oval(86, 18, 6, 6, "#ffe27a"); s.oval(86, 18, 3.6, 3.6, "#2a0a18")
+
+
+def moon_hud(s, f):  # crescent guard, a cut already leaving the edge
+    s.oval(30, 17, 12, 13, "#e9fff2"); s.oval(35, 13, 11, 12, "#00000000"); [s.px(x, y, "#a8dcc0") for x, y in ((21, 17), (23, 22), (27, 27))]
+    for k in range(3):
+        x0 = 52 + k * 13 + f * 3
+        for y in range(-9, 10): q = y / 9; s.rect(x0 + 6 - 7 * q * q, 34 + y * .7, 3 if abs(q) < .6 else 2, 1, "#a8ffc4" if k == 2 else "#58e08a")
+def oni_hud(s, f):  # the mask on the guard, its breath along the blade
+    for i in range(12): x = 42 + i * 4.4; n = 4 + (i * 3 + f * 2) % 5; y = 11 - 5 * ((x - 30) / 65) ** 2; s.rect(x, y - n, 3, n, "#d8283a"); s.rect(x + 1, y - n // 2, 1, n // 2 + 1, "#ffb0b0")
+    tri(s, "#e8d8b0", (24, 9), (17, 0), (28, 6)); tri(s, "#e8d8b0", (34, 6), (43, 0), (38, 10)); s.box(22, 7, 18, 20, "#d8283a", "#ff7a80", "#8a1420"); s.rect(24, 12, 5, 4, INK); s.rect(33, 12, 5, 4, INK); g = "#f2fff4" if f else "#58e08a"; s.rect(25, 13, 3, 2, g); s.rect(34, 13, 3, 2, g)
+    s.rect(24, 20, 14, 5, INK); [s.rect(25 + k * 3, 20, 2, 2, "#ffffff") for k in range(4)]; [s.rect(26 + k * 3, 23, 2, 2, "#ffffff") for k in range(4)]; tri(s, "#ffc93c", (23, 26), (26, 26), (24, 19)); tri(s, "#ffc93c", (36, 26), (39, 26), (38, 19))
+def mirror_hud(s, f):  # the flat of the blade shows the whole room
+    for x in range(40, 90): y = 14 - round(5 * ((x - 30) / 65) ** 2); c = "#ffffff" if (x + f * 7) % 17 < 5 else "#a9d4f4" if (x + f * 7) % 17 < 11 else "#6f9cc8"; s.rect(x, y, 1, 5, c)
+    for x, y, r in ((52, 15, 2), (68, 13, 1.6)): s.oval(x, y, r, r, "#ff3d55"); s.px(x, y, "#ffffff")
+    for i, (x, y) in enumerate(((48, 3), (62, 1), (78, 0), (92, 22), (56, 28), (72, 27))): d = (i + f) % 2 * 2; tri(s, "#6f9cc8", (x, y + d), (x + 5, y + 3 + d), (x + 1, y + 6 + d)); s.line(x + 1, y + 1 + d, x + 1, y + 4 + d, "#ffffff")
 
 
 G = globals()

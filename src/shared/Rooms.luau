@@ -56,6 +56,10 @@ local Rooms = {
 		{ { 0, -10, 32, 4, "pit" }, { 0, 10, 32, 4, "pit" }, { -30, 0, 4, 16 }, { 30, 0, 4, 16 } },
 		{ { -20, -4, 16, 16, "pit" }, { 20, 4, 16, 16, "pit" } },
 		{ { -14, -14, 4, 28, "pit" }, { 14, 14, 4, 28, "pit" } },
+		-- two hammers, an H, a wide bridge
+		{ { -24, -10, 24, 4 }, { -22, -4, 4, 8 }, { 24, 10, 24, 4 }, { 22, 4, 4, 8 } },
+		{ { -18, 0, 4, 24 }, { 18, 0, 4, 24 }, { 0, 2, 32, 4 } },
+		{ { -28, 0, 16, 24, "pit" }, { 28, 0, 16, 24, "pit" } },
 	},
 	-- Things standing on the floor of some rooms. Chances grow a little with each floor.
 	Barrels = { chance = 0.5, min = 2, max = 4, radius = 1.6, blast = 10, damage = 60, share = 0.5, hurt = 12 }, -- share: part of an enemy's full health taken at least

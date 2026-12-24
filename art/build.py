@@ -4,7 +4,7 @@ import base64, os, sys
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ".")
 from PIL import Image
-import characters, guns, creatures, icons, coins, world, effects, cabinet, uniques, big, heroes
+import characters, guns, creatures, icons, coins, world, effects, cabinet, uniques, big, gear, heroes
 from kit import SHEET
 
 W, H = 1024, 1024
@@ -49,7 +49,7 @@ crew = [f.__name__ for f in creatures.BOSSES]
 foes = [of([f.__name__ for f in creatures.SMALL])] + [of(crew[i:i + 2]) + (of(["reel"]) if "LadyLuck" in crew[i:i + 2] else []) for i in range(0, len(crew), 2)]
 bodies = [[n for n in SHEET if n.split("_")[0] == k or n == "face_" + k] for k in players]
 outfits = [n for n in SHEET if n.startswith("u_") and n.endswith(("_body", "_back"))]
-big.SECOND += [f"{k}{t}" for k in ("floor", "wall", "edge", "cover") for t in (4, 5, 6, 7, 8)]
+big.SECOND += [f"{k}{t}" for k in world.zones.KINDS for t in world.zones.P]
 rest = set(big.SECOND + outfits + sum(bodies, []) + sum(foes, []))
 lists = [[n for n in SHEET if n not in rest], big.SECOND, *bodies, outfits, *foes]
 where = {n: k + 1 for k, l in enumerate(lists) for n in l}

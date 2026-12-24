@@ -1,6 +1,6 @@
 -- Permanent progress: XP per character, owned gun parts and loadouts, chapters beaten, tickets, crates and skins.
 -- Levels unlock part slots and make better drops slightly more likely. See Parts.luau.
-local Parts: any, Skins: any = nil, nil -- set with Progress.use, so the tests and the game can both load this file
+local Parts: any, Skins: any, Finds: any = nil, nil, nil -- set with Progress.use, so the tests and the game can both load this file
 
 local Progress = {
 	MaxLevel = 30,
@@ -9,22 +9,24 @@ local Progress = {
 	FloorXpStep = 15,
 	ChapterXp = 25,
 	WinXp = 120,
-	-- Once every slot is open (level 5 on), each level pays tickets and every fifth one a rare or better part.
-	LevelRewardsFrom = 5,
-	LevelTickets = 15,
+	-- Each level pays a few tickets, and every fifth one that opens no slot a rare or better part.
+	LevelRewardsFrom = 1,
+	LevelTickets = 2,
 	LevelPartEvery = 5,
 	-- These only ever go up, so two servers saving at once can never erase anything. Tickets left = earned - spent.
-	Counters = { "best", "nightmare", "ticketsEarned", "ticketsSpent", "cratesEarned", "cratesOpened" },
+	Counters = { "best", "nightmare", "ticketsEarned", "ticketsSpent", "cratesEarned", "cratesOpened", "trained" },
+	TrainingTickets = 5, -- once, for finishing the training floor (`trained` is 1 from then on)
 }
 
-function Progress.use(parts: any, skins: any): any
-	Parts, Skins = parts, skins
+-- finds: { Enemies, Items, Secondaries }, everything that can be discovered besides gun parts.
+function Progress.use(parts: any, skins: any, finds: any): any
+	Parts, Skins, Finds = parts, skins, finds or Finds
 	return Progress
 end
 
 -- XP needed to go from `level` to the next one.
 function Progress.need(level: number): number
-	return 100 + 20 * level
+	return 300 + 70 * level
 end
 
 -- Returns level, XP into that level, XP needed for the next.
@@ -42,9 +44,26 @@ function Progress.canEquip(data: any, core: string, slot: any, id: any): boolean
 	return Parts.fits(id, slot, core) and data.parts[id] ~= nil and (Progress.level(data.xp[core])) >= Parts.slot(slot).level
 end
 
+-- What an id in `seen` stands for, or nil for anything that cannot be discovered. Gun parts are not in there: owning one is enough.
+function Progress.kind(id: any): string?
+	if type(id) ~= "string" then
+		return nil
+	end
+	local enemy = Finds.Enemies[id]
+	if type(enemy) == "table" and enemy.ai and enemy.ai ~= "dummy" then
+		return if enemy.boss then "boss" else "enemy"
+	end
+	return if table.find(Finds.Items.Order, id) then "item" elseif table.find(Finds.Secondaries.Order, id) then "secondary" else nil
+end
+
+-- Has this player met this enemy, or found this item, secondary or part?
+function Progress.known(data: any, id: string): boolean
+	return data.seen[id] == true or data.parts[id] ~= nil
+end
+
 -- Makes loaded data safe: known characters and parts only, real rarities, and only parts you own in slots you have.
 function Progress.clean(data: any, cores: { string }): any
-	local out: any = { xp = {}, parts = {}, loadout = {}, skins = {}, wearing = {} }
+	local out: any = { xp = {}, parts = {}, loadout = {}, skins = {}, wearing = {}, seen = {} }
 	data = if type(data) == "table" then data else {}
 	for _, name in Progress.Counters do
 		local n = data[name]
@@ -54,6 +73,11 @@ function Progress.clean(data: any, cores: { string }): any
 	for id in if type(data.skins) == "table" then data.skins else {} do
 		if Skins.get(id) then
 			out.skins[id] = true
+		end
+	end
+	for id in if type(data.seen) == "table" then data.seen else {} do
+		if Progress.kind(id) then
+			out.seen[id] = true
 		end
 	end
 	for id, rarity in if type(data.parts) == "table" then data.parts else {} do
@@ -81,6 +105,27 @@ end
 
 function Progress.tickets(data: any): number
 	return data.ticketsEarned - data.ticketsSpent
+end
+
+-- Someone who has never got anywhere, for whom the game explains itself.
+function Progress.isNew(data: any): boolean
+	for _, xp in data.xp do
+		if xp > 0 then
+			return false
+		end
+	end
+	return data.best == 0 and data.trained == 0
+end
+
+-- The next slot a character opens, or nil once all four are.
+function Progress.nextSlot(level: number): any
+	local best = nil
+	for _, slot in Parts.Slots do
+		if slot.level > level and (not best or slot.level < best.level) then
+			best = slot
+		end
+	end
+	return best
 end
 
 function Progress.crates(data: any): number

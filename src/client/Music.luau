@@ -16,7 +16,8 @@ muffle.Parent = group
 
 type Track = { calm: Sound, combat: Sound, song: any, level: number, heat: number }
 local tracks: { [string]: Track } = {}
-local duck = 0
+local duck, depth, level = 0, 0.25, 1 -- seconds left, how low to go, where it is now
+local late = 0 -- how long the wanted song has been loading
 
 local function layer(name: string, from: number, length: number): Sound
 	local s = Instance.new("Sound")
@@ -32,9 +33,21 @@ local function layer(name: string, from: number, length: number): Sound
 	return s
 end
 
--- Drops the music for a moment so a big sound can land.
-function Music.dip(time: number)
+-- Drops the music for a moment so a big sound can land. to: how much of it stays, a quarter by default.
+function Music.dip(time: number, to: number?)
+	depth = if duck > 0 then math.min(depth, to or 0.25) else to or 0.25
 	duck = math.max(duck, time)
+end
+
+local function loaded(t: Track): boolean
+	return t.calm.IsLoaded and t.combat.IsLoaded
+end
+
+local function track(name: string, heat: number)
+	local song = Songs[name]
+	if song and (Ids[name] or 0) ~= 0 and not tracks[name] then
+		tracks[name] = { calm = layer(name, song.calm, song.length), combat = layer(name, song.combat, song.length), song = song, level = 0, heat = heat }
+	end
 end
 
 -- speed: 1 is normal; nightmare drags it down a little.
@@ -43,16 +56,23 @@ function Music.step(dt: number, name: string, heat: number, muffled: number, spe
 	if name ~= "" and (Ids[name] or 0) == 0 then
 		name = "foundry" -- not uploaded yet
 	end
-	if Songs[name] and Ids[name] and Ids[name] ~= 0 and not tracks[name] then
-		local song = Songs[name]
-		tracks[name] = { calm = layer(name, song.calm, song.length), combat = layer(name, song.combat, song.length), song = song, level = 0, heat = heat }
+	track(name, heat)
+	if name ~= "" and name ~= "menu" then
+		-- Load the other songs of a run early, so walking into the boss is never silent.
+		track("shop", 0)
+		track("boss", 0)
 	end
 	duck = math.max(0, duck - dt)
-	local master = Settings.music / 100 * (if duck > 0 then 0.25 else 1)
+	-- Down fast, back up slowly.
+	level += math.clamp((if duck > 0 then depth else 1) - level, -dt / 0.09, dt / 0.9)
+	local master = Settings.music / 100 * level
+	local wanted = tracks[name]
+	late = if wanted and not loaded(wanted) then late + dt else 0
 	for id, t in tracks do
-		local want = if id == name then 1 else 0
+		-- The old song carries on while the next one loads, for a few seconds at most.
+		local want = if id == name or late > 0 and late < 5 and t.level > 0 then 1 else 0
 		t.level += math.clamp(want - t.level, -dt / 0.9, dt / 0.6)
-		if want == 1 and not t.calm.IsPlaying and t.calm.IsLoaded and t.combat.IsLoaded then
+		if want == 1 and not t.calm.IsPlaying and loaded(t) then
 			t.heat = heat
 			t.calm:Play()
 			t.combat:Play()
