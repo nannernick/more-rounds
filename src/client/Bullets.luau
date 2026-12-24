@@ -2,12 +2,18 @@
 local Game = require(script.Parent.Game)
 local Fx = require(script.Parent.Fx)
 local View = require(script.Parent.View)
+local Draw = require(script.Parent.Draw)
 local World = require(script.Parent.World)
+local Clock = require(script.Parent.Clock)
 local Geo, T = Game.Geo, Game.Tuning
 
 local Bullets = { pending = {} :: { any } }
 local shots: { any } = {}
 local enemyShots: { [number]: any } = {}
+
+-- Item id -> level, for items that change how your bullets look. Set by Main.
+Bullets.look = {} :: { [string]: number }
+local NONE: { [string]: number } = {}
 
 function Bullets.fire(shot: any, mine: boolean)
 	for i = 1, shot.pellets do
@@ -21,14 +27,14 @@ end
 
 function Bullets.enemy(list: { any })
 	for _, b in list do
-		enemyShots[b[1]] = { x = b[2], z = b[3], vx = b[4], vz = b[5], life = b[6], r = b[7], at = os.clock() }
+		enemyShots[b[1]] = { x = b[2], z = b[3], vx = b[4], vz = b[5], life = b[6], r = b[7], at = Clock.now() }
 	end
 end
 
 function Bullets.removeEnemy(id: number)
 	local b = enemyShots[id]
 	if b then
-		local age = os.clock() - b.at
+		local age = Clock.now() - b.at
 		Fx.burst(b.x + b.vx * age, b.z + b.vz * age, Fx.color("enemy"), 3, 10)
 		enemyShots[id] = nil
 	end
@@ -42,6 +48,9 @@ function Bullets.clear(onlyEnemy: boolean?)
 end
 
 function Bullets.step(dt: number)
+	if dt <= 0 then
+		return
+	end
 	for i = #shots, 1, -1 do
 		local s = shots[i]
 		local d2 = math.min(s.range, s.d + s.speed * dt)
@@ -70,7 +79,8 @@ function Bullets.step(dt: number)
 			local e = hit.e
 			s.hit[e.id] = true
 			s.left -= 1
-			Fx.burst(e.x - s.dx * e.radius, e.z - s.dz * e.radius, color, 2, 12)
+			Fx.burst(e.x - s.dx * e.radius, e.z - s.dz * e.radius, color, 1, 12)
+			Fx.sparks(e.x - s.dx * e.radius, e.z - s.dz * e.radius, s.a + math.pi, color, 2)
 			if s.mine then
 				World.flash(e)
 				table.insert(Bullets.pending, { s.id, s.pellet, e.id })
@@ -81,14 +91,15 @@ function Bullets.step(dt: number)
 			Fx.run(0.16, function(l, t)
 				local sx, sy = View.screen(ax, az)
 				local ex, ey = View.screen(bx, bz)
-				l:line(sx, sy, ex, ey, 6 * (1 - t), color, 596)
-				l:line(sx, sy, ex, ey, 2, Color3.new(1, 1, 1), 597, 1 - t)
+				l:line(sx, sy, ex, ey, 6 * (1 - t), color, 1596)
+				l:line(sx, sy, ex, ey, 2, Color3.new(1, 1, 1), 1597, 1 - t)
 			end)
 		end
 		s.d = d2
 		if wall or s.left <= 0 or d2 >= s.range then
 			if wall then
-				Fx.burst(x2, z2, color, 3, 9)
+				Fx.burst(x2, z2, color, 1, 9)
+				Fx.sparks(x2, z2, s.a + math.pi, color, 2)
 			end
 			table.remove(shots, i)
 		end
@@ -96,11 +107,26 @@ function Bullets.step(dt: number)
 end
 
 function Bullets.draw(l: any)
-	local now = os.clock()
+	local now = Clock.now()
 	for _, s in shots do
 		if not s.beam then
 			local x, y = View.screen(s.x + s.dx * s.d, s.z + s.dz * s.d)
-			l:sprite("shot_" .. s.core, x, y, 580, { frame = math.floor(now * 20) % 2 + 1, rot = math.deg(s.a), alpha = if s.mine then 1 else 0.55, scale = if s.power then 1.35 else 1 })
+			-- trail, then the look your items give your bullets
+			local back = math.min(s.d, if s.core == "Storm" then 5 else 3.4)
+			local tx, ty = View.screen(s.x + s.dx * (s.d - back), s.z + s.dz * (s.d - back))
+			l:line(tx, ty, x, y, 2, Fx.color(s.core), 1578, if s.mine then 0.4 else 0.2)
+			Fx.glow(l, x, y, 13, Fx.color(s.core), if s.mine then 0.4 else 0.2, 1577)
+			local look = if s.mine then Bullets.look else NONE
+			if look.Drill then
+				l:sprite("spark", x + s.dx * 4, y + s.dz * 4, 1581, { rot = math.deg(s.a) + now * 1400, scale = 0.7, tint = Draw.hex("#8ff2ff") })
+			end
+			if look.Coin and (s.id + s.pellet) % 3 == 0 then
+				l:rect(math.floor(x - s.dx * 6 + math.sin(now * 40 + s.id) * 3), math.floor(y - s.dz * 6 + math.cos(now * 33 + s.id) * 3), 2, 2, Draw.hex("#ffe27a"), 1579)
+			end
+			if look.Fork then
+				l:line(x - 3, y + math.sin(now * 60 + s.id) * 3, x + 3, y - math.sin(now * 60 + s.id) * 3, 1, Draw.hex("#9fdcff"), 1582, 0.8)
+			end
+			l:sprite("shot_" .. s.core, x, y, 1580, { frame = math.floor(now * 20) % 2 + 1, rot = math.deg(s.a), alpha = if s.mine then 1 else 0.55, scale = (if s.power then 1.35 else 1) * (1 + 0.18 * (look.Slugs or 0)) })
 		end
 	end
 	for id, b in enemyShots do
@@ -110,9 +136,10 @@ function Bullets.draw(l: any)
 		else
 			local x, y = View.screen(b.x + b.vx * age, b.z + b.vz * age)
 			if b.r > 1.5 then
-				l:sprite("saw", x, y, 585, { frame = math.floor(now * 18) % 3 + 1 })
+				l:sprite("saw", x, y, 1585, { frame = math.floor(now * 18) % 3 + 1 })
 			else
-				l:sprite("orb", x, y, 585, { frame = math.floor(now * 10) % 2 + 1 })
+				Fx.glow(l, x, y, 15, Fx.color("enemy"), 0.45, 1583)
+				l:sprite("orb", x, y, 1585, { frame = math.floor(now * 10) % 2 + 1 })
 			end
 		end
 	end

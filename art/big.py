@@ -1,0 +1,180 @@
+"""Large 40x40 item art for cards and pickups. Every item has its own silhouette, material and color."""
+from kit import *
+from PIL import ImageDraw
+
+M, D, L, W = "#8a92a5", "#4a5064", "#e6ebf5", "#ffffff"
+G, g, gl = "#ffc93c", "#a8700f", "#fff3b0"
+R, r, rl = "#ff4d5e", "#96203a", "#ffb8c0"
+COLORS = dict(Fork="#9fc0ff", Slugs="#ffb02b", Trigger="#ff5a4a", Drill="#58d8e8", Barrel="#c98a5a", Knuckles="#ffe04a", Keg="#ff7a2b", Boots="#b0c46a",
+              Energy="#4dff7a", Spinner="#4a9bff", Tags="#c8d0e0", Plate="#5a86e8", Mag="#8f8aa8", Fang="#ff3d6a", Coin="#ffd23c", Drone="#ff9a4a")
+
+
+def poly(s, c, *pts): ImageDraw.Draw(s.im).polygon(pts, fill=rgb(c)); s.p = s.im.load()
+def tube(s, x0, y0, x1, y1, c, w):  # shaded thick line
+    s.line(x0, y0, x1, y1, mix(c, INK, .45), w); s.line(x0, y0, x1, y1, c, max(1, w - 2)); s.line(x0 - w // 4, y0 - w // 4, x1 - w // 4, y1 - w // 4, mix(c, "#ffffff", .5), 1)
+
+
+def fork(s):  # ringing tuning fork
+    tube(s, 20, 37, 20, 25, "#9fb0d0", 5); s.box(12, 20, 17, 6, "#9fb0d0", W, D); s.box(12, 5, 5, 17, "#9fb0d0", W, D); s.box(24, 5, 5, 17, "#9fb0d0", W, D)
+    for d in (0, 4):
+        for sx, x in ((-1, 9 - d), (1, 31 + d)):
+            for y in range(6, 19): s.px(x + sx * (2 if 9 < y < 15 else 0), y, "#6ae0ff" if d == 0 else "#3a86c8")
+    s.oval(20, 37, 3, 2, G)
+def slugs(s):  # three fat shells, one standing proud
+    for x, y, h in ((5, 14, 22), (27, 14, 22), (15, 7, 29)):
+        s.box(x, y + 7, 9, h - 7, G, gl, g); s.rect(x + 2, y + 8, 2, h - 10, gl); s.oval(x + 4, y + 7, 4.4, 7, "#c8643a", lambda a, b: b <= y + 7); s.oval(x + 3, y + 4, 1.4, 3, "#ffc09a"); s.rect(x, y + h - 4, 9, 2, g); s.rect(x, y + h - 1, 9, 1, "#6b4408")
+def trigger(s):  # guard with a glowing hair-thin trigger
+    s.box(3, 5, 34, 9, D, M, INK); s.rect(6, 8, 28, 2, M); s.oval(20, 21, 14, 13, M, lambda a, b: b > 13); s.oval(20, 20, 10, 10, "#00000000", lambda a, b: b > 13); s.oval(20, 21, 14, 13, L, lambda a, b: 13 < b and a < 9 and (a - 20) ** 2 / 100 + (b - 20) ** 2 / 100 > 1)
+    for k in range(13): s.rect(21 - int(math.sin(k / 12 * 3) * 4), 14 + k, 3, 1, R if k % 4 else rl)
+    for x, y in ((12, 30), (30, 26), (9, 24)): s.line(x, y, x + 3, y + 3, "#ff8a5a")
+def drill(s):  # spiral bit chewing forward
+    s.box(2, 13, 11, 14, "#e8c23a", gl, g); s.rect(4, 16, 7, 2, INK); s.rect(4, 20, 7, 2, INK); s.box(13, 11, 5, 18, D, M, INK)
+    for i in range(20):
+        h = 14 - int(i * .65); s.rect(18 + i, 20 - h // 2, 1, h, "#58d8e8" if (i // 3) % 2 else "#d8fbff"); s.rect(18 + i, 20 + h // 2 - 1, 1, 1, "#1f7a8a")
+    for x, y in ((37, 13), (34, 9), (38, 27), (33, 31)): s.rect(x, y, 2, 2, G)
+def barrel(s):  # sawn double barrel, jagged cut
+    s.box(1, 22, 13, 9, "#8f4a26", "#d08a55", "#4a2010"); poly(s, "#6b3218", (2, 30), (10, 30), (6, 38), (1, 38)); s.box(11, 18, 8, 13, D, M, INK)
+    for y in (13, 21): s.box(19, y, 17, 8, M, L, D); s.oval(36, y + 4, 2.6, 4, INK); [s.px(37, y + k, L if k % 2 else D) for k in range(8)]
+    for x, y in ((33, 6), (37, 9), (30, 34), (36, 35)): s.line(x, y, x + 2, y - 3, "#ffb03b", 1)
+def knuckles(s):  # chunky knuckles with an impact star
+    for k in range(4): s.oval(8 + k * 8, 15, 5, 6, G); s.oval(7 + k * 8, 12, 3, 2, gl); s.oval(8 + k * 8, 16, 2.6, 3, INK)
+    s.box(4, 21, 32, 9, G, gl, g); s.box(9, 30, 22, 6, "#d89a1c", gl, g); [s.rect(8 + k * 6, 24, 3, 3, g) for k in range(5)]
+    for a in range(5): t = -2.6 + a * .52; s.line(20 + math.cos(t) * 12, 12 + math.sin(t) * 9, 20 + math.cos(t) * 17, 12 + math.sin(t) * 13, W)
+def keg(s):  # barrel with a skull and a lit fuse
+    s.oval(20, 23, 15, 14, "#8a4a26"); s.rect(8, 11, 24, 24, "#8a4a26"); [s.rect(9 + k * 5, 10, 1, 26, "#5a2c14") for k in range(5)]; s.rect(9, 11, 3, 23, "#c98050")
+    for y in (13, 31): s.rect(5, y, 30, 3, D); s.rect(5, y, 30, 1, L)
+    s.oval(20, 21, 6, 5, "#f4ecd6"); s.rect(17, 24, 7, 4, "#f4ecd6"); s.rect(16, 20, 3, 3, INK); s.rect(22, 20, 3, 3, INK); [s.px(18 + k * 2, 27, INK) for k in range(3)]
+    s.line(22, 9, 27, 4, "#d8c8a0", 2); s.oval(30, 3, 3.4, 3.4, "#ff7a2b"); s.oval(30, 3, 1.8, 1.8, gl)
+def boots(s):  # combat boot, long spikes
+    s.box(8, 3, 14, 20, "#6a7a3a", "#a8bc6a", "#38421c"); poly(s, "#6a7a3a", (9, 20), (22, 18), (35, 24), (36, 31), (8, 31)); s.line(22, 19, 34, 24, "#a8bc6a"); s.rect(7, 30, 30, 3, "#2a2d1a")
+    for y in (7, 11, 15, 19): s.line(17, y, 23, y + 1, "#f4ecd6", 1)
+    for x in range(8, 36, 5): poly(s, L, (x, 33), (x + 4, 33), (x + 2, 39)); s.line(x + 1, 33, x + 2, 38, W)
+    for y in (22, 26): poly(s, L, (36, y), (36, y + 3), (39, y + 1))
+def energy(s):  # glowing can bubbling over
+    s.box(10, 7, 20, 30, "#1fa84e", "#9affb8", "#0c5a28"); s.rect(10, 5, 20, 3, L); s.rect(10, 36, 20, 2, M); s.rect(13, 9, 3, 26, "#6aff98"); s.oval(20, 5, 5, 1.6, D)
+    poly(s, G, (22, 12), (14, 23), (19, 23), (16, 33), (27, 20), (21, 20), (25, 12)); poly(s, gl, (22, 13), (17, 21), (20, 21))
+    for x, y, q in ((8, 3, 2), (15, 1, 1.5), (26, 2, 2.2), (33, 6, 1.4), (5, 9, 1.3)): s.oval(x, y, q, q, "#9affb8")
+def spinner(s):  # blurred blue spinner
+    s.oval(20, 20, 18, 18, "#1c3a6b"); s.oval(20, 20, 16.4, 16.4, "#00000000")
+    for a in (-90, 30, 150): t = math.radians(a); tube(s, 20, 20, 20 + math.cos(t) * 10, 20 + math.sin(t) * 10, "#4a9bff", 7); s.ball(20 + math.cos(t) * 11, 20 + math.sin(t) * 11, 6.4, 6.4, "#4a9bff"); s.oval(20 + math.cos(t) * 11, 20 + math.sin(t) * 11, 2.6, 2.6, L)
+    s.ball(20, 20, 5, 5, L); s.oval(20, 20, 2, 2, D); s.line(6, 8, 11, 4, W); s.line(29, 36, 34, 32, W)
+def tags(s):  # engraved tags on a bead chain
+    for k in range(9): s.oval(6 + k * 1.7, 2 + k * 1.3, 1, 1, L); s.oval(34 - k * 1.7, 2 + k * 1.3, 1, 1, L)
+    for x, y, c in ((18, 16, "#9aa4b8"), (7, 12, "#c8d0e0")): s.oval(x + 7, y + 4, 7, 4, c); s.rect(x, y + 4, 15, 16, c); s.oval(x + 7, y + 20, 7, 4, c); s.line(x, y + 4, x, y + 20, W); s.line(x + 14, y + 4, x + 14, y + 20, D); s.oval(x + 7, y + 3, 1.6, 1.6, INK); [s.rect(x + 3, y + 8 + k * 4, 9 - k % 2 * 3, 1, D) for k in range(4)]
+    s.rect(9, 30, 3, 2, r)
+def plate(s):  # riot shield, dented, with a window
+    s.box(6, 2, 28, 30, "#3a5fb8", "#9cc0ff", "#1c3068"); poly(s, "#3a5fb8", (6, 31), (33, 31), (28, 38), (11, 38)); s.box(10, 6, 20, 8, "#bfe6ff", W, "#5a90c0"); s.line(12, 12, 17, 7, W, 2)
+    s.box(8, 17, 24, 7, "#1c3068"); [s.line(10 + k * 5, 22, 13 + k * 5, 18, G, 2) for k in range(5)]
+    for x, y in ((14, 28), (24, 30), (28, 26)): s.oval(x, y, 2, 2, INK); s.px(x - 1, y - 2, L)
+    for x in (8, 31): s.rect(x, 4, 1, 1, L); s.rect(x, 28, 1, 1, L)
+def mag(s):  # big drum full of rounds
+    s.box(14, 1, 12, 8, D, M, INK); s.rect(17, 0, 6, 3, G); s.ball(20, 23, 16, 15, "#6a6684"); s.oval(20, 23, 12, 11.4, "#2b2740")
+    for a in range(10): t = a * math.pi / 5; s.oval(20 + math.cos(t) * 8.6, 23 + math.sin(t) * 8.2, 2.6, 2.6, g); s.oval(20 + math.cos(t) * 8.6, 23 + math.sin(t) * 8.2, 1.8, 1.8, G); s.px(20 + math.cos(t) * 8.6 - 1, 23 + math.sin(t) * 8.2 - 1, W)
+    s.ball(20, 23, 3.6, 3.6, M)
+def fang(s):  # open mouth dripping
+    poly(s, R, (2, 9), (12, 3), (20, 7), (28, 3), (38, 9), (33, 13), (7, 13)); s.line(6, 8, 13, 4, rl); s.line(27, 4, 33, 7, rl); s.rect(7, 12, 26, 14, "#3a0818")
+    for x, w, h in ((8, 6, 18), (26, 6, 18)): poly(s, W, (x, 12), (x + w, 12), (x + w // 2, 12 + h)); s.line(x + w - 1, 13, x + w // 2, 12 + h - 2, "#b8c4d8")
+    for x in (15, 19, 23): poly(s, "#e6ebf5", (x - 1, 12), (x + 3, 12), (x + 1, 17))
+    poly(s, R, (5, 26), (35, 26), (28, 34), (12, 34)); s.line(9, 27, 31, 27, rl); s.oval(11, 33, 2, 3, r); s.oval(11, 37, 1.6, 2, R); s.oval(29, 35, 1.6, 2.6, R)
+def coin(s):  # four-leaf coin, sparkling
+    s.ball(20, 21, 17, 17, G); s.oval(20, 21, 14, 14, g); s.oval(20, 21, 13, 13, "#ffb81c")
+    for a in range(4): t = a * math.pi / 2 + .78; s.oval(20 + math.cos(t) * 5.4, 20 + math.sin(t) * 5.4, 4.6, 4.6, "#1f9b4a"); s.oval(19 + math.cos(t) * 5.4, 19 + math.sin(t) * 5.4, 2, 2, "#8affa8")
+    s.line(20, 21, 23, 32, "#157a36", 2)
+    for x, y, q in ((34, 5, 4), (5, 8, 3), (36, 32, 2)): s.line(x - q, y, x + q, y, W); s.line(x, y - q, x, y + q, W)
+def drone(s):  # quadcopter with a gun and a happy light
+    for x in (8, 32): s.rect(x - 7, 6, 15, 2, L); s.rect(x - 5, 5, 11, 1, "#aab2c4"); s.rect(x - 1, 8, 3, 5, D)
+    s.line(8, 13, 14, 17, M, 3); s.line(32, 13, 26, 17, M, 3); s.box(11, 13, 18, 14, "#e8822e", "#ffd08a", "#7a3510"); s.box(14, 16, 12, 7, INK); s.rect(16, 18, 3, 3, "#4dffb0"); s.rect(22, 18, 3, 3, "#4dffb0"); s.box(18, 27, 4, 8, D, M, INK); s.rect(17, 35, 6, 2, G); s.line(13, 27, 9, 32, M, 2); s.line(27, 27, 31, 32, M, 2)
+
+
+def dragon(s):
+    poly(s, "#c43324", (4, 20), (12, 8), (28, 9), (38, 17), (36, 21), (22, 21)); poly(s, "#c43324", (8, 20), (20, 26), (33, 30), (30, 35), (12, 34), (3, 27)); poly(s, "#ff7a4a", (12, 10), (26, 11), (35, 17), (22, 15)); poly(s, "#5a0f14", (20, 21), (36, 21), (32, 30), (20, 26))
+    for x in (24, 29, 34): poly(s, W, (x, 20), (x + 3, 20), (x + 1, 25)); poly(s, W, (x - 2, 29), (x + 1, 30), (x, 26))
+    s.oval(19, 14, 3, 2.4, gl); s.rect(19, 12, 1, 5, INK); tube(s, 13, 9, 4, 1, "#e8c8a0", 4); tube(s, 18, 8, 13, 1, "#e8c8a0", 3); s.oval(35, 16, 1, 1, INK)
+    for x, y in ((38, 26), (36, 30), (39, 31)): s.oval(x, y, 1.6, 1.6, "#ffb03b")
+    for k in range(4): poly(s, "#8a1c1c", (3 + k, 20 + k * 3), (7 + k, 19 + k * 3), (1, 17 + k * 4))
+def phoenix(s):
+    for i, c in enumerate(("#c42a10", "#ff5a1c", "#ffa52b", "#ffe27a")):
+        k = i * 3
+        for sx in (-1, 1): poly(s, c, (20, 30 - k // 2), (20 + sx * (19 - k), 6 + k), (20 + sx * (15 - k), 20), (20 + sx * (18 - k), 25), (20 + sx * 6, 31 - k // 2))
+    s.oval(20, 19, 6, 10, "#ffa52b"); s.oval(20, 18, 4, 8, "#ffe27a"); s.oval(20, 10, 4, 4, "#ffe27a"); s.rect(21, 9, 2, 2, INK); poly(s, "#ff7a1c", (23, 10), (28, 12), (23, 13)); [s.line(20, 28, x, 38, c, 2) for x, c in ((14, "#ff5a1c"), (20, "#ffe27a"), (26, "#ff5a1c"))]; [s.line(18, 6, x, 1, "#ff5a1c") for x in (14, 17, 20)]
+def meteor(s):
+    for w, c in ((15, "#c42a10"), (10, "#ff7a1c"), (5, "#ffe27a")): poly(s, c, (38, 0), (40, 6), (14 + w // 2, 26 + w // 2), (14 - w // 2, 26 - w // 2))
+    s.ball(13, 27, 12, 12, "#6b4038"); [s.line(*a, *b, "#ffb03b", 2) for a, b in (((6, 24), (12, 28)), ((12, 28), (10, 35)), ((12, 28), (20, 25)))]; [s.oval(x, y, 2, 2, "#3a1f1c") for x, y in ((9, 19), (19, 32), (5, 31))]
+def railgun(s):
+    for i in range(6): s.box(4 + i * 6, 8 + (i % 2) * 2, 4, 24 - (i % 2) * 4, "#a86bff", "#f0e0ff", "#4a2299")
+    s.rect(0, 18, 40, 5, "#e2c8ff"); s.rect(0, 19, 40, 3, W)
+    for x, y in ((34, 12), (37, 27), (3, 13)): s.line(x, y, x + 3, y - 3, W)
+def tesla(s):
+    poly(s, "#5a2ab0", (20, 36), (3, 17), (5, 7), (13, 5), (20, 11), (27, 5), (35, 7), (37, 17)); poly(s, "#a86bff", (20, 32), (6, 16), (8, 9), (13, 8), (20, 15), (27, 8), (32, 9), (34, 16)); s.line(8, 12, 12, 9, W, 2)
+    poly(s, W, (23, 9), (13, 22), (19, 22), (16, 33), (28, 18), (22, 18), (26, 9)); [s.line(a, b, c, d, "#e2c8ff") for a, b, c, d in ((2, 4, 6, 1), (34, 1, 39, 5), (1, 26, 6, 30), (38, 24, 33, 30))]
+def blink(s):
+    for i, c in enumerate(("#3b1a80", "#7a45d0", "#5ff0ff")): x = i * 9; s.oval(8 + x, 9, 5, 5, c); poly(s, c, (3 + x, 15), (13 + x, 15), (15 + x, 26), (11 + x, 37), (7 + x, 28), (2 + x, 37)); 
+    s.rect(24, 8, 6, 2, W); [s.line(1, y, 1 + w, y, "#ff5ad0") for y, w in ((6, 8), (20, 6), (33, 10))]; [s.line(33, y, 39, y, W) for y in (12, 24)]
+def avalanche(s):
+    poly(s, "#3f93c4", (1, 37), (12, 14), (20, 26), (28, 4), (39, 37)); poly(s, "#8fe0fa", (12, 14), (20, 26), (16, 37), (1, 37)); poly(s, "#c8f4ff", (28, 4), (34, 20), (27, 37), (20, 26)); poly(s, W, (28, 4), (32, 15), (28, 13), (25, 17), (24, 14)); poly(s, W, (12, 14), (15, 20), (11, 19), (8, 23))
+    for x, y, q in ((6, 34, 4), (14, 36, 5), (24, 35, 5), (34, 35, 4)): s.ball(x, y, q, q, "#dff4ff")
+    for x, y in ((5, 6), (17, 7), (36, 9), (9, 11)): s.rect(x, y, 2, 2, W)
+def casket(s):
+    poly(s, "#3a2a34", (12, 2), (28, 2), (35, 13), (28, 38), (12, 38), (5, 13)); poly(s, "#8a6f78", (13, 4), (27, 4), (33, 13), (27, 36), (13, 36), (7, 13)); poly(s, "#0f2a3c", (15, 7), (25, 7), (29, 13), (25, 33), (15, 33), (11, 13))
+    s.oval(20, 16, 7, 7, "#c8f4ff"); s.rect(13, 16, 15, 12, "#c8f4ff"); [s.rect(13 + k * 5, 28, 3, 3, "#8fd8f0") for k in range(3)]; s.rect(16, 14, 3, 5, INK); s.rect(22, 14, 3, 5, INK); s.oval(20, 23, 2, 2.6, INK); s.line(15, 12, 17, 10, W)
+def winter(s):
+    s.oval(20, 16, 15, 14, "#dff4ff"); s.rect(10, 26, 21, 9, "#dff4ff"); s.oval(14, 12, 6, 5, W)
+    for x in (13, 27): s.oval(x, 18, 4.4, 5, "#17456a"); s.oval(x, 18, 2.2, 2.6, "#5fe6ff"); s.px(x, 17, W)
+    poly(s, "#17456a", (20, 22), (17, 27), (23, 27)); [s.rect(11 + k * 4, 30, 2, 8 - abs(2 - k), "#8fd0ec") for k in range(5)]
+    for x, h in ((6, 7), (12, 10), (19, 13), (26, 10), (32, 7)): poly(s, "#8fe0fa", (x - 2, 8), (x + 4, 8), (x + 1, 9 - h)); s.line(x + 1, 9 - h, x, 7, W)
+def twin(s):
+    for y in (2, 21):
+        s.box(1, y, 13, 16, "#c0622a", "#f0a052", "#7a3515"); s.oval(7, y + 8, 4, 4, INK); s.oval(7, y + 8, 3, 3, "#f4ecd6"); s.line(7, y + 8, 9, y + 6, R); s.box(14, y + 1, 4, 14, D, M, INK)
+        for k in range(4): s.rect(18, y + 2 + k * 3, 17, 2, "#b4bccb" if k % 2 else M); s.rect(18, y + 2 + k * 3, 17, 1, L)
+        s.box(34, y + 1, 4, 14, D, M, INK); s.oval(39, y + 8, 2, 4, G)
+def meltdown(s):
+    s.oval(20, 20, 18, 18, "#1c3a10"); s.oval(20, 20, 16, 16, "#8aff3c"); [poly(s, INK, (20 + math.cos(a) * 5, 20 + math.sin(a) * 5), (20 + math.cos(a - .5) * 15, 20 + math.sin(a - .5) * 15), (20 + math.cos(a + .5) * 15, 20 + math.sin(a + .5) * 15)) for a in (-1.57, .52, 2.62)]; s.oval(20, 20, 4, 4, INK); s.oval(20, 20, 2.4, 2.4, "#eaffd0")
+    s.line(8, 11, 12, 7, W, 2); [s.oval(x, y, q, q, "#8aff3c") for x, y, q in ((4, 4, 2), (36, 6, 1.6), (35, 35, 2.2), (10, 37, 1.5))]
+def redhot(s):
+    for x, y, h in ((5, 14, 24), (16, 8, 30), (27, 14, 24)):
+        for k in range(h): c = ("#fff6d0", "#ffd23c", "#ff8a1c", "#ff4a1c", "#b02010")[min(4, k * 5 // h)]; w = min(9, 3 + k * 2); s.rect(x + 4 - w // 2, y + k, w, 1, c)
+        s.rect(x + 1, y + h - 4, 8, 1, INK)
+    for x, y in ((9, 8), (20, 1), (31, 7), (36, 12), (2, 11)): s.line(x, y, x + 1, y - 3, "#ff9a2b", 2)
+
+
+F = globals()
+import icons
+for name in list(COLORS) + ["Dragon", "Phoenix", "Meteor", "Railgun", "Tesla", "Blink", "Avalanche", "Casket", "Winter", "Twin", "Meltdown", "RedHot"]:
+    s = Spr(40); F[name.lower()](s); add("big_" + name, s.outline().thick())
+
+# ---------------------------------------------------------------- lighting and new effects
+import random
+s = Spr(64)
+for y in range(64):
+    for x in range(64):
+        d = math.hypot(x - 31.5, y - 31.5) / 32
+        if d < 1: s.p[x, y] = (255, 255, 255, int((1 - d) ** 1.6 * 8 + ((x + y) % 2) * .5) * 30)
+add("glow", s)
+s = Spr(96, 54)  # darkness around the edge of the screen, stretched to fit
+for y in range(54):
+    for x in range(96):
+        d = max(0, math.hypot((x - 47.5) / 60, (y - 26.5) / 36) - .52); s.p[x, y] = (0, 0, 0, min(210, int(d * 14 + ((x + y) % 2) * .5) * 34))
+add("vignette", s)
+def spike(f):
+    s = Spr(18, 34); h = (10, 24, 32, 30)[f]; poly(s, "#8fe0fa", (3, 33), (14, 33), (9, 33 - h)); poly(s, "#e9fbff", (5, 33), (9, 33), (9, 33 - h)); s.line(12, 32, 9, 34 - h, "#3f93c4"); return s.outline("#17456a")
+add("spike", *[spike(f) for f in range(4)])
+def pillar(f):
+    rng = random.Random(f); s = Spr(20, 40)
+    for y in range(40):
+        k = y / 39; w = int((3 + 7 * k ** .6) * (.8 + .3 * math.sin(y * .7 + f * 1.6))); x = 10 + int(math.sin(y * .35 + f * 1.6) * 2 * (1 - k))
+        s.rect(x - w, y, w * 2, 1, "#ff4a1c") if k > .1 else None; w2 = int(w * .62); s.rect(x - w2, y, w2 * 2, 1, "#ffa52b") if k > .3 else None; w3 = int(w * .3); s.rect(x - w3, y, w3 * 2, 1, "#fff0a0") if k > .55 else None
+    return s
+add("pillar", *[pillar(f) for f in range(4)])
+def blob(seed, w, h, c):
+    rng = random.Random(seed); s = Spr(w, h)
+    for _ in range(9): q = rng.uniform(2, h * .32); s.oval(rng.uniform(q * 1.6, w - q * 1.6), rng.uniform(q, h - q), q * 1.5, q, c)
+    return s
+add("splat", *[blob(k, 26, 16, "#ffffff") for k in range(4)])
+s = Spr(12); s.grid(0, 0, [".....R......", "....RR..R...", "...ROR.RR...", "..ROOR.ROR..", ".ROOOORROR..", ".ROYYOOOOR..", "ROYYYYOYOOR.", "ROYWWYYYYOR.", "ROYWWWWYYOR.", ".ROYWWWYOR..", "..RROOORR..."], {"R": "#ff4a1c", "O": "#ff9a2b", "Y": "#ffe27a", "W": "#ffffff"}); add("st_burn", s.outline("#000000"))
+s = Spr(13); [s.line(6, 6, 6 + math.cos(a * math.pi / 3) * 5, 6 + math.sin(a * math.pi / 3) * 5, "#c8f4ff") for a in range(6)]; [s.px(6 + math.cos(a * math.pi / 3 + .4) * 4, 6 + math.sin(a * math.pi / 3 + .4) * 4, "#6fd8ff") for a in range(6)]; s.rect(5, 5, 3, 3, W); add("st_ice", s.outline("#000000"))
+s = Spr(14, 9); s.rect(0, 4, 14, 1, W); s.rect(3, 3, 8, 3, W); s.rect(5, 2, 4, 5, W); add("spark", s)
+SECOND = [n for n in SHEET if n.startswith("big_")] + ["glow", "vignette", "spike", "pillar", "splat", "st_burn", "st_ice", "spark"]
+
+if __name__ == "__main__":
+    preview([n for n in SHEET if n.startswith("big_")], "/tmp/big.png", 4, 8)
+    preview(["spike", "pillar", "st_burn", "st_ice", "spark", "glow", "splat"], "/tmp/fx2.png", 3, 10)

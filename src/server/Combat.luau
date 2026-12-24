@@ -46,10 +46,19 @@ return function(Sim: any)
 		self.enemies[e.id] = nil
 		self.enemyCount -= 1
 		self.emit("die", { id = e.id, x = e.x, z = e.z })
-		for _, o in self.players do
-			if o.core then
-				o.scrap += e.scrap
-				o.dirty = true
+		-- Later floors and bigger teams kill far more enemies, so each one drops less often.
+		local run = self.defs.Run
+		local crowd = if e.boss then 1 else (1 + run.ScrapPerFloor * (self.floor - 1)) * (1 + run.ScrapPerPlayer * (math.max(1, self:playerCount()) - 1))
+		if e.scrap > 0 and self:rand() < e.drop / crowd then
+			-- Bosses scatter a few piles; everyone else leaves one.
+			local piles = if e.boss then 4 else 1
+			for i = 1, piles do
+				local a = i / piles * math.pi * 2
+				local x, z = e.x + (if e.boss then math.cos(a) * 6 else 0), e.z + (if e.boss then math.sin(a) * 6 else 0)
+				x, z = self.Geo.resolve(x, z, 1.5, self.boxes, self.T.Half)
+				local pile = { id = self:id(), x = x, z = z, amount = e.scrap / piles }
+				self.room.scrap[pile.id] = pile
+				self.emit("scrap", pile)
 			end
 		end
 		if e.boss then
@@ -188,7 +197,7 @@ return function(Sim: any)
 	------------------------------------------------------------ gun
 
 	function Sim:canAct(p: any): boolean
-		return p ~= nil and p.core ~= nil and not p.down and (self.phase == "combat" or self.phase == "clear")
+		return not self.paused and p ~= nil and p.core ~= nil and not p.down and (self.phase == "combat" or self.phase == "clear")
 	end
 
 	-- The client shows its shot instantly and reports hits; the server owns timing and damage.
@@ -369,7 +378,8 @@ return function(Sim: any)
 			return
 		end
 		local a = self.defs.Cores[p.core].ability
-		p.abilityAt = self.time + a.cooldown
+		self.emit("cast", { key = key, core = p.core, x = p.x, z = p.z, r = a.radius or 9 })
+		p.abilityAt = self.time + a.cooldown * (2 - self:bonus(p, "ability"))
 		p.dirty = true
 		if p.core == "Fire" then
 			local function ring()

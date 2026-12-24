@@ -40,7 +40,9 @@ return function(Sim: any)
 			id = self:id(), kind = kind, def = d, boss = d.boss, elite = elite or false,
 			x = x, z = z, face = 0, hp = hp, maxHp = hp,
 			radius = d.radius * (el and el.scale or 1), dmg = d.damage * (el and el.damage or 1) * (1 + run.DamagePerFloor * (self.floor - 1)),
-			scrap = d.scrap * (el and el.scrap or 1),
+			scrap = d.scrap * (el and el.scrap or 1), 
+			-- Helpers a boss calls in drop nothing, or stalling the fight would pay.
+			drop = if d.boss then 1 elseif self.room.kind == "boss" then 0 elseif elite then 1 else d.drop,
 			burn = 0, burnUntil = 0, burnTick = 0, chill = 0, frozenUntil = 0, shieldUntil = 0,
 			state = "move", stateEnd = 0, nextAttack = self.time + 0.6 + self:rand() * 1.2,
 			history = {}, side = self:rand() < 0.5 and 1 or -1,

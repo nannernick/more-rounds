@@ -1,6 +1,7 @@
 -- Predicts your own gun: ammo, timed reload and heat. The server runs the same rules and corrects us if we drift.
 local Game = require(script.Parent.Game)
 local Sfx = require(script.Parent.Sfx)
+local Clock = require(script.Parent.Clock)
 local T = Game.Tuning
 
 local Gun = {
@@ -27,16 +28,16 @@ end
 
 function Gun.correct(d: any)
 	Gun.ammo, Gun.power = d.ammo, d.power
-	Gun.reloadAt = if d.reload then os.clock() - d.reload else nil
+	Gun.reloadAt = if d.reload then Clock.now() - d.reload else nil
 end
 
 local function startReload()
-	Gun.reloadAt, Gun.tried, Gun.jammed = os.clock(), false, false
+	Gun.reloadAt, Gun.tried, Gun.jammed = Clock.now(), false, false
 	Sfx.play("reload")
 end
 
 function Gun.progress(): number?
-	return if Gun.reloadAt then math.clamp((os.clock() - Gun.reloadAt) / Game.state.stats.reload, 0, 1) else nil
+	return if Gun.reloadAt then math.clamp((Clock.now() - Gun.reloadAt) / Game.state.stats.reload, 0, 1) else nil
 end
 
 function Gun.reload()
@@ -55,7 +56,7 @@ function Gun.reload()
 		Gun.send("reload")
 		if at >= T.PerfectFrom and at <= T.PerfectTo then
 			Gun.ammo, Gun.reloadAt, Gun.power = s.mag, nil, true
-			Gun.perfectAt = os.clock()
+			Gun.perfectAt = Clock.now()
 			Sfx.play("perfect")
 		else
 			Gun.jammed = true
@@ -71,7 +72,7 @@ end
 
 -- Returns true when a shot goes off this frame.
 function Gun.step(dt: number, firing: boolean): boolean
-	local s, now = Game.state.stats, os.clock()
+	local s, now = Game.state.stats, Clock.now()
 	if Gun.reloadAt and now - Gun.reloadAt >= s.reload then
 		Gun.ammo, Gun.reloadAt, Gun.power = s.mag, nil, false
 	end

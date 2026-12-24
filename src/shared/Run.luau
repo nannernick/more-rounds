@@ -31,10 +31,12 @@ return {
 	},
 
 	Shop = {
-		{ id = "Item", name = "MYSTERY ITEM", desc = "Choose 1 of 3 items", price = 80 },
-		{ id = "Upgrade", name = "WRENCH", desc = "Upgrade an item you hold", price = 65 },
-		{ id = "Repair", name = "MEAT CAN", desc = "Heal 50%", price = 35 },
-		{ id = "Secondary", name = "GUN CRATE", desc = "A random new secondary", price = 40 },
+		{ id = "Item", name = "MYSTERY ITEM", desc = "Choose 1 of 3 items", price = 15 },
+		{ id = "Upgrade", name = "WRENCH", desc = "Upgrade an item you hold", price = 12 },
+		{ id = "Repair", name = "MEAT CAN", desc = "Heal 50%", price = 6 },
+		{ id = "Secondary", name = "GUN CRATE", desc = "A random new secondary", price = 8 },
 	},
-	SkipScrap = 25,
+	ScrapPerFloor = 0.9, -- drop chance is divided by 1 + this per floor (and per extra player below)
+	ScrapPerPlayer = 0.8,
+	SkipScrap = 5,
 }

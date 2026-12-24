@@ -83,6 +83,7 @@ end
 for _, n in { "InputBegan", "InputEnded", "InputChanged", "LastInputTypeChanged", "WindowFocusReleased" } do
 	sig("UserInputService", n)
 end
+sig("GuiService", "MenuOpened")
 sig("RemoteEvent", "OnServerEvent")
 sig("RemoteEvent", "OnClientEvent")
 sig("UnreliableRemoteEvent", "OnClientEvent")
@@ -131,6 +132,14 @@ method("PhysicsService", "CollisionGroupSetCollidable", function() end)
 method("StarterGui", "SetCore", function() end)
 method("StarterGui", "SetCoreGuiEnabled", function() end)
 method("Humanoid", "SetStateEnabled", function() end)
+local saved: { [string]: any } = {}
+method("DataStoreService", "GetDataStore", function()
+	return {
+		GetAsync = function(_, key) return saved[key] end,
+		UpdateAsync = function(_, key, fn) saved[key] = fn(saved[key]) end,
+	}
+end)
+method("DataModel", "BindToClose", function() end)
 method("Sound", "Play", function() end)
 method("Debris", "AddItem", function(_, o)
 	o:Destroy()
@@ -264,6 +273,7 @@ local gameProxy = setmetatable({
 		end
 		return s
 	end,
+	BindToClose = function() end,
 }, {})
 load = function(path: string)
 	if cache[path] ~= nil then
@@ -274,7 +284,7 @@ load = function(path: string)
 	local env = {
 		game = gameProxy, workspace = workspace, script = { Parent = folderProxy(dir :: string) },
 		os = { clock = function() return clock end, time = os.time },
-		task = { wait = function() return 0 end, spawn = function(f, ...) f(...) end },
+		task = { wait = function() return 0 end, spawn = function(f, ...) f(...) end, delay = function(_, f) f() end },
 		require = function(target: any)
 			return load(if type(target) == "string" then `{dir}/{target:sub(3)}` else target.path)
 		end,
@@ -295,7 +305,7 @@ load = function(path: string)
 		source = source:gsub(`([^%w%.]){name}%.Position`, `%1{name:gsub("%%", "")}.CFrame.Position`)
 	end
 	-- Lune has no Content type: note which sheet a label uses instead.
-	source = source:gsub("label%.ImageContent = (if opt%.white then Sheet%.white else Sheet%.color)", 'label:SetAttribute("White", opt.white == true)')
+	source = source:gsub("label%.ImageContent = if opt%.white then Sheet%.white%[art%[1%]%] else Sheet%.color%[art%[1%]%]", 'label:SetAttribute("White", opt.white == true) label:SetAttribute("Sheet", art[1])')
 	env.SHARED = shared
 	local result = luau.load(source, { debugName = file, environment = env })()
 	cache[path] = if result == nil then true else result
@@ -325,7 +335,7 @@ local function shot(name: string)
 				local c = if image then o.ImageColor3 else o.BackgroundColor3
 				local clear = if image then o.ImageTransparency else o.BackgroundTransparency
 				table.insert(out, table.concat({
-					order, o.ZIndex, i, if image then (if o:GetAttribute("White") then "white" else "color") else "rect",
+					order, o.ZIndex, i, if image then ((if o:GetAttribute("White") then "white" else "color") .. o:GetAttribute("Sheet")) else "rect",
 					o.Position.X.Offset, o.Position.Y.Offset, o.Size.X.Offset, o.Size.Y.Offset, o.Rotation, c.R, c.G, c.B, 1 - clear,
 					if image then o.ImageRectOffset.X else 0, if image then o.ImageRectOffset.Y else 0, if image then o.ImageRectSize.X else 0, if image then o.ImageRectSize.Y else 0,
 				}, " "))
@@ -399,6 +409,8 @@ local CORES = { "Fire", "Storm", "Frost", "Steel", "Fire" }
 local SPOT = { Fire = { -178, 88 }, Storm = { 178, 88 }, Frost = { -178, 192 }, Steel = { 178, 192 } }
 local arcadeAt = clock
 local lastScreen = ""
+local gots, gotAt = 0, -9
+local pauseFrames, frozenAt, spends = 0, 0, 0
 while runs < 5 and frames < 60 * 60 * 60 do
 	frames += 1
 	clock += DT
@@ -422,19 +434,31 @@ while runs < 5 and frames < 60 * 60 * 60 do
 					arcadeAt = clock
 				end
 				once("menu_idle", clock - arcadeAt > 1.4)
-				if clock - arcadeAt > 1.5 then
-					if runs == 1 then -- second run is endless
-						point(Draw.width / 2 + 75, Draw.height - 270 + 246)
-						if since > 0.6 and clock - arcadeAt < 2.4 then
-							lastClick = clock
-							clickMouse(true)
-						end
+				if clock - arcadeAt > 1.5 and clock - arcadeAt < 2.4 then
+					if runs == 1 and since > 0.6 then -- second run is endless
+						point(40, 55)
+						lastClick = clock
+						clickMouse(true)
+					elseif runs == 2 and Game.progress and since > 0.6 then
+						Menu.open("upgrades")
+						lastClick = clock
 					end
-					if clock - arcadeAt > 2.5 then
-						local sp = SPOT[core]
-						point(Draw.width / 2 + sp[1], Draw.height - 270 + sp[2])
-						once("menu_hover_" .. core, clock - arcadeAt > 3)
-						if clock - arcadeAt > 3.1 then
+				elseif clock - arcadeAt > 2.5 then
+					point(Draw.width / 2, Draw.height - 64)
+					if Menu.selected() ~= core then
+						if since > 0.3 then
+							lastClick = clock
+							once("menu_switch", true)
+							if runs % 2 == 0 then
+								press("D")
+							else
+								point(Draw.width / 2 + 103, Draw.height - 64)
+								clickMouse(true)
+							end
+						end
+					else
+						once("menu_" .. core, since > 0.9)
+						if since > 1 then
 							clickMouse(true)
 							lastClick = clock
 							arcadeAt = 0
@@ -447,6 +471,48 @@ while runs < 5 and frames < 60 * 60 * 60 do
 				once("coin_b_" .. core, t > 0.78)
 				once("coin_c_" .. core, t > 1.3)
 				once("coin_d_" .. core, t > 1.75)
+			end
+		elseif screen == "upgrades" then
+			once("upgrades", since > 0.5)
+			if since > 0.6 then
+				lastClick = clock
+				spends += 1
+				once("upgrades_spent", spends == 5)
+				if spends > 6 then
+					Menu.open("")
+				else
+					point(Draw.width / 2, 87 + spends * 19 + 8)
+					clickMouse(true)
+				end
+			end
+		elseif screen == "pause" or screen == "settings" or screen == "controls" or screen == "quit" then
+			pauseFrames += 1
+			if pauseFrames == 1 then
+				frozenAt = Server.time
+			end
+			if screen == "pause" and pauseFrames == 40 then
+				once("pause", true)
+				point(Draw.width / 2 - (#s.items + (if s.unique then 1 else 0)) * 15 + 15, 66)
+			elseif pauseFrames == 60 then
+				once("pause_item", true)
+				assert(Server.paused and Server.time - frozenAt < 0.2, "solo pause must freeze the game")
+				Menu.open("settings")
+			elseif pauseFrames == 100 then
+				point(Draw.width / 2 + 60, 32 + 23 + 4) -- drag the sound slider
+				clickMouse(true)
+			elseif pauseFrames == 110 then
+				clickMouse(false)
+				assert(load("src/client/Settings").sound ~= 80, "slider did not move")
+				once("settings", true)
+				Menu.open("controls")
+			elseif pauseFrames == 140 then
+				once("controls", true)
+				Menu.open("quit")
+			elseif pauseFrames == 170 then
+				once("quit", true)
+				Menu.open("")
+			elseif pauseFrames > 200 then
+				Menu.open("")
 			end
 		elseif screen ~= lastScreen then
 			lastScreen, lastClick = screen, clock
@@ -484,6 +550,9 @@ while runs < 5 and frames < 60 * 60 * 60 do
 		end
 	elseif info.phase == "combat" and s then
 		lastScreen = ""
+		if pauseFrames == 0 and info.floor == 2 and clock - Game.phaseAt > -1e9 and #s.items > 0 then
+			press("P")
+		end
 		mortal = runs >= 4 or info.floor >= 5
 		local best, bestD = nil, 1e9
 		for _, e in World.enemies do
@@ -525,6 +594,21 @@ while runs < 5 and frames < 60 * 60 * 60 do
 				once("boss_" .. info.boss, clock - Game.phaseAt > 7)
 				once("boss_late_" .. info.boss, World.boss.hp < 0.3)
 			end
+			for _, foe in World.enemies do
+				once("burning", foe.status % 16 >= 3 and foe.status // 16 == 0)
+				once("frozen", foe.flags // 2 % 2 == 1)
+			end
+			once("unique_" .. (s.unique or "none"), s.unique ~= nil and count >= 4 and clock - lastClick > 1.5)
+			local cast = Clock.now() - (World.actor(me).castAt or -99)
+			for i, t in { 0.12, 0.25, 0.4 } do
+				once(`cast{i}_{core}`, cast > t and cast < t + 0.08 and count >= 2)
+			end
+			if (sent.got or 0) ~= gots then
+				gots, gotAt = sent.got, clock
+			end
+			once("got", clock - gotAt > 0.45 and clock - gotAt < 0.7)
+			local intro = Clock.now() - load("src/client/Hud").bossAt
+			once("intro_" .. (info.boss or ""), info.boss ~= nil and intro > 0.8 and intro < 1)
 			once("reload_" .. core, at ~= nil and at > 0.4 and at < 0.55)
 			once("overheat", Gun.overheatUntil > clock + 1)
 		end
@@ -545,6 +629,10 @@ while runs < 5 and frames < 60 * 60 * 60 do
 			if not s.secondary then
 				goal = pk
 			end
+		end
+		for _, pile in Game.scrap do
+			goal = goal or pile
+			once("scrap", true)
 		end
 		if goal and (goal.x - pos.X) ^ 2 + (goal.z - pos.Z) ^ 2 < 25 and frames % 20 == 0 then
 			press("F")
@@ -599,6 +687,9 @@ for k, n in sent do
 end
 table.sort(names)
 print(`5 runs in {math.round((clock - 100) / 60)} simulated minutes, damage taken {math.floor(damageTaken)}, most labels created {labels}`)
+for _, data in saved do
+	print(`saved: Cinder XP {data.progress.xp.Fire}, sound {data.settings and data.settings.sound}`)
+end
 print("events: " .. table.concat(names, " "))
 local list = {}
 for k in seen do

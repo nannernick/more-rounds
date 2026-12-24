@@ -4,7 +4,7 @@ local Sim = require("../src/server/Sim") :: any
 local defs = {
 	Tuning = require("../src/shared/Tuning"), Cores = require("../src/shared/Cores"), Secondaries = require("../src/shared/Secondaries"),
 	Items = require("../src/shared/Items"), Enemies = require("../src/shared/Enemies"), Run = require("../src/shared/Run"),
-	Rooms = require("../src/shared/Rooms"), Geo = require("../src/shared/Geo"),
+	Rooms = require("../src/shared/Rooms"), Progress = require("../src/shared/Progress"), Geo = require("../src/shared/Geo"),
 }
 local function setup(core: string, items: { [string]: number }?, unique: string?): (any, any)
 	local sim = Sim.new(defs, 5, function() end)
@@ -151,6 +151,43 @@ sim:addChoice(p, "unique")
 check("uniques offered are your character's three", table.concat(p.choices[1].options) == table.concat(defs.Items.Uniques.Storm))
 sim:pickItem(1, 1)
 check("a unique has its own slot", p.unique == "Railgun" and #p.items == 5)
+
+-- Scrap
+sim, p = setup("Fire")
+sim.room.scrap = { [7] = { id = 7, x = 10, z = 0, amount = 2 } }
+wait(sim, 0.1)
+check("scrap stays put until you walk over it", p.scrap == 0)
+p.x = 8
+wait(sim, 0.1)
+check("walking over scrap collects it", p.scrap == 2 and next(sim.room.scrap) == nil)
+
+-- Permanent progress
+sim, p = setup("Fire")
+local baseDamage, baseHp = p.stats.damage, p.maxHp
+sim:awardXp(100)
+check("XP goes to the character you play", p.progress.xp.Fire == 100 and p.progress.xp.Storm == 0)
+sim:spendPoint(1, "Fire", "damage")
+check("no spending during a run", p.progress.ranks.Fire.damage == 0)
+sim:leaveRun(1)
+check("leaving a solo run returns to the menu", sim.phase == "lobby" and p.core == nil)
+sim:spendPoint(1, "Fire", "damage")
+sim:spendPoint(1, "Fire", "health")
+check("one level is one point", p.progress.ranks.Fire.damage == 1 and p.progress.ranks.Fire.health == 0)
+sim:selectCore(1, "Fire")
+check("a rank raises the stat", p.stats.damage > baseDamage and p.maxHp == baseHp)
+local cheat = defs.Progress.clean({ xp = { Fire = 100 }, ranks = { Fire = { damage = 5, health = 99, rate = 0 / 0 } } }, defs.Cores.Order)
+check("saved data cannot hold more points than levels", defs.Progress.spent(cheat.ranks.Fire) == 1)
+
+-- Pausing
+sim, p = setup("Fire")
+sim:setPaused(true)
+local before = sim.time
+wait(sim, 1)
+check("a solo pause freezes the run", sim.time == before and sim:walkSpeed(p) == 0)
+sim:addPlayer(2, "b")
+check("a second player joining ends the pause", not sim.paused)
+sim:setPaused(true)
+check("co-op cannot be paused", not sim.paused)
 
 -- Floors
 for seed = 1, 200 do

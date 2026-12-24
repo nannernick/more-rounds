@@ -2,7 +2,7 @@
 import sys, glob, os
 from PIL import Image, ImageChops
 here = os.path.dirname(os.path.abspath(__file__))
-SHEETS = {"color": Image.open(here + "/../art/sheet.png").convert("RGBA"), "white": Image.open(here + "/../art/sheet_white.png").convert("RGBA")}
+SHEETS = {k: Image.open(f"{here}/../art/{f}.png").convert("RGBA") for k, f in dict(color1="sheet", white1="sheet_white", color2="sheet2", white2="sheet2_white").items()}
 out = sys.argv[1]; os.makedirs(out, exist_ok=True)
 for path in sorted(glob.glob("/tmp/shots/*.txt")):
     name = os.path.basename(path)[:-4]

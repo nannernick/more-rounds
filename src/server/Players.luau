@@ -1,9 +1,10 @@
 -- Player stats, health, ammo, heat, items, shop and pickups.
 return function(Sim: any)
 	function Sim:addPlayer(key: any, name: string)
-		local p: any = { key = key, name = name, x = 0, z = 6, lag = 0 }
+		local p: any = { key = key, name = name, x = 0, z = 6, lag = 0, progress = self.defs.Progress.clean(nil, self.defs.Cores.Order) }
 		self.players[key] = p
 		self:resetPlayer(p)
+		self:setPaused(false)
 		return p
 	end
 
@@ -24,7 +25,7 @@ return function(Sim: any)
 		p.ammo, p.reloadAt, p.reloadTried, p.power = 0, nil, false, false
 		p.heat, p.lastShot, p.overheatUntil = 0, 0, 0
 		p.down, p.reviveTime, p.safeUntil = false, 0, 0
-		p.droneAt, p.teslaAt = 0, 0
+		p.droneAt, p.teslaAt, p.xpGained = 0, 0, 0
 		self:recompute(p)
 		p.hp = p.maxHp
 		p.dashes = p.stats.dashes
@@ -51,7 +52,7 @@ return function(Sim: any)
 		p.maxHp = 100
 		if p.core then
 			local c = self.defs.Cores[p.core]
-			p.maxHp = c.hp + 30 * self:has(p, "Plate")
+			p.maxHp = math.floor(c.hp * self:bonus(p, "health") + 0.5) + 30 * self:has(p, "Plate")
 			s.damage, s.interval, s.pellets, s.spread, s.jitter = c.damage, c.interval, c.pellets, c.spread, c.jitter
 			s.range, s.speed, s.pierce, s.burn, s.chainEvery = c.range, c.speed, c.pierce, c.burn, c.chainEvery
 			s.reload, s.heat = c.reload, c.heat
@@ -70,6 +71,14 @@ return function(Sim: any)
 				s.heat *= 1.3
 			elseif p.unique == "RedHot" then
 				s.pierce += 2
+			end
+			-- permanent upgrades
+			s.damage *= self:bonus(p, "damage")
+			s.interval /= self:bonus(p, "rate")
+			if s.heat then
+				s.heat /= self:bonus(p, "handling")
+			else
+				s.reload /= self:bonus(p, "handling")
 			end
 			local barrel, slugs, drum = self:has(p, "Barrel"), self:has(p, "Slugs"), 1 + 0.4 * self:has(p, "Mag")
 			s.damage *= (1 + 0.3 * slugs) * 0.85 ^ barrel
@@ -106,6 +115,62 @@ return function(Sim: any)
 			end
 		end
 		self.emit("core", { key = key, core = id, endless = self.endless })
+	end
+
+	------------------------------------------------------------ permanent progress
+
+	-- 1 plus the character's permanent bonus for a stat.
+	function Sim:bonus(p: any, stat: string): number
+		local ranks = p.core and p.progress.ranks[p.core]
+		return 1 + (ranks and ranks[stat] or 0) * self.defs.Progress[stat].per
+	end
+
+	function Sim:setProgress(key: any, data: any)
+		local p = self.players[key]
+		if p then
+			p.progress = self.defs.Progress.clean(data, self.defs.Cores.Order)
+			self:recompute(p)
+			p.hp = math.min(p.hp, p.maxHp)
+			self.emit("progress", p.progress, key)
+		end
+	end
+
+	-- Everyone still in the run gets XP for the character they are playing.
+	function Sim:awardXp(amount: number)
+		local P = self.defs.Progress
+		for key, p in self.players do
+			if p.core then
+				local before = P.level(p.progress.xp[p.core])
+				p.progress.xp[p.core] += amount
+				local after = P.level(p.progress.xp[p.core])
+				p.xpGained += amount
+				self.emit("progress", p.progress, key)
+				self.emit("xp", { amount = amount, total = p.xpGained, level = after, up = after > before }, key)
+			end
+		end
+	end
+
+	-- Points are spent on the main screen, between runs.
+	function Sim:spendPoint(key: any, core: any, stat: any)
+		local p, P = self.players[key], self.defs.Progress
+		if not p or p.core or type(core) ~= "string" or not p.progress.ranks[core] or type(stat) ~= "string" or not table.find(P.Order, stat) then
+			return
+		end
+		local ranks = p.progress.ranks[core]
+		if ranks[stat] < P.MaxRank and P.spent(ranks) < (P.level(p.progress.xp[core])) then
+			ranks[stat] += 1
+			self.emit("progress", p.progress, key)
+		end
+	end
+
+	function Sim:refundPoints(key: any, core: any)
+		local p = self.players[key]
+		if p and not p.core and type(core) == "string" and p.progress.ranks[core] then
+			for _, id in self.defs.Progress.Order do
+				p.progress.ranks[core][id] = 0
+			end
+			self.emit("progress", p.progress, key)
+		end
 	end
 
 	------------------------------------------------------------ items
@@ -165,6 +230,7 @@ return function(Sim: any)
 		local oldMax, oldMag = p.maxHp, p.stats.mag or 0
 		if choice.kind == "unique" then
 			p.unique = id
+			self.emit("unique", { key = key, id = id })
 		else
 			local held = nil
 			for _, it in p.items do
@@ -254,6 +320,26 @@ return function(Sim: any)
 		local pk = { id = self:id(), kind = kind, x = x, z = z }
 		self.pickups[pk.id] = pk
 		self.emit("pickup", pk)
+	end
+
+	-- Scrap is shared: whoever walks over a pile, the whole team gets it.
+	function Sim:stepScrap()
+		local range = self.T.ScrapRange
+		for id, pile in self.room.scrap do
+			for key, p in self.players do
+				if p.core and not p.down and (p.x - pile.x) ^ 2 + (p.z - pile.z) ^ 2 < range * range then
+					self.room.scrap[id] = nil
+					self.emit("unscrap", { id = id, key = key })
+					for _, o in self.players do
+						if o.core then
+							o.scrap += pile.amount
+							o.dirty = true
+						end
+					end
+					break
+				end
+			end
+		end
 	end
 
 	function Sim:interact(key: any)
@@ -375,10 +461,10 @@ return function(Sim: any)
 	end
 
 	function Sim:walkSpeed(p: any): number
-		if p.down or not p.core or self.phase == "lobby" or self.time < p.lockUntil then
+		if self.paused or p.down or not p.core or self.phase == "lobby" or self.time < p.lockUntil then
 			return 0
 		end
-		return self.defs.Cores[p.core].walk
+		return self.defs.Cores[p.core].walk * self:bonus(p, "speed")
 	end
 
 	function Sim:nearestPlayer(x: number, z: number): (any, number)
@@ -439,7 +525,7 @@ return function(Sim: any)
 		return {
 			core = p.core, hp = p.hp, maxHp = p.maxHp, down = p.down, revive = p.reviveTime / self.T.ReviveTime,
 			scrap = p.scrap, items = p.items, unique = p.unique, choice = p.choices[1], looted = p.looted, shop = p.shop, stats = p.stats,
-			ability = math.max(0, p.abilityAt - self.time), abilityMax = core and core.ability.cooldown or 1,
+			ability = math.max(0, p.abilityAt - self.time), abilityMax = core and core.ability.cooldown * (2 - self:bonus(p, "ability")) or 1,
 			secondary = p.secondary, secondaryLeft = math.max(0, p.secondaryAt - self.time),
 			secondaryMax = p.secondary and self:secondaryCooldown(p) or 1,
 			rate = math.max(0, p.rateUntil - self.time), rateMul = p.rateMul, lock = math.max(0, p.lockUntil - self.time),

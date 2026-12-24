@@ -35,6 +35,7 @@ return {
 	ChainRange = 15,
 
 	InteractRange = 7,
+	ScrapRange = 4, -- walk this close to a scrap pile to grab it
 	ExitWait = 12,
 
 	MaxEnemies = 60,

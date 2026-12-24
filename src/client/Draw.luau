@@ -125,15 +125,15 @@ function Draw:sprite(name: string, x: number, y: number, z: number, o: any?)
 	local opt = o or {}
 	local item = self:take(if opt.white then name .. "*" else name, "ImageLabel")
 	local label = item.label
-	local w, h = art[1], art[2]
-	local frame = (math.max(1, math.floor(opt.frame or 1)) - 1) % ((#art - 2) // 2)
+	local w, h = art[2], art[3]
+	local frame = (math.max(1, math.floor(opt.frame or 1)) - 1) % ((#art - 3) // 2)
 	local flip = opt.flip or false
 	if item.frame ~= frame or item.flip ~= flip then
 		if item.frame == nil then
-			label.ImageContent = if opt.white then Sheet.white else Sheet.color
+			label.ImageContent = if opt.white then Sheet.white[art[1]] else Sheet.color[art[1]]
 		end
 		item.frame, item.flip = frame, flip
-		local fx, fy = art[3 + frame * 2], art[4 + frame * 2]
+		local fx, fy = art[4 + frame * 2], art[5 + frame * 2]
 		label.ImageRectOffset = Vector2.new(if flip then fx + w else fx, fy)
 		label.ImageRectSize = Vector2.new(if flip then -w else w, h)
 	end

@@ -8,8 +8,9 @@ Pixel-art top-down roguelite shooter for Roblox, 1-4 players. Insert a character
 **Developer way:** install [Rojo](https://rojo.space) and its Studio plugin, run `rojo serve`, then connect from the plugin. Rebuild the place file with `rojo build -o MoreRounds.rbxl`.
 
 **Before publishing**
-- Turn on **Allow Mesh / Image APIs** (Studio: Experience Settings > Security). The art is built from code, and without this setting published games show an error screen instead. To avoid the setting, upload `art/sheet.png` and `art/sheet_white.png` and paste their ids into `src/client/Sheet.luau`.
+- Turn on **Allow Mesh / Image APIs** (Studio: Experience Settings > Security). The art is built from code, and without this setting published games show an error screen instead. To avoid the setting, upload the four `art/sheet*.png` images and list their ids in `src/client/Sheet.luau`.
 - Set max players per server to **4**.
+- Saves use DataStores, which only work once the game is published. To test them in Studio, also turn on **Enable Studio Access to API Services**. Without it everything works but resets each time.
 
 To test co-op, use Studio's Test tab with 2-4 players and a local server.
 
@@ -23,6 +24,9 @@ To test co-op, use Studio's Test tab with 2-4 players and a local server.
 | Secondary | E or right click | RB | E |
 | Reload | R | B | R |
 | Interact | F | X | GRAB |
+| Pause | P or Tab | Y | II |
+
+Playing alone, pausing freezes the game. In co-op the menu opens but the fight goes on.
 
 **Timed reload:** press R to reload, then R again while the marker is in the gold window. It finishes instantly and that magazine does 30% more damage. Miss and it jams until the normal reload ends.
 
@@ -35,6 +39,7 @@ To test co-op, use Studio's Test tab with 2-4 players and a local server.
 | **Tetanus** | Big Regret, minigun that overheats | Lockdown (turns into a turret until it runs out or the room is cleared) | Second Regret, Meltdown, Red Hot Rounds |
 
 ## A run
+- Enemies drop scrap piles. Walk over them; the whole team gets the scrap. Spend it in the shop (prices 6-15).
 - Each floor is a random map with combat rooms (one wave each), one item room, one shop and one boss.
 - Hold 5 items and 1 unique. Finding an item you already hold levels it up, to level 3.
 - The item room's chest offers a pick of 3. The first boss gives you a choice of your 3 uniques. Later bosses upgrade an item.
@@ -44,21 +49,22 @@ To test co-op, use Studio's Test tab with 2-4 players and a local server.
 ```
 art/            Python scripts that draw every sprite. Run `python3 art/build.py` after editing (needs Pillow).
 src/shared/     Game data. Most balance changes and new content happen here.
-  Tuning, Cores (characters), Items, Secondaries, Enemies (and bosses), Rooms, Run (floors, spawns, shop), Geo (math)
+  Tuning, Cores (characters), Items, Secondaries, Enemies (and bosses), Rooms, Run (floors, spawns, shop), Progress (permanent upgrades), Options (settings), Geo (math)
 src/server/
   Main.server   Remotes, characters, movement checks
   Sim           Floors, rooms, doors, run flow
   Players       Stats, items, reload, health, shop
   Combat        Shots, elements, abilities, item effects
   Enemies       Pathfinding, AI, enemy bullets, bosses
+  Save          Saved settings and progress
   Arena         Invisible walls
 src/client/
   Main.client   Frame loop, aiming, server events
   Draw, Sheet   Sprite renderer and art loading      Art   Generated, do not edit
   World, Bullets, Fx, View                           Everything in the room
   Gun           Ammo, reload and heat prediction
-  Hud, Menu     HUD, arcade menu, item cards, shop, results
-  Input, Sfx, Game
+  Hud, Menu     HUD, arcade menu, item cards, shop, results, pause, settings, upgrades
+  Input, Sfx, Game, Settings, Clock (game time, stops while paused)
 ```
 
 The client shows shots instantly and reports hits. The server checks ammo, heat, fire rate, timing, range, direction and walls, and calculates all damage.

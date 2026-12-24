@@ -3,7 +3,7 @@ local Sim = require("../src/server/Sim") :: any
 local defs = {
 	Tuning = require("../src/shared/Tuning"), Cores = require("../src/shared/Cores"), Secondaries = require("../src/shared/Secondaries"),
 	Items = require("../src/shared/Items"), Enemies = require("../src/shared/Enemies"), Run = require("../src/shared/Run"),
-	Rooms = require("../src/shared/Rooms"), Geo = require("../src/shared/Geo"),
+	Rooms = require("../src/shared/Rooms"), Progress = require("../src/shared/Progress"), Geo = require("../src/shared/Geo"),
 }
 local T, Geo = defs.Tuning, defs.Geo
 local process = require("@lune/process")
@@ -46,10 +46,18 @@ local function route(sim: any): string?
 	return nil
 end
 
+local dropped: { [number]: number } = {} -- scrap per floor, summed over all runs of one report
+local seenPiles: { [any]: boolean } = {}
+
 local function play(cores: { string }, seed: number, skill: number, endless: boolean?)
 	local counts: { [string]: number } = {}
 	local results: any = nil
-	local sim = Sim.new(defs, seed, function(name, data)
+	local sim: any
+	sim = Sim.new(defs, seed, function(name, data)
+		if name == "scrap" and not seenPiles[data] then
+			seenPiles[data] = true
+			dropped[math.min(sim.floor, 6)] = (dropped[math.min(sim.floor, 6)] or 0) + data.amount
+		end
 		counts[name] = (counts[name] or 0) + 1
 		if name == "results" then
 			results = data
@@ -184,6 +192,9 @@ local function play(cores: { string }, seed: number, skill: number, endless: boo
 						sim:interact(i)
 					end
 				end
+				for _, pile in sim.room.scrap do
+					goal = goal or pile
+				end
 				if not goal then
 					local dir = route(sim)
 					if dir then
@@ -240,6 +251,8 @@ end
 local function report(label: string, cores: { string }, skill: number, endless: boolean?)
 	local wins, floors, winTime, maxE, maxFloor = 0, 0, 0, 0, 0
 	local st, sc = {}, {}
+	table.clear(dropped)
+	table.clear(seenPiles)
 	for seed = 1, RUNS do
 		local r, stages, m = play(cores, seed * 977, skill, endless)
 		floors += r.floor
@@ -254,11 +267,12 @@ local function report(label: string, cores: { string }, skill: number, endless: 
 			sc[k] = (sc[k] or 0) + 1
 		end
 	end
-	local parts = {}
+	local parts, scrap = {}, {}
 	for k = 1, 3 do
 		table.insert(parts, sc[k] and `{math.round(st[k] / sc[k])}` or "-")
+		table.insert(scrap, sc[k] and `{math.round((dropped[k] or 0) / sc[k])}` or "-")
 	end
-	print(`{label}: won {wins}/{RUNS}, avg floor {string.format("%.1f", floors / RUNS)}, best {maxFloor}, winning time {wins > 0 and math.round(winTime / wins) or 0}s, max enemies {maxE}, floor secs {table.concat(parts, " ")}`)
+	print(`{label}: won {wins}/{RUNS}, avg floor {string.format("%.1f", floors / RUNS)}, best {maxFloor}, winning time {wins > 0 and math.round(winTime / wins) or 0}s, max enemies {maxE}, floor secs {table.concat(parts, " ")}, scrap per floor {table.concat(scrap, " ")}`)
 end
 
 for _, skill in { 0.35, 0.9 } do

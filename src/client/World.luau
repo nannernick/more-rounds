@@ -4,6 +4,8 @@ local Draw = require(script.Parent.Draw)
 local Game = require(script.Parent.Game)
 local View = require(script.Parent.View)
 local Fx = require(script.Parent.Fx)
+local Settings = require(script.Parent.Settings)
+local Clock = require(script.Parent.Clock)
 local hex = Draw.hex
 
 local World = { enemies = {} :: { [number]: any }, boss = nil :: any, actors = {} :: { [any]: any } }
@@ -11,7 +13,7 @@ local WHITE = Color3.new(1, 1, 1)
 
 -- Things standing lower on the screen draw in front.
 local function depth(z: number): number
-	return 20 + math.floor(z * 2 + 60)
+	return 20 + math.floor(z * 2 + 60) * 5
 end
 
 ---------------------------------------------------------------- room
@@ -59,7 +61,7 @@ function World.drawRoom(l: any)
 			l:sprite("gate_" .. k, cx + (if dir == "E" then 200 else -200), cy, 5, { frame = frame, rot = if dir == "E" then 90 else -90 })
 		end
 		if open then
-			local bob = math.sin(os.clock() * 6) * 2
+			local bob = math.sin(Clock.now() * 6) * 2
 			local color = hex(if kind == "boss" then "#ff3d55" elseif kind == "item" then "#ffc93c" elseif kind == "shop" then "#4fd06b" else "#ffffff")
 			local ax, ay, rot = 0, 0, 0
 			if dir == "N" then ax, ay, rot = 0, -104 - bob, 180 elseif dir == "S" then ax, ay, rot = 0, 104 + bob, 0 elseif dir == "E" then ax, ay, rot = 184 + bob, 0, -90 else ax, ay, rot = -184 - bob, 0, 90 end
@@ -76,11 +78,48 @@ function World.drawRoom(l: any)
 			end
 		end
 	end
-	local clock = os.clock()
+	local clock = Clock.now()
+	-- Drifting embers, snow or sparks, and lamps along the back wall.
+	if Settings.fancy == 1 then
+		local mote = hex(({ "#ffb060", "#c8f4ff", "#ff6ab0" })[t])
+		for i = 1, 16 do
+			local speed = 5 + i % 4 * 3
+			local mx = (i * 97 + clock * speed * (if i % 2 == 0 then 1 else -0.6)) % 384 - 192
+			local my = if t == 2 then (i * 53 + clock * (speed + 4)) % 224 - 112 else 112 - (i * 53 + clock * (speed + 4)) % 224
+			l:rect(math.floor(cx + mx + math.sin(clock + i) * 6), math.floor(cy + my), if i % 3 == 0 then 2 else 1, if i % 3 == 0 then 2 else 1, mote, 1570, 0.35 + 0.35 * math.sin(clock * 2 + i))
+		end
+		for i, lx in { -128, 128 } do
+			local flicker = 0.42 + 0.05 * math.sin(clock * 9 + i * 2) + (if math.sin(clock * 1.7 + i * 5) > 0.96 then -0.25 else 0)
+			local warm = hex(({ "#ff9a3d", "#5fe6ff", "#ff4d8a" })[t])
+			l:rect(cx + lx - 5, cy - 138, 10, 4, hex("#17121f"), 5)
+			l:rect(cx + lx - 4, cy - 137, 8, 3, warm:Lerp(WHITE, 0.6), 6, 0.6 + flicker)
+			Fx.glow(l, cx + lx, cy - 122, 74, warm, flicker, 5)
+		end
+	end
+	Fx.drawMarks(l)
+	-- Scrap piles: walk over them.
+	for _, pile in Game.scrap do
+		local x, y = View.screen(pile.x, pile.z)
+		local age = clock - pile.at
+		local hop = if age < 0.4 then math.abs(math.sin(age / 0.4 * math.pi * 1.5)) * 10 * (1 - age / 0.4) else 0
+		l:sprite("shadow", x, y + 4, 10, { scale = 0.45, alpha = 0.4 })
+		Fx.glow(l, x, y, 15, hex("#ffc93c"), 0.35 + 0.15 * math.sin(clock * 4 + pile.id), 9)
+		local bits = if pile.amount >= 3 then 4 elseif pile.amount >= 2 then 3 else 2
+		for i = 1, bits do
+			l:sprite("scrap", x + ({ -4, 4, 0, 1 })[i], y + ({ 1, 2, -3, 5 })[i] - hop, depth(pile.z) + i, { rot = i * 70 + pile.id * 31, tint = if i % 2 == 0 then hex("#fff0c0") else WHITE })
+		end
+		if (clock * 0.8 + pile.id * 0.37) % 1 < 0.12 then
+			l:sprite("spark", x - 2, y - 6 - hop, 1571, { tint = hex("#fff6c8") })
+		end
+	end
 	if info.kind == "item" then
 		local looted = Game.state and Game.state.looted
 		if not looted then
-			l:sprite("disc", cx, cy + 4, 6, { sx = 0.9, sy = 0.5, tint = hex("#ffc93c"), alpha = 0.16 + 0.08 * math.sin(clock * 3) })
+			for i = 1, 8 do -- slow fan of light behind the chest
+				local a = i * 45 + clock * 14
+				l:sprite("ray", cx + math.cos(math.rad(a - 90)) * 34, cy + math.sin(math.rad(a - 90)) * 34, 8, { rot = a, sy = 0.34, sx = 0.5, tint = hex("#ffc93c"), alpha = 0.34 })
+			end
+			Fx.glow(l, cx, cy, 60, hex("#ffc93c"), 0.5 + 0.1 * math.sin(clock * 3), 9)
 		end
 		l:sprite("shadow", cx, cy + 14, 10, { sx = 1.3, alpha = 0.4 })
 		l:sprite("chest", cx, cy, depth(1), { frame = if looted then 2 else 1 })
@@ -90,10 +129,12 @@ function World.drawRoom(l: any)
 	elseif info.kind == "boss" and info.exit then
 		local e = Game.Tuning.Exit
 		l:sprite("hatch", cx + e.x * 4, cy + e.z * 4, 7, { frame = clock * 3 % 2 + 1 })
+		Fx.glow(l, cx + e.x * 4, cy + e.z * 4, 50, hex("#66ffb3"), 0.45 + 0.12 * math.sin(clock * 3), 9)
 	end
 	for _, pk in Game.pickups do
 		local x, y = View.screen(pk.x, pk.z)
 		l:sprite("shadow", x, y + 8, 10, { scale = 0.8, alpha = 0.4 })
+		Fx.glow(l, x, y - 2, 26, hex("#ffc93c"), 0.5, 11)
 		l:sprite("icon_" .. pk.kind, x, y - 4 + math.sin(clock * 3 + pk.id) * 2, depth(pk.z), { scale = 1 })
 	end
 end
@@ -116,8 +157,12 @@ local GUN: any = {
 	Frost = { feet = 10, hand = 2, out = 9, kick = 5, size = 36, reach = 22 }, Steel = { feet = 10, hand = 0, out = 11, kick = 2, size = 36, reach = 17 },
 }
 
+-- How far each animation frame drops the upper body, matching art/characters.py.
+local BOB_IDLE, BOB_RUN = { 0, 0, 1, 1 }, { 0, 1, 0, 0, 1, 0 }
+local HAS_BACK: { [string]: boolean } = { Dragon = true, Phoenix = true, Railgun = true, Blink = true, Casket = true, Winter = true }
+
 function World.drawPlayers(l: any, dt: number)
-	local now = os.clock()
+	local now = Clock.now()
 	for _, plr in Players:GetPlayers() do
 		local core = Game.cores[plr]
 		local character = plr.Character
@@ -155,11 +200,12 @@ function World.drawPlayers(l: any, dt: number)
 				l:sprite(core .. "_run", tx, ty + g.feet - size / 2, z - 1, { frame = 2, flip = tr.facing < 0, white = true, tint = Game.color(core), alpha = 0.55 * (1 - t) })
 			end
 		end
+		Fx.glow(l, x, y + 2, 46, Game.color(core), if mine then 0.3 else 0.2, 9)
 		l:sprite("shadow", x, y + g.feet - 1, 10, { sx = if core == "Steel" then 1 else 0.8, alpha = 0.4 })
 		if down then
 			l:sprite(core .. "_down", x, cy, z)
 			if math.floor(now * 3) % 2 == 0 then
-				l:text("HELP!", x, cy - size / 2 - 4, 720, hex("#ff5a6e"), { align = "c" })
+				l:text("HELP!", x, cy - size / 2 - 4, 1720, hex("#ff5a6e"), { align = "c" })
 			end
 			continue
 		end
@@ -185,15 +231,32 @@ function World.drawPlayers(l: any, dt: number)
 		end
 		local gx, gy = x + math.cos(a.aim) * (g.out - kick), y + g.hand + math.sin(a.aim) * (g.out - kick) * 0.8 - (if turret then 9 else 0)
 		-- Aiming up tucks the gun behind the body.
-		local gunZ = if math.sin(a.aim) < -0.35 and not turret then z - 1 else z + 1
+		local gunZ = if math.sin(a.aim) < -0.35 and not turret then z - 3 else z + 2
+		-- Uniques change how you look: pieces behind and in front of the body, moving with its bob.
+		local unique = Game.uniques[plr]
+		local uFrame, flipped = math.floor(now * 6) % 2 + 1, a.facing < 0
 		if not blink then
-			l:sprite(name, x, cy, z, { frame = frame, flip = a.facing < 0 })
+			local bob = if name == core .. "_idle" then BOB_IDLE[frame] elseif name == core .. "_run" then BOB_RUN[frame] else 0
+			if unique and not turret and HAS_BACK[unique] then
+				l:sprite(`u_{unique}_back`, x, cy + bob, z - 1, { frame = uFrame, flip = flipped })
+			end
+			l:sprite(name, x, cy, z, { frame = frame, flip = flipped })
+			if unique and not turret then
+				l:sprite(`u_{unique}_body`, x, cy + bob, z + 1, { frame = uFrame, flip = flipped })
+			end
 			local spin = if core ~= "Steel" then math.floor(now * 9) % 4 + 1 elseif now - a.shotAt < 0.25 then math.floor(now * 24) % 3 + 1 else 1
 			-- Mirror instead of turning upside down: flipping horizontally plus 180 degrees keeps the grip below.
-			l:sprite("gun_" .. core, gx, gy, gunZ, { frame = spin, scale = if turret then 1.25 else 1, flip = a.facing < 0, rot = math.deg(a.aim) + (if a.facing < 0 then 180 else 0) })
+			local scale, rot = if turret then 1.25 else 1, math.deg(a.aim) + (if flipped then 180 else 0)
+			if unique == "Twin" then -- the second minigun, held behind the first
+				l:sprite("gun_" .. core, gx - math.cos(a.aim) * 3, gy - 6, z - 4, { frame = 4 - spin, scale = scale, flip = flipped, rot = rot })
+			end
+			l:sprite("gun_" .. core, gx, gy, gunZ, { frame = spin, scale = scale, flip = flipped, rot = rot })
+			if unique then
+				l:sprite(`u_{unique}_gun`, gx, gy, gunZ + 1, { frame = uFrame, scale = scale, flip = flipped, rot = rot })
+			end
 		end
 		if hurt then
-			l:sprite(name, x, cy, z + 2, { frame = frame, flip = a.facing < 0, white = true })
+			l:sprite(name, x, cy, z + 4, { frame = frame, flip = a.facing < 0, white = true })
 		end
 		if a.buff and now < a.buffUntil and not turret then
 			l:sprite("ring", x, y + 4, 9, { sx = 0.6 + 0.05 * math.sin(now * 20), sy = 0.35, tint = Game.color(core), alpha = 0.9 })
@@ -201,20 +264,23 @@ function World.drawPlayers(l: any, dt: number)
 				Fx.bit(nx, nz, Game.color(core), 6, 2, 16)
 			end
 		end
+		if now - a.shotAt < 0.07 then
+			Fx.glow(l, x + math.cos(a.aim) * (g.out + 10), gy + math.sin(a.aim) * 10, 40, Game.color(core), 0.75 * (1 - (now - a.shotAt) / 0.07), 1586)
+		end
 		if now - a.shotAt < 0.05 then
 			local reach = g.out + g.reach
-			l:sprite("muzzle", x + math.cos(a.aim) * reach, gy + math.sin(a.aim) * (reach - g.out), 596, { frame = (now - a.shotAt) / 0.017 + 1, tint = Game.color(core):Lerp(WHITE, 0.4) })
+			l:sprite("muzzle", x + math.cos(a.aim) * reach, gy + math.sin(a.aim) * (reach - g.out), 1596, { frame = (now - a.shotAt) / 0.017 + 1, tint = Game.color(core):Lerp(WHITE, 0.4) })
 		end
 		if a.drone then
 			local da = now * 2
 			local dx, dy = x + math.cos(da) * 20, y - 22 + math.sin(da) * 6
-			l:sprite("drone", dx, dy, 593, { frame = math.floor(now * 16) % 2 + 1 })
+			l:sprite("drone", dx, dy, 1593, { frame = math.floor(now * 16) % 2 + 1 })
 		end
 		if mine and Game.state and Game.state.unique == "Tesla" and math.random() < 0.15 then
 			Fx.bit(nx, nz, hex("#e2c8ff"), 12, 2)
 		end
 		if #Players:GetPlayers() > 1 and not mine then
-			l:text(plr.DisplayName, x, cy - size / 2 - 8, 710, Game.color(core), { align = "c", alpha = 0.8 })
+			l:text(plr.DisplayName, x, cy - size / 2 - 8, 1710, Game.color(core), { align = "c", alpha = 0.8 })
 		end
 	end
 end
@@ -225,7 +291,7 @@ function World.add(info: any)
 	local def = Game.Enemies[info.kind]
 	local e: any = {
 		id = info.id, kind = info.kind, def = def, elite = info.elite, radius = def.radius * (if info.elite then Game.Enemies.Elite.scale else 1),
-		x = info.x, z = info.z, face = 0, facing = 1, hp = 1, flags = 0, samples = {}, flashUntil = 0, born = os.clock(), seed = math.random() * 10, moved = 0,
+		x = info.x, z = info.z, face = 0, facing = 1, hp = 1, flags = 0, status = 0, samples = {}, flashUntil = 0, born = Clock.now(), seed = math.random() * 10, moved = 0,
 	}
 	World.enemies[info.id] = e
 	if def.boss then
@@ -245,6 +311,10 @@ function World.remove(id: number, x: number?, z: number?)
 	end
 	if x and z then
 		local boss = e.def.boss
+		if boss then
+			Fx.bossDeath(x, z, hex(e.def.color))
+		end
+		Fx.mark("splat", x, z, hex("#16121c"), if boss then 2.6 else e.radius / 2, 0.55)
 		Fx.ring({ x = x, z = z, r = if boss then 14 else e.radius * 1.9, style = "boom" })
 		Fx.burst(x, z, hex(e.def.color), if boss then 60 else 7, if boss then 40 else 16)
 		Fx.burst(x, z, hex("#8a92a5"), if boss then 40 else 4, if boss then 30 else 14)
@@ -259,7 +329,7 @@ end
 
 -- Matches the layout written in server/Main.server.luau.
 function World.snapshot(b: buffer)
-	local now = os.clock()
+	local now = Clock.now()
 	for at = 0, buffer.len(b) - 10, 10 do
 		local e = World.enemies[buffer.readu16(b, at)]
 		if e then
@@ -270,14 +340,16 @@ function World.snapshot(b: buffer)
 			e.face = buffer.readu8(b, at + 6) / 255 * math.pi * 2
 			e.hp = buffer.readu8(b, at + 7) / 255
 			e.flags = buffer.readu8(b, at + 8)
+			e.status = buffer.readu8(b, at + 9)
 		end
 	end
 end
 
 function World.flash(e: any)
+	e.squashAt = Clock.now()
 	-- Fast guns would otherwise keep big targets solid white.
-	if os.clock() > e.flashUntil + (if e.def.boss then 0.16 else 0.05) then
-		e.flashUntil = os.clock() + 0.05
+	if Clock.now() > e.flashUntil + (if e.def.boss then 0.16 else 0.05) then
+		e.flashUntil = Clock.now() + 0.05
 	end
 end
 
@@ -285,7 +357,7 @@ end
 local FEET: { [string]: number } = { Chaser = 8, Shooter = 10, Charger = 11, Exploder = 10, Warden = 24, Grinder = 24, Motherboard = 26 }
 
 function World.stepEnemies()
-	local at = os.clock() - Game.Tuning.ViewDelay
+	local at = Clock.now() - Game.Tuning.ViewDelay
 	for _, e in World.enemies do
 		local s = e.samples
 		if #s > 0 then
@@ -308,7 +380,7 @@ function World.stepEnemies()
 end
 
 function World.drawEnemies(l: any)
-	local now = os.clock()
+	local now = Clock.now()
 	for _, e in World.enemies do
 		local x, y = View.screen(e.x, e.z)
 		local flags = e.flags
@@ -328,19 +400,23 @@ function World.drawEnemies(l: any)
 		-- Pop up out of the floor on spawn.
 		local grow = math.min(1, (now - e.born) / 0.14)
 		local flip = e.facing < 0 and e.kind ~= "Motherboard"
+		-- squash when hit, stretch while winding up
+		local sq = math.max(0, 1 - (now - (e.squashAt or -9)) / 0.12) * (if boss then 0.05 else 0.16) + (if wind and not frozen then math.sin(now * 40) * 0.04 else 0)
+		local wide, tall = scale * (1 + sq), scale * grow * (1 - sq)
+		cy += art * scale * sq * 0.4
 		l:sprite("shadow", x, y + FEET[e.kind] * scale, 10, { scale = e.radius / 1.9 * (if boss then 1 else 0.95), alpha = 0.4 })
-		local o = { frame = frame, flip = flip, sx = scale, sy = scale * grow }
+		local o = { frame = frame, flip = flip, sx = wide, sy = tall }
 		if e.elite then
 			-- Gold outline: the silhouette drawn one pixel out on each side.
 			for _, d in { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } } do
-				l:sprite(name, cx + d[1], cy + d[2], z - 1, { frame = frame, flip = flip, sx = scale, sy = scale * grow, white = true, tint = hex("#ffc93c") })
+				l:sprite(name, cx + d[1], cy + d[2], z - 1, { frame = frame, flip = flip, sx = wide, sy = tall, white = true, tint = hex("#ffc93c") })
 			end
 		end
 		l:sprite(name, cx, cy, z, o)
 		if now < e.flashUntil then
-			l:sprite(name, cx, cy, z + 1, { frame = frame, flip = flip, sx = scale, sy = scale * grow, white = true, alpha = if boss then 0.6 else 1 })
+			l:sprite(name, cx, cy, z + 1, { frame = frame, flip = flip, sx = wide, sy = tall, white = true, alpha = (if boss then 0.6 else 1) * (if Settings.flash == 1 then 1 else 0.3) })
 		elseif frozen or chilled or shield then
-			l:sprite(name, cx, cy, z + 1, { frame = frame, flip = flip, sx = scale, sy = scale * grow, white = true, tint = hex(if shield then "#ffffff" else "#7fdcff"), alpha = if frozen then 0.65 elseif shield then 0.5 else 0.3 })
+			l:sprite(name, cx, cy, z + 1, { frame = frame, flip = flip, sx = wide, sy = tall, white = true, tint = hex(if shield then "#ffffff" else "#7fdcff"), alpha = if frozen then 0.65 elseif shield then 0.5 else 0.3 })
 		end
 		if burning then
 			local n = if boss then 3 else 1
@@ -348,11 +424,45 @@ function World.drawEnemies(l: any)
 				l:sprite("flame", cx + (i - (n + 1) / 2) * 18, cy + 2 - (i % 2) * 8, z + 2, { frame = math.floor(now * 10 + i + e.seed) % 2 + 1 })
 			end
 		end
+		if burning then
+			Fx.glow(l, cx, cy, e.radius * 12, hex("#ff7a2b"), 0.4 + 0.1 * math.sin(now * 14 + e.seed), 1575)
+		end
+		if frozen then -- a shell of ice shards around the feet
+			for i = -1, 1 do
+				l:sprite("spike", x + i * e.radius * 3.4, y + FEET[e.kind] * scale - 11 * (if boss then 1.6 else 1), z + 3 + math.abs(i), { frame = if i == 0 then 1 else 2, flip = i < 0, scale = if boss then 1.6 else 0.9 })
+			end
+			Fx.glow(l, cx, cy, e.radius * 11, hex("#8fe6ff"), 0.35, 1575)
+		end
+		-- Status icons with numbers: burn stacks, freeze build-up in percent, or seconds left frozen.
+		local burnStacks, cold = e.status % 16, e.status // 16
+		local list = {}
+		if burnStacks > 0 then
+			table.insert(list, { "st_burn", `{burnStacks}`, "#ffb03b" })
+		end
+		if frozen then
+			table.insert(list, { "st_ice", string.format("%.1fS", cold / 5), "#ffffff" })
+		elseif cold > 1 then
+			table.insert(list, { "st_ice", `{math.floor(cold / 15 * 100 + 0.5)}%`, "#8fe6ff" })
+		end
+		if #list > 0 then
+			local width = -3
+			for _, s in list do
+				width += 13 + Draw.textWidth(s[2]) + 3
+			end
+			local sx, sy = math.floor(x - width / 2), math.floor(cy - art * scale / 2 - (if boss then 2 else 13))
+			for _, s in list do
+				local pop = if s[1] == "st_burn" and burnStacks ~= e.lastBurn then 1.35 else 1
+				l:sprite(s[1], sx + 6, sy, 1562, { scale = pop })
+				l:text(s[2], sx + 13, sy - 4, 1563, hex(s[3]))
+				sx += 13 + Draw.textWidth(s[2]) + 3
+			end
+			e.lastBurn = burnStacks
+		end
 		if e.elite or (not boss and e.hp < 1) then
 			local w = if e.elite then 24 else 14
 			local top = math.floor(cy - art * scale / 2 - 3)
-			l:rect(math.floor(x - w / 2) - 1, top - 1, w + 2, 4, hex("#0d0a12"), 560)
-			l:rect(math.floor(x - w / 2), top, math.max(1, math.floor(w * e.hp)), 2, hex(if e.elite then "#ffc93c" else "#ff5a6e"), 561)
+			l:rect(math.floor(x - w / 2) - 1, top - 1, w + 2, 4, hex("#0d0a12"), 1560)
+			l:rect(math.floor(x - w / 2), top, math.max(1, math.floor(w * e.hp)), 2, hex(if e.elite then "#ffc93c" else "#ff5a6e"), 1561)
 		end
 	end
 end

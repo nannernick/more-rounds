@@ -10,6 +10,7 @@ local Input = {
 	pointer = Vector2.zero, -- mouse or last touch, in art pixels
 	click = nil :: Vector2?, -- set for one frame when a menu is clicked
 	nav = nil :: Vector2?, -- d-pad press for menus, one frame
+	down = false, -- mouse button or finger held, for sliders
 	accept = false, -- gamepad A in menus, one frame
 	action = function(_name: string) end,
 	touchButtons = {} :: { any }, -- filled by Hud: { name, x, y, r }
@@ -20,10 +21,17 @@ local KEYS: { [string]: string } = {
 	Space = "dash", LeftShift = "dash", ButtonA = "dash", ButtonL2 = "dash",
 	Q = "ability", ButtonL1 = "ability", E = "secondary", ButtonR1 = "secondary",
 	R = "reload", ButtonB = "reload", F = "interact", ButtonX = "interact",
-	One = "pick1", Two = "pick2", Three = "pick3", Four = "pick4", Five = "pick5",
+	One = "pick1", Two = "pick2", Three = "pick3", Four = "pick4", Five = "pick5", P = "pause", Tab = "pause", ButtonY = "pause",
 }
 local mouseDown, triggerDown = false, false
+-- Shown on the controls page: { action, keyboard, gamepad, touch }
+Input.guide = {
+	{ "MOVE", "WASD", "LEFT STICK", "LEFT THUMB" }, { "AIM", "MOUSE", "RIGHT STICK", "RIGHT THUMB" }, { "SHOOT", "LEFT CLICK", "R2 OR AIM", "AIM" },
+	{ "DASH", "SPACE / SHIFT", "A OR L2", "DASH" }, { "ABILITY", "Q", "LB", "Q" }, { "SECONDARY", "E / RIGHT CLICK", "RB", "E" },
+	{ "RELOAD", "R", "B", "R" }, { "INTERACT", "F", "X", "GRAB" }, { "PAUSE", "P / TAB", "Y", "II" },
+}
 local aimTouch: InputObject? = nil
+local menuTouch: InputObject? = nil
 
 local function toArt(p: Vector3 | Vector2): Vector2
 	local inset = game:GetService("GuiService"):GetGuiInset()
@@ -54,7 +62,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	if input.UserInputType == Enum.UserInputType.Touch then
 		local at = toArt(input.Position)
 		if Game.menuOpen then
-			Input.pointer, Input.click = at, at
+			Input.pointer, Input.click, Input.down, menuTouch = at, at, true, input
 			return
 		end
 		for _, b in Input.touchButtons do
@@ -68,10 +76,12 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		end
 		return
 	end
-	if processed then
+	-- Movement keys count as "processed" by Roblox, but menus still want them.
+	if processed and not (Game.menuOpen and input.UserInputType == Enum.UserInputType.Keyboard) then
 		return
 	end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		Input.down = true
 		if Game.menuOpen then
 			Input.click = Input.pointer
 		else
@@ -83,7 +93,9 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		triggerDown = true
 	elseif Game.menuOpen and name:sub(1, 4) == "DPad" then
 		Input.nav = if name == "DPadLeft" then Vector2.new(-1, 0) elseif name == "DPadRight" then Vector2.new(1, 0) elseif name == "DPadUp" then Vector2.new(0, -1) else Vector2.new(0, 1)
-	elseif Game.menuOpen and name == "ButtonA" then
+	elseif Game.menuOpen and (name == "Left" or name == "A" or name == "Right" or name == "D") then
+		Input.nav = Vector2.new(if name == "Left" or name == "A" then -1 else 1, 0)
+	elseif Game.menuOpen and (name == "ButtonA" or name == "Return" or name == "Space") then
 		Input.accept = true
 	elseif action then
 		Input.action(action)
@@ -93,6 +105,8 @@ UserInputService.InputChanged:Connect(function(input)
 	if input.KeyCode.Name == "Thumbstick2" then
 		local v = Vector2.new(input.Position.X, -input.Position.Y)
 		Input.stick = if v.Magnitude > 0.25 then v else nil
+	elseif input == menuTouch then
+		Input.pointer = toArt(input.Position)
 	elseif input == aimTouch and Input.stickFrom then
 		local v = toArt(input.Position) - Input.stickFrom
 		Input.stick = if v.Magnitude > 4 then v / math.max(v.Magnitude, 24) else nil
@@ -102,7 +116,9 @@ UserInputService.InputEnded:Connect(function(input)
 	if input == aimTouch then
 		aimTouch, Input.stickFrom, Input.stick = nil, nil, nil
 	elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
-		mouseDown = false
+		mouseDown, Input.down = false, false
+	elseif input == menuTouch then
+		menuTouch, Input.down = nil, false
 	elseif input.KeyCode.Name == "ButtonR2" then
 		triggerDown = false
 	elseif input.KeyCode.Name == "Thumbstick2" then
@@ -110,7 +126,7 @@ UserInputService.InputEnded:Connect(function(input)
 	end
 end)
 UserInputService.WindowFocusReleased:Connect(function()
-	mouseDown, triggerDown = false, false
+	mouseDown, triggerDown, Input.down = false, false, false
 end)
 
 function Input.step()
@@ -140,9 +156,9 @@ end
 
 function Input.label(action: string): string
 	local names: any = {
-		keyboard = { dash = "SPACE", ability = "Q", secondary = "E", interact = "F", reload = "R" },
-		gamepad = { dash = "A", ability = "LB", secondary = "RB", interact = "X", reload = "B" },
-		touch = { dash = "", ability = "", secondary = "", interact = "GRAB", reload = "" },
+		keyboard = { dash = "SPACE", ability = "Q", secondary = "E", interact = "F", reload = "R", pause = "P" },
+		gamepad = { dash = "A", ability = "LB", secondary = "RB", interact = "X", reload = "B", pause = "Y" },
+		touch = { dash = "", ability = "", secondary = "", interact = "GRAB", reload = "", pause = "" },
 	}
 	return names[Input.mode][action] or ""
 end

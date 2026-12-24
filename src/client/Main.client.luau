@@ -17,6 +17,8 @@ local Input = require(script.Parent.Input)
 local Gun = require(script.Parent.Gun)
 local Hud = require(script.Parent.Hud)
 local Menu = require(script.Parent.Menu)
+local Clock = require(script.Parent.Clock)
+local Settings = require(script.Parent.Settings)
 
 local net = ReplicatedStorage:WaitForChild("Net") :: RemoteEvent
 local snap = ReplicatedStorage:WaitForChild("Snap") :: UnreliableRemoteEvent
@@ -28,6 +30,7 @@ local root: BasePart? = nil
 local humanoid: Humanoid? = nil
 local aimPoint = Vector2.zero -- in studs
 local dashUntil, dashDir, lastDash = 0, Vector3.zero, -9
+local beamAt: number? = nil -- when to show the landing beam
 local fadeAt = -9 -- black wipe between floors
 
 local function send(name: string, ...)
@@ -90,14 +93,18 @@ Input.action = function(name: string)
 		Menu.press(tonumber(name:sub(5)) :: number)
 		return
 	end
+	if name == "pause" then
+		Menu.togglePause()
+		return
+	end
 	if not Game.canAct() or Game.menuOpen or not root or not humanoid then
 		return
 	end
 	if name == "dash" then
-		if Hud.dashes >= 1 and os.clock() - lastDash > T.DashTime + 0.05 and Game.left(Game.state.lock) <= 0 then
+		if Hud.dashes >= 1 and Clock.now() - lastDash > T.DashTime + 0.05 and Game.left(Game.state.lock) <= 0 then
 			local dir = humanoid.MoveDirection
 			dashDir = if dir.Magnitude > 0.1 then dir.Unit else Vector3.new(math.cos(Game.aim), 0, math.sin(Game.aim))
-			lastDash = os.clock()
+			lastDash = Clock.now()
 			dashUntil = lastDash + T.DashTime
 			Hud.dashes -= 1
 			World.actor(me).dashAt = lastDash
@@ -123,8 +130,15 @@ Input.action = function(name: string)
 	end
 end
 
+-- Esc opens Roblox's own menu, which games cannot replace, so pause behind it.
+game:GetService("GuiService").MenuOpened:Connect(function()
+	if Menu.current() == "" then
+		Menu.togglePause()
+	end
+end)
+
 RunService.PreSimulation:Connect(function()
-	if root and os.clock() < dashUntil then
+	if root and not Clock.paused and Clock.now() < dashUntil then
 		root.AssemblyLinearVelocity = Vector3.new(dashDir.X * T.DashSpeed, root.AssemblyLinearVelocity.Y, dashDir.Z * T.DashSpeed)
 	end
 end)
@@ -177,7 +191,7 @@ local function updateGun(dt: number)
 		id = Gun.shotId, core = s.core, aim = a, x = x, z = z, pellets = s.stats.pellets, spread = s.stats.spread,
 		jitter = s.stats.jitter, range = s.stats.range, speed = s.stats.speed, pierce = s.stats.pierce, power = wasPowered,
 	}, true)
-	World.actor(me).shotAt = os.clock()
+	World.actor(me).shotAt = Clock.now()
 	Fx.casing(px, pz, if math.cos(a) >= 0 then 1 else -1)
 	Sfx.play(s.core)
 	View.addShake(if s.stats.interval < 0.2 then 0.12 else 0.42)
@@ -199,11 +213,14 @@ function on.phase(info: any)
 		Bullets.clear()
 		Fx.clear()
 		table.clear(Game.pickups)
+		table.clear(Game.scrap)
 		Game.shopOpen = false
 		if info.floor ~= old.floor then
-			fadeAt = os.clock()
+			fadeAt = Clock.now()
 			if info.floor > 0 then
 				Hud.say(`FLOOR {info.floor}`, 1.8, hex("#ffc93c"))
+				Hud.floorAt = Clock.now()
+				beamAt = Clock.now() + 0.35
 			end
 		else
 			-- Slide in from the side you walked toward.
@@ -212,11 +229,13 @@ function on.phase(info: any)
 		end
 	end
 	if info.phase == "combat" and info.kind == "boss" then
-		Hud.say(Game.Enemies[info.boss].name, 2, hex("#ff3d55"))
+		Hud.boss(info.boss)
 	elseif info.phase == "lobby" then
 		Menu.results = nil
 		table.clear(Game.cores)
 		table.clear(Game.downed)
+		table.clear(Game.uniques)
+		Game.xp = nil
 		Menu.resetArcade()
 	end
 end
@@ -229,19 +248,24 @@ function on.sync(d: any)
 	for _, pk in d.pickups do
 		Game.pickups[pk.id] = pk
 	end
+	for _, pile in d.scrap do
+		on.scrap(pile)
+	end
 	for _, c in d.cores do
 		Game.cores[c.key] = c.core
+		Game.uniques[c.key] = c.unique
 	end
 end
 
 function on.core(d: any)
 	Game.cores[d.key] = d.core
+	Game.uniques[d.key] = nil
 	Game.downed[d.key] = nil
 end
 
 function on.state(s: any)
 	local before = Game.state
-	Game.state, Game.stateAt = s, os.clock()
+	Game.state, Game.stateAt = s, Clock.now()
 	if not before or before.core ~= s.core then
 		Gun.reset()
 		Hud.dashes = s.stats.dashes
@@ -253,8 +277,39 @@ function on.state(s: any)
 	end
 	local a = World.actor(me)
 	a.drone = false
+	table.clear(Bullets.look)
 	for _, it in s.items do
+		Bullets.look[it.id] = it.level
 		a.drone = a.drone or it.id == "Drone"
+	end
+end
+
+function on.unique(d: any)
+	Game.uniques[d.key] = d.id
+	local a = World.actor(d.key)
+	Fx.ring({ x = a.x, z = a.z, r = 9, style = Game.cores[d.key] or "boom" })
+end
+
+function on.progress(d: any)
+	Game.progress = d
+end
+
+function on.xp(d: any)
+	Game.xp = d
+	Fx.float(`+{d.amount} XP`, Game.pos.X, Game.pos.Z, hex("#7fdcff"))
+	if d.up then
+		Fx.float(`LEVEL {d.level}!`, Game.pos.X, Game.pos.Z - 4, hex("#ffc93c"))
+		Sfx.play("perfect")
+	end
+end
+
+function on.paused(d: any)
+	Clock.pause(d.on)
+end
+
+function on.settings(d: any)
+	for id, value in d do
+		Settings[id] = value
 	end
 end
 
@@ -297,20 +352,20 @@ end
 function on.shot(d: any)
 	if d.key ~= me then
 		local a = World.actor(d.key)
-		a.aim, a.shotAt = d.aim, os.clock()
+		a.aim, a.shotAt = d.aim, Clock.now()
 		Bullets.fire(d, false)
 	end
 end
 
 function on.dash(d: any)
 	if d.key ~= me then
-		World.actor(d.key).dashAt = os.clock()
+		World.actor(d.key).dashAt = Clock.now()
 	end
 end
 
 function on.buff(d: any)
 	local a = World.actor(d.key)
-	a.buff, a.buffAt, a.buffUntil = d.kind, os.clock(), os.clock() + d.time
+	a.buff, a.buffAt, a.buffUntil = d.kind, Clock.now(), Clock.now() + d.time
 	if d.kind == "lockdown" then
 		View.addShake(0.8)
 		for _ = 1, 6 do
@@ -339,7 +394,7 @@ function on.ghost(d: any)
 		local tx, tz = if e then e.x else x, if e then e.z else z
 		local k = t * t
 		local sx, sy = View.screen(x + (tx - x) * k, z + (tz - z) * k)
-		l:sprite("ghost", sx, sy - math.sin(t * math.pi) * 26, 594, { frame = math.floor(t * 8) % 2 + 1, alpha = 0.85, flip = tx < x })
+		l:sprite("ghost", sx, sy - math.sin(t * math.pi) * 26, 1594, { frame = math.floor(t * 8) % 2 + 1, alpha = 0.85, flip = tx < x })
 	end)
 end
 
@@ -351,10 +406,10 @@ end
 
 function on.hurt(d: any)
 	local a = World.actor(d.key)
-	a.hurtAt = os.clock()
+	a.hurtAt = Clock.now()
 	Fx.burst(a.x, a.z, hex("#ff3d55"), 6, 14)
 	if d.key == me then
-		Hud.hurtAt = os.clock()
+		Hud.hurtAt = Clock.now()
 		View.addShake(0.8)
 		Sfx.play("hurt")
 		Fx.float(`-{d.amount}`, a.x, a.z, hex("#ff5a6e"))
@@ -376,13 +431,28 @@ function on.clear(d: any)
 end
 
 function on.exit(d: any)
-	Game.exitUntil = if d.wait then os.clock() + d.wait else nil
+	Game.exitUntil = if d.wait then Clock.now() + d.wait else nil
 end
 
 function on.got(d: any)
 	Sfx.play("item")
-	Fx.float(Game.Items[d.id].name, Game.pos.X, Game.pos.Z, hex("#ffc93c"))
-	Fx.burst(Game.pos.X, Game.pos.Z, hex("#ffc93c"), 12, 14)
+	-- Hold it over your head with a fan of light.
+	local color = Game.itemColor(d.id)
+	local a = World.actor(me)
+	Fx.run(1.3, function(l, t)
+		local x, y = View.screen(a.x, a.z)
+		local up = 1 - (1 - math.min(1, t * 4)) ^ 3
+		local fade = math.min(1, (1 - t) * 5)
+		y -= 26 + up * 18
+		for i = 1, 8 do
+			local r = i * 45 + t * 120
+			l:sprite("ray", x + math.cos(math.rad(r - 90)) * 22, y + math.sin(math.rad(r - 90)) * 22, 1620, { rot = r, sy = 0.22, sx = 0.45, tint = if i % 2 == 0 then color else Color3.new(1, 1, 1), alpha = 0.5 * fade * up })
+		end
+		Fx.glow(l, x, y, 40, color, 0.7 * fade, 1619)
+		l:sprite("big_" .. d.id, x, y, 1621, { scale = math.max(0.05, up) * (1 + 0.05 * math.sin(t * 20)), alpha = fade })
+		l:text(Game.Items[d.id].name, x, y - 32, 1622, color:Lerp(Color3.new(1, 1, 1), 0.4), { align = "c", alpha = fade * up })
+	end)
+	Fx.burst(Game.pos.X, Game.pos.Z, color, 16, 16)
 end
 
 function on.say(d: any)
@@ -415,6 +485,31 @@ function on.unbullet(d: any)
 	Bullets.removeEnemy(d.id)
 end
 
+function on.scrap(d: any)
+	d.at = Clock.now()
+	Game.scrap[d.id] = d
+end
+
+function on.unscrap(d: any)
+	local pile = Game.scrap[d.id]
+	if pile then
+		Game.scrap[d.id] = nil
+		local a = World.actor(d.key)
+		Fx.collect(pile.x, pile.z, math.clamp(math.ceil(pile.amount), 2, 6), function()
+			return a.x, a.z
+		end)
+		if d.key == me then
+			Fx.float(`+{math.floor(pile.amount)}`, pile.x, pile.z, hex("#ffc93c"))
+		end
+		Sfx.play("coin")
+	end
+end
+
+function on.cast(d: any)
+	Fx.cast(d)
+	World.actor(d.key).castAt = Clock.now()
+end
+
 function on.arc(d: any)
 	Fx.arc(d.points, d.style)
 end
@@ -435,12 +530,17 @@ net.OnClientEvent:Connect(function(name: string, data: any)
 		f(data)
 	end
 end)
-snap.OnClientEvent:Connect(World.snapshot)
+snap.OnClientEvent:Connect(function(b: buffer)
+	if not Clock.paused then
+		World.snapshot(b)
+	end
+end)
 
 ---------------------------------------------------------------- frame loop
 
 local camera = workspace.CurrentCamera
-RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, function(dt: number)
+RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, function(realDt: number)
+	local dt = if Clock.paused then 0 else realDt
 	-- The camera only sets which way "up" is for movement. It looks at nothing, so 3D costs nothing.
 	camera = workspace.CurrentCamera or camera
 	camera.CameraType = Enum.CameraType.Scriptable
@@ -476,8 +576,20 @@ RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, 
 		World.drawRoom(worldLayer)
 		World.drawPlayers(worldLayer, dt)
 		World.drawEnemies(worldLayer)
+		if beamAt and Clock.now() >= beamAt then
+			beamAt = nil
+			for _, plr in Players:GetPlayers() do
+				if Game.cores[plr] then
+					local a = World.actor(plr)
+					Fx.beam(a.x, a.z, Game.color(Game.cores[plr]))
+				end
+			end
+		end
 		Bullets.draw(worldLayer)
 		Fx.draw(worldLayer)
+		if Settings.fancy == 1 then
+			worldLayer:sprite("vignette", Draw.width / 2, Draw.height / 2, 1640, { sx = Draw.width / 94, sy = Draw.height / 52, alpha = 0.75 })
+		end
 		hudLayer.zoom = 1
 		if Game.playing() then
 			Hud.draw(hudLayer)
@@ -485,7 +597,7 @@ RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, 
 	end
 	Menu.draw(hudLayer)
 	-- Blocky wipe when a floor starts.
-	local wipe = (os.clock() - fadeAt) / 0.55
+	local wipe = (Clock.now() - fadeAt) / 0.55
 	if wipe < 1 and not arcade then
 		hudLayer.zoom = 1
 		local size = 30

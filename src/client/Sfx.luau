@@ -1,5 +1,6 @@
 -- PLACEHOLDER SOUNDS: these ship with Roblox. Swap the ids for Creator Store sounds before launch.
 local SoundService = game:GetService("SoundService")
+local Settings = require(script.Parent.Settings)
 local PING, SNAP, SWITCH, SLASH, BASS =
 	"rbxasset://sounds/electronicpingshort.wav", "rbxasset://sounds/snap.mp3", "rbxasset://sounds/switch.wav",
 	"rbxasset://sounds/swordslash.wav", "rbxasset://sounds/bass.wav"
@@ -34,7 +35,7 @@ local last: { [string]: number } = {}
 
 function Sfx.play(name: string)
 	local d = defs[name]
-	if not d or os.clock() - (last[name] or 0) < d.gap then
+	if not d or Settings.sound <= 0 or os.clock() - (last[name] or 0) < d.gap then
 		return
 	end
 	last[name] = os.clock()
@@ -52,6 +53,7 @@ function Sfx.play(name: string)
 	end
 	local i = (index[name] or 0) % #pool + 1
 	index[name] = i
+	pool[i].Volume = d.volume * Settings.sound / 80
 	pool[i].PlaybackSpeed = d.pitch * (0.93 + math.random() * 0.14)
 	pool[i]:Play()
 end

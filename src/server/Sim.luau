@@ -12,7 +12,7 @@ local DIRS = {
 }
 local DIR_ORDER = { "N", "S", "E", "W" }
 
--- defs: { Tuning, Cores, Secondaries, Items, Enemies, Run, Rooms, Geo }
+-- defs: { Tuning, Cores, Secondaries, Items, Enemies, Run, Rooms, Geo, Progress }
 -- emit(name, data, playerKey?) sends to everyone when playerKey is nil.
 function Sim.new(defs: any, seed: number, emit: (string, any, any) -> ()): any
 	return setmetatable({
@@ -87,7 +87,7 @@ function Sim:buildFloor()
 		self.rooms = {}
 		local list = {}
 		local function add(x: number, y: number, dist: number)
-			local r = { x = x, y = y, dist = dist, kind = "combat", cleared = false, seen = false, links = 0 }
+			local r = { x = x, y = y, dist = dist, kind = "combat", cleared = false, seen = false, links = 0, scrap = {} }
 			self.rooms[key(x, y)] = r
 			table.insert(list, r)
 			return r
@@ -247,6 +247,10 @@ function Sim:enterRoom(room: any, fromDir: string?)
 		room.cleared = true
 	end
 	self:setPhase(if room.cleared then "clear" else "combat")
+	-- Scrap you left behind is still here.
+	for _, pile in room.scrap do
+		self.emit("scrap", pile)
+	end
 end
 
 function Sim:spawnRoom()
@@ -290,6 +294,11 @@ function Sim:roomCleared()
 	local boss = self.room.kind == "boss"
 	if not boss then
 		self.cleared += 1
+	end
+	if boss then
+		local P = self.defs.Progress
+		local won = not self.endless and self.floor >= run.Floors
+		self:awardXp(P.FloorXp + P.FloorXpStep * (self.floor - 1) + (if won then P.WinXp else 0))
 	end
 	if boss and not self.endless and self.floor >= run.Floors then
 		self:finish(true)
@@ -340,6 +349,7 @@ function Sim:restart(k: any)
 end
 
 function Sim:toLobby()
+	self:setPaused(false)
 	self:clearRoom()
 	self.floor, self.rooms, self.room, self.boxes, self.endless = 0, {}, nil, {}, false
 	for _, p in self.players do
@@ -399,7 +409,38 @@ function Sim:stepExit()
 	end
 end
 
+-- Only a solo run can really pause. With more players the menu opens but the fight goes on.
+function Sim:setPaused(on: boolean)
+	local count = 0
+	for _ in self.players do
+		count += 1
+	end
+	on = on and count == 1 and (self.phase == "combat" or self.phase == "clear")
+	if on ~= (self.paused or false) then
+		self.paused = on
+		self.emit("paused", { on = on })
+	end
+end
+
+-- Quit to the menu. The run ends when nobody is left in it.
+function Sim:leaveRun(k: any)
+	local p = self.players[k]
+	if not p or not p.core or self.phase == "lobby" or self.phase == "results" then
+		return
+	end
+	self:setPaused(false)
+	p.core = nil
+	self:resetPlayer(p)
+	self.emit("core", { key = k })
+	if self:playerCount() == 0 then
+		self:toLobby()
+	end
+end
+
 function Sim:step(dt: number)
+	if self.paused then
+		return
+	end
 	self.time += dt
 	self.phaseTime += dt
 	if self.phase == "lobby" then
@@ -438,6 +479,7 @@ function Sim:step(dt: number)
 	end
 	self:stepPlayers(dt)
 	self:stepCombat(dt)
+	self:stepScrap()
 	if self.phase == "combat" then
 		self:stepEnemies(dt)
 		if self:partyDown() then

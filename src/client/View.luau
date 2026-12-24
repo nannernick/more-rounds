@@ -1,6 +1,8 @@
 -- Where the room sits on screen. 1 stud = 4 art pixels.
 local Draw = require(script.Parent.Draw)
 
+local Settings = require(script.Parent.Settings)
+
 local View = { x = 0, y = 0, shake = 0, slideX = 0, slideY = 0 }
 
 function View.addShake(amount: number)
@@ -20,7 +22,7 @@ function View.step(dt: number, px: number, pz: number)
 	View.shake = math.max(0, View.shake - dt * 4)
 	View.slideX *= math.exp(-dt * 13)
 	View.slideY *= math.exp(-dt * 13)
-	local s = View.shake * View.shake * 5
+	local s = View.shake * View.shake * 5 * Settings.shake / 100
 	View.x = axis(384, 16, 16, w, px * 4) + (math.random() - 0.5) * s + View.slideX
 	View.y = axis(224, 40, 16, h, pz * 4) + (math.random() - 0.5) * s + View.slideY
 end

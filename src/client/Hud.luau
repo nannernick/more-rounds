@@ -5,16 +5,51 @@ local Input = require(script.Parent.Input)
 local Gun = require(script.Parent.Gun)
 local View = require(script.Parent.View)
 local World = require(script.Parent.World)
+local Settings = require(script.Parent.Settings)
+local Clock = require(script.Parent.Clock)
 local hex = Draw.hex
 
 local Hud = { dashes = 1, hurtAt = -9 }
-local INK, LINE, TEXT, DIM = hex("#0d0a12"), hex("#6d6486"), hex("#f4ecd6"), hex("#a79fc0")
+local INK, TEXT, DIM = hex("#0d0a12"), hex("#f4ecd6"), hex("#a79fc0")
 local GOOD, BAD, GOLD = hex("#4fd06b"), hex("#ff3d55"), hex("#ffc93c")
 local message, messageAt, messageUntil, messageColor = "", 0, 0, TEXT
 local shownHp = 1
 
 function Hud.say(text: string, seconds: number, color: Color3?)
-	message, messageAt, messageUntil, messageColor = text, os.clock(), os.clock() + seconds, color or TEXT
+	message, messageAt, messageUntil, messageColor = text, Clock.now(), Clock.now() + seconds, color or TEXT
+end
+
+-- Boss entrance: bars slide in and the boss fills the screen for a moment.
+local bossAt, bossKind = -9, ""
+Hud.floorAt, Hud.bossAt = -9, -9
+function Hud.boss(kind: string)
+	bossAt, bossKind = Clock.now(), kind
+	Hud.bossAt = bossAt
+end
+
+local function drawBossIntro(l: any)
+	local t = Clock.now() - bossAt
+	if t > 2.1 or bossKind == "" then
+		return
+	end
+	local w, h = Draw.width, Draw.height
+	local open = math.clamp(math.min(t / 0.22, (2.1 - t) / 0.22), 0, 1)
+	local color = hex(Game.Enemies[bossKind].color)
+	l:rect(0, 0, w, 34 * open, INK, 92)
+	l:rect(0, h - 34 * open, w, 34 * open, INK, 92)
+	l:rect(0, 34 * open - 2, w, 2, color, 93)
+	l:rect(0, h - 34 * open, w, 2, color, 93)
+	local slide = (1 - (1 - math.clamp(t / 0.35, 0, 1)) ^ 3)
+	local out = math.clamp((t - 1.75) / 0.35, 0, 1) ^ 2
+	local mid = h / 2
+	l:rect(0, mid - 30 * open, w, 60 * open, INK, 91, 0.75)
+	for i = 0, 9 do -- speed lines
+		local x = (i * 131 + t * 900) % (w + 120) - 60
+		l:rect(w - x, mid - 26 + i * 6 % 52, 50, 1, color, 92, 0.6 * open)
+	end
+	l:sprite(bossKind .. "_wind", -80 + slide * (w * 0.27 + 80) - out * 300, mid - 4, 95, { frame = math.floor(t * 10) % 2 + 1, scale = 2 })
+	l:text(Game.Enemies[bossKind].name, w + 200 - slide * (w * 0.4 + 200) + out * 400, mid - 14, 96, color, { align = "c", size = 3 })
+	l:text("WARNING", w + 200 - slide * (w * 0.4 + 200) + out * 400, mid + 14, 96, TEXT, { align = "c", alpha = if math.floor(t * 8) % 2 == 0 then 1 else 0.3 })
 end
 
 local function bar(l: any, x: number, y: number, w: number, h: number, frac: number, color: Color3, z: number, alpha: number)
@@ -45,7 +80,7 @@ end
 ---------------------------------------------------------------- bottom left: you
 
 local function drawPlayer(l: any, alpha: number)
-	local s, now = Game.state, os.clock()
+	local s, now = Game.state, Clock.now()
 	local x, y = 6, Draw.height - 44
 	local color = Game.color(s.core)
 	l:panel(x, y, 38, 38, 10, color, hex("#1d182a"), alpha)
@@ -68,7 +103,7 @@ local function drawPlayer(l: any, alpha: number)
 	-- items, then your unique in a gold frame
 	for i = 1, Game.Items.Slots do
 		local it = s.items[i]
-		Hud.slot(l, x + (i - 1) * 25, y - 27, it and "icon_" .. it.id, it and it.level or 0, if it then LINE else hex("#3a3448"), 10, nil, alpha)
+		Hud.slot(l, x + (i - 1) * 25, y - 27, it and "icon_" .. it.id, it and it.level or 0, if it then Game.itemColor(it.id) else hex("#3a3448"), 10, nil, alpha)
 	end
 	if s.unique then
 		Hud.slot(l, x + 5 * 25 + 4, y - 27, "icon_" .. s.unique, 0, GOLD, 10, nil, alpha)
@@ -78,7 +113,7 @@ end
 ---------------------------------------------------------------- bottom right: your gun
 
 local function drawGun(l: any, alpha: number)
-	local s, now = Game.state, os.clock()
+	local s, now = Game.state, Clock.now()
 	local core = Game.Cores[s.core]
 	local color = Game.color(s.core)
 	local w, h = 112, 78
@@ -118,13 +153,19 @@ local function drawGun(l: any, alpha: number)
 		gy += math.sin(now * 2.4) * 1
 	end
 	if now - Gun.perfectAt < 0.18 then
-		l:sprite("hud_" .. s.core, gx, gy, 21, { frame = frame, rot = tilt, white = true, alpha = alpha })
+		l:sprite("hud_" .. s.core, gx, gy, 23, { frame = frame, rot = tilt, white = true, alpha = alpha })
 	end
 	l:sprite("hud_" .. s.core, gx, gy, 19, { frame = frame, rot = tilt, alpha = alpha })
 	-- The energy core burns, sparks or freezes on its own. Tetanus's gauge follows the heat instead.
 	local coreFrame = if not s.stats.heat then math.floor(now * (if s.core == "Frost" then 5 else 11)) % 4 + 1
 		elseif now < Gun.overheatUntil then 7 else math.floor(math.clamp(Gun.heat / 100, 0, 1) * 6 + (if since < 0.1 then math.random() * 0.8 else 0)) + 1
 	l:sprite("core_" .. s.core, gx, gy, 20, { frame = math.min(7, coreFrame), rot = tilt, alpha = alpha })
+	if s.unique then
+		if s.unique == "Twin" then
+			l:sprite("hud_" .. s.core, gx + 5, gy - 7, 18, { frame = if frame == 7 then 7 else frame % 3 + (if frame > 3 then 4 else 1), rot = tilt, alpha = alpha, tint = hex("#b8b0c8") })
+		end
+		l:sprite(`u_{s.unique}_hud`, gx, gy, 21, { frame = math.floor(now * 6) % 2 + 1, rot = tilt, alpha = alpha })
+	end
 
 	local by = y + h - 17
 	if s.stats.heat then
@@ -193,12 +234,15 @@ local function drawMap(l: any)
 			end
 		end
 	end
+	if Input.mode ~= "touch" then
+		l:text(`[{Input.label("pause")}] PAUSE`, Draw.width - 8, y0 + 5 * ch + 18, 11, DIM, { align = "r", alpha = 0.7 })
+	end
 	l:text(`FLOOR {info.floor}` .. (if info.endless then "  ENDLESS" else ""), Draw.width - 8, y0 + 5 * ch + 7, 11, if info.endless then GOLD else DIM, { align = "r" })
 end
 
 ---------------------------------------------------------------- everything
 
-local TOUCH = { { "dash", 84, 24, 15, "DASH" }, { "ability", 122, 46, 13, "Q" }, { "secondary", 122, 78, 13, "E" }, { "reload", 24, 100, 12, "R" }, { "interact", 58, 104, 12, "GRAB" } }
+local TOUCH = { { "dash", 84, 24, 15, "DASH" }, { "ability", 122, 46, 13, "Q" }, { "secondary", 122, 78, 13, "E" }, { "reload", 24, 100, 12, "R" }, { "interact", 58, 104, 12, "GRAB" }, { "pause", 104, 0, 11, "II" } }
 
 local function drawTouch(l: any)
 	table.clear(Input.touchButtons)
@@ -206,7 +250,7 @@ local function drawTouch(l: any)
 		return
 	end
 	for _, b in TOUCH do
-		local name, x, y, r = b[1], Draw.width - b[2], Draw.height - b[3], b[4]
+		local name, x, y, r = b[1], Draw.width - b[2], if b[1] == "pause" then 18 else Draw.height - b[3], b[4]
 		if (name == "secondary" and not Game.state.secondary) or (name == "reload" and not Game.state.stats.mag) then
 			continue
 		end
@@ -224,7 +268,7 @@ local function drawTouch(l: any)
 end
 
 function Hud.draw(l: any)
-	local s, info, now = Game.state, Game.phase, os.clock()
+	local s, info, now = Game.state, Game.phase, Clock.now()
 	local px, py = View.screen(Game.pos.X, Game.pos.Z)
 	-- Fade corners you are standing under.
 	local leftAlpha = if px < 168 and py > Draw.height - 84 then 0.35 else 1
@@ -266,9 +310,13 @@ function Hud.draw(l: any)
 		end
 	end
 
+	drawBossIntro(l)
 	if now < messageUntil and not Game.menuOpen then
 		local t = now - messageAt
-		local size = if t < 0.08 then 4 else 3
+		local size = if t < 0.05 then 5 elseif t < 0.1 then 4 else 3
+		if t < 0.25 then
+			l:rect(0, 72 - 12 * (1 - t / 0.25), Draw.width, 24 * (1 - t / 0.25), messageColor, 69, 0.35)
+		end
 		l:text(message, Draw.width / 2, 62, 70, messageColor, { align = "c", size = size, alpha = math.min(1, (messageUntil - now) * 4) })
 	end
 
@@ -314,10 +362,13 @@ function Hud.draw(l: any)
 	end
 
 	if Input.mode == "keyboard" and not Game.menuOpen then
-		l:sprite("cross", Input.pointer.X, Input.pointer.Y, 90)
+		l:sprite("cross", Input.pointer.X, Input.pointer.Y, 90, { scale = 0.5 + Settings.cross * 0.5 })
+		if Settings.ammoBar == 0 then
+			return
+		end
 		-- Ammo right where you are looking: rounds left, the reload window, or heat.
 		local bw = 34
-		local x, y = math.floor(Input.pointer.X - bw / 2), math.floor(Input.pointer.Y + 11)
+		local x, y = math.floor(Input.pointer.X - bw / 2), math.floor(Input.pointer.Y + 8 + Settings.cross * 3)
 		local T, at, tint = Game.Tuning, Gun.progress(), Game.color(s.core)
 		local bh = if at then 8 else 4 -- taller while there is something to hit
 		l:rect(x - 1, y - 1, bw + 2, bh + 2, Color3.new(0, 0, 0), 86)

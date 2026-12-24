@@ -7,10 +7,11 @@ local PhysicsService = game:GetService("PhysicsService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Sim = require(script.Parent.Sim) :: any
 local Arena = require(script.Parent.Arena)
+local Save = require(script.Parent.Save)
 local defs = {
 	Tuning = require(Shared.Tuning), Cores = require(Shared.Cores), Secondaries = require(Shared.Secondaries),
 	Items = require(Shared.Items), Enemies = require(Shared.Enemies), Run = require(Shared.Run),
-	Rooms = require(Shared.Rooms), Geo = require(Shared.Geo),
+	Rooms = require(Shared.Rooms), Geo = require(Shared.Geo), Progress = require(Shared.Progress),
 }
 local T = defs.Tuning
 
@@ -24,7 +25,7 @@ snap.Parent = ReplicatedStorage
 PhysicsService:RegisterCollisionGroup("Characters")
 PhysicsService:CollisionGroupSetCollidable("Characters", "Characters", false)
 
-type Session = { tokens: number, slack: number, ready: boolean, stateAt: number, placed: number }
+type Session = { tokens: number, slack: number, ready: boolean, stateAt: number, placed: number, saving: boolean }
 local sessions: { [Player]: Session } = {}
 
 ---------------------------------------------------------------- events out
@@ -36,6 +37,13 @@ sim = Sim.new(defs, os.time() + math.floor(os.clock() * 1000), function(name: st
 		place()
 	elseif name == "phase" then
 		Arena.build(sim)
+	elseif name == "progress" and only then
+		Save.progress(only, data)
+	elseif name == "results" then
+		-- A finished run is a good moment to save. Everything is saved again when players leave.
+		for plr in sessions do
+			task.spawn(Save.write, plr)
+		end
 	end
 	if only then
 		net:FireClient(only, name, data)
@@ -103,7 +111,7 @@ local function onPlayer(plr: Player)
 	if sessions[plr] then
 		return
 	end
-	sessions[plr] = { tokens = 60, slack = 10, ready = false, stateAt = 0, placed = os.clock() }
+	sessions[plr] = { tokens = 60, slack = 10, ready = false, stateAt = 0, placed = os.clock(), saving = false }
 	sim:addPlayer(plr, plr.DisplayName)
 	plr.CharacterAdded:Connect(function(c)
 		onCharacter(plr, c)
@@ -119,6 +127,18 @@ local function num(v: any): boolean
 	return type(v) == "number" and v == v and math.abs(v) < 1e6
 end
 
+-- At most one save every 15 seconds per player; the last change always gets saved.
+local function saveSoon(plr: Player, s: Session)
+	if s.saving then
+		return
+	end
+	s.saving = true
+	task.delay(15, function()
+		s.saving = false
+		Save.write(plr)
+	end)
+end
+
 local handlers: { [string]: (Player, Session, ...any) -> () } = {
 	ready = function(plr, s)
 		if s.ready then
@@ -132,13 +152,24 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 		for _, pk in sim.pickups do
 			table.insert(pickups, pk)
 		end
+		local scrap = {}
+		for _, pile in sim.room and sim.room.scrap or {} do
+			table.insert(scrap, pile)
+		end
 		for key, p in sim.players do
 			if p.core then
-				table.insert(cores, { key = key, core = p.core })
+				table.insert(cores, { key = key, core = p.core, unique = p.unique })
 			end
 		end
-		net:FireClient(plr, "sync", { phase = sim:phaseInfo(), enemies = enemies, pickups = pickups, cores = cores })
+		net:FireClient(plr, "sync", { phase = sim:phaseInfo(), enemies = enemies, pickups = pickups, scrap = scrap, cores = cores })
 		sim.players[plr].dirty = true
+		task.spawn(function()
+			local record = Save.load(plr)
+			if record then
+				net:FireClient(plr, "settings", record.settings or {})
+				sim:setProgress(plr, record.progress)
+			end
+		end)
 	end,
 	core = function(plr, _, id, endless)
 		sim:selectCore(plr, id, endless)
@@ -189,6 +220,24 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 		if num(i) then
 			sim:buy(plr, i)
 		end
+	end,
+	pause = function(_, _, on)
+		sim:setPaused(on == true)
+	end,
+	leave = function(plr)
+		sim:leaveRun(plr)
+	end,
+	settings = function(plr, s, data)
+		Save.settings(plr, data)
+		saveSoon(plr, s)
+	end,
+	spend = function(plr, s, core, stat)
+		sim:spendPoint(plr, core, stat)
+		saveSoon(plr, s)
+	end,
+	refund = function(plr, s, core)
+		sim:refundPoints(plr, core)
+		saveSoon(plr, s)
 	end,
 	restart = function(plr)
 		sim:restart(plr)
@@ -250,6 +299,10 @@ local function sendSnapshot()
 		local flags = (if e.burn > 0 then 1 else 0) + (if sim:isFrozen(e) then 2 else 0) + (if e.chill > 25 then 4 else 0)
 			+ (if e.state == "windup" then 8 else 0) + (if sim.time < e.shieldUntil then 16 else 0) + (if e.state == "charge" then 32 else 0)
 		buffer.writeu8(b, at + 8, flags)
+		-- Status numbers: burn stacks in the low half, chill (or freeze time left) in the high half.
+		local burn = math.clamp(math.ceil(e.burn), 0, 15)
+		local cold = if sim:isFrozen(e) then math.ceil((e.frozenUntil - sim.time) * 5) else math.ceil(e.chill / 100 * 15)
+		buffer.writeu8(b, at + 9, burn + math.clamp(cold, 0, 15) * 16)
 		at += 10
 	end
 	snap:FireAllClients(b)
@@ -262,8 +315,14 @@ Players.PlayerAdded:Connect(onPlayer)
 Players.PlayerRemoving:Connect(function(plr)
 	sessions[plr] = nil
 	sim:removePlayer(plr)
+	Save.forget(plr)
 end)
 Arena.build(sim)
+game:BindToClose(function()
+	for _, plr in Players:GetPlayers() do
+		Save.write(plr)
+	end
+end)
 
 local STEP = 1 / 30
 local bank, snapBank = 0, 0
