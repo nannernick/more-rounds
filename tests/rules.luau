@@ -1567,7 +1567,7 @@ for id, part in defs.Parts do
 	end
 end
 for stat in defs.Parts.Text do
-	check(stat .. " parts are implemented", code:find(`:part(p, "{stat}")`, 1, true) or code:find(`:bonus(p, "{stat}")`, 1, true))
+	check(stat .. " parts are implemented", code:find(`:part%(%a, "{stat}"%)`) or code:find(`:bonus%(%a, "{stat}"%)`))
 end
 for id, item in everything do
 	if type(item) == "table" and item.name then

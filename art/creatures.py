@@ -500,7 +500,22 @@ def worm_mound(t):  # something big moving just under the floor
 
 
 
-SMALL = [Chaser, Shooter, Charger, Exploder, Sludge, Spitter, Dealer, Roller, Thorn, Buzzer, Drifter, Orbiter, Scarab, Stinger, Prickler, Icebox, Boombox]
+# ---------------------------------------------------------------- the training floor
+def Dummy(t, w, k):  # a sack on a stick that volunteered: painted target, button eyes, a smile somebody else stitched
+    s = small(); a = S(t * TAU) * 1.2 - 5 * k; H, D, R = "#d8ac68", "#a87838", "#d8344a"; at = lambda y: 32 + a * (56 - y) / 34
+    s.plate(18, 54, 28, 5, "#6a5a4a"); [s.rect(x, 55, 2, 2, "#c8b8a0") for x in (21, 41)]; s.limb(32, 55, at(40), 40, 2.6, 2.2, "#8a5a30")
+    for d in (-1, 1):  # arms: a broomstick with straw for hands
+        x, y = at(30) + d * 19, 27 + a * d * .6 + 3 * k; s.limb(at(31), 31, x, y, 2, 1.8, "#8a5a30"); [s.line(x, y, x + d * 5, y + q, ("#f0d070", "#c89a3a")[q % 2]) for q in (-4, -1, 2, 4)]; s.limb(at(31) + d * 7, 31, at(31) + d * 14, 29 + a * d * .4, 4, 4.4, "#4a6a9a")
+    s.blob(at(35), 36, 12, 12, H); s.blob(at(35) + 1, 36, 8.6, 8.6, "#f4ecd6", .3); s.blob(at(35) + 1, 36, 6, 6, R, .1); s.blob(at(35) + 1, 36, 2.8, 2.8, "#f4ecd6", .3); s.rect(at(35), 35, 2, 2, R)
+    [s.line(at(47) - 6 + q * 4, 46, at(47) - 8 + q * 5, 52, ("#f0d070", "#c89a3a")[q % 2]) for q in range(4)]
+    x = at(15); s.blob(x, 16, 10, 9.6, H); s.rect(x - 7, 24, 14, 3, R); s.poly(R, (x - 7, 25), (x - 14, 28 + a), (x - 13, 23 + a)); [s.line(x - 8 + q * 5, 22, x - 7 + q * 5, 23, D) for q in range(4)]
+    for d in (-3, 5): s.line(x + d - 2, 13, x + d + 2, 17, INK, 2); s.line(x + d + 2, 13, x + d - 2, 17, INK, 2)
+    s.line(x - 3, 20, x + 7, 20, INK); [s.line(x - 2 + q * 3, 19, x - 2 + q * 3, 21, INK) for q in range(4)]
+    s.blob(x, 9, 11, 3, "#5a6272"); s.blob(x, 6, 7.4, 6, "#8a94a8"); s.rect(x - 7, 7, 14, 2, "#5a6272"); s.limb(x - 7, 3, x + 7, 3, 1, 1, "#c3cad8")  # a bucket for a hat
+    return s
+
+
+SMALL = [Chaser, Shooter, Charger, Exploder, Sludge, Spitter, Dealer, Roller, Thorn, Buzzer, Drifter, Orbiter, Scarab, Stinger, Prickler, Icebox, Boombox, Dummy]
 BOSSES = [Warden, Grinder, Motherboard, RatKing, LadyLuck, MotherThorn, Stowaway, SandWorm]
 NAMES = [f.__name__ for f in SMALL + BOSSES]
 MOVE, WIND = 6, ((0, .45), (.33, .85), (.66, 1))

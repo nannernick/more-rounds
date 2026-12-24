@@ -18,6 +18,7 @@ local Input = require(script.Parent.Input)
 local Gun = require(script.Parent.Gun)
 local Hud = require(script.Parent.Hud)
 local Tip = require(script.Parent.Tip)
+local Lessons = require(script.Parent.Lessons)
 local Menu = require(script.Parent.Menu)
 local Clock = require(script.Parent.Clock)
 local Settings = require(script.Parent.Settings)
@@ -318,7 +319,9 @@ function on.phase(info: any)
 			if info.floor > 0 then
 				Sfx.play("ladder")
 				local zone = Game.zone()
-				if info.floor == 1 then
+				if info.training then
+					Hud.say("TRAINING", 1.8, hex("#ffc93c"))
+				elseif info.floor == 1 then
 					Hud.say(zone.name, 2.2, hex(zone.color))
 					if info.nightmare then
 						Sfx.play("nightmare")
@@ -327,7 +330,7 @@ function on.phase(info: any)
 				else
 					Hud.say(if info.floor == info.floors then "LAST FLOOR" else `FLOOR {info.floor}`, 1.8, hex("#ffc93c"))
 				end
-				Hud.floorAt = Clock.now()
+				Hud.floorAt = if info.training then -9 else Clock.now()
 				beamAt = Clock.now() + 0.35
 			end
 		else
@@ -355,12 +358,20 @@ function on.phase(info: any)
 		table.clear(Game.uniques)
 		table.clear(Game.skins)
 		Game.xp, Game.beaten, Game.tickets = nil, nil, 0
+		table.clear(Game.opened)
+		Lessons.clear()
 		Menu.resetArcade()
 		Hud.clearCards()
 	end
 end
 
 function on.sync(d: any)
+	-- Also what brings you back from the training floor, so nothing of that may stay behind.
+	table.clear(Game.cores)
+	table.clear(Game.downed)
+	table.clear(Game.uniques)
+	table.clear(Game.skins)
+	Lessons.clear()
 	on.phase(d.phase)
 	for _, e in d.enemies do
 		World.add(e)
@@ -385,6 +396,7 @@ function on.core(d: any)
 	Game.skins[d.key] = d.skin
 	if d.key == me then
 		table.clear(Game.found)
+		table.clear(Game.opened)
 		Game.xp, Game.beaten, Game.tickets = nil, nil, 0
 	end
 	Game.downed[d.key] = nil
@@ -760,7 +772,9 @@ end
 function on.clear(d: any)
 	pull = nil
 	Bullets.clear(true)
-	Hud.say(if d.boss then "BOSS DOWN!" else "CLEAR", if d.boss then 2 else 0.9, hex("#4fd06b"))
+	if not Game.phase.training then -- the lesson says it there
+		Hud.say(if d.boss then "BOSS DOWN!" else "CLEAR", if d.boss then 2 else 0.9, hex("#4fd06b"))
+	end
 	Sfx.play("clear")
 end
 
@@ -822,16 +836,36 @@ function on.got(d: any)
 	showOff("big_" .. d.id, Game.itemColor(d.id), Game.Items[d.id].name, nil, 1.3)
 end
 
+-- A new slot on your gun. Menu.luau makes a moment of it as soon as there is room for one.
+function on.slot(d: any)
+	table.insert(Game.opened, d)
+	if d.new then
+		table.insert(Game.found, { id = d.part, rarity = d.rarity })
+		Game.fresh[d.part] = true
+	end
+end
+
+-- The training floor.
+function on.lesson(d: any)
+	Lessons.event(d)
+end
+
+function on.trained(d: any)
+	Menu.trained(d.tickets)
+end
+
 -- A gun part from a boss: it bursts out of the wreck, stands in a beam of its rarity color, then flies to you.
--- It is already yours when this event arrives, so nothing is lost if you leave early.
+-- It is already yours when this event arrives, so nothing is lost if you leave early. Whether it goes on the gun is asked afterwards.
 local LAND, FLY, HOLD = 1.5, 3, 1.9
+local nextPart = 0 -- several come one after the other
 function on.part(d: any)
 	local part = Game.Parts.get(d.id)
 	local rarity = Game.Parts.Rarities[d.rarity]
 	local color = Game.rarityColor(d.rarity)
 	table.insert(Game.found, d)
 	Game.fresh[d.id] = true
-	local wait = (d.n - 1) * HOLD
+	local wait = math.max(0, nextPart - Clock.now())
+	nextPart = Clock.now() + wait + HOLD
 	Game.lootUntil = math.max(Game.lootUntil, Clock.now() + FLY + wait + HOLD)
 	local sprite = if part.core then "big_" .. d.id else "part_" .. d.id
 	local side = if d.n == 1 then -1 else 1
@@ -875,12 +909,17 @@ function on.part(d: any)
 		l:sprite(sprite, x + (px - x) * fly, y - lift + (py - 26 - y + lift) * fly, 1605, { rot = if k < 1 then k * 720 * side else 0, scale = 1 - fly * 0.3 })
 		if t > 0.99 and not caught then
 			caught = true
-			Sfx.play(if d.on and not d.old then "snap" else "item")
-			showOff(sprite, color, part.name, if d.on and not d.old then "SNAPPED ONTO YOUR GUN" elseif d.old then `NOW {rarity.name}` else `NEW {rarity.name} PART`, HOLD)
-			local card = Tip.part(d.id, d.rarity)
-			if not d.on then
-				card.note = if d.old then "UPGRADED. SLOT IT BETWEEN RUNS" else "SLOT IT BETWEEN RUNS"
+			Sfx.play("item")
+			local core, slot = Game.state and Game.state.core, Game.Parts.slot(part.slot)
+			local worn = Game.loadout(core)[part.slot] == d.id
+			showOff(sprite, color, part.name, if d.old then `NOW {rarity.name}` else `NEW {rarity.name} PART`, HOLD)
+			if core and not d.old and Game.Progress.canEquip(Game.progress, core, part.slot, d.id) then
+				return -- about to be offered, with its card
 			end
+			local card = Tip.part(d.id, d.rarity)
+			card.note = if worn then "BETTER COPY. ALREADY ON YOUR GUN"
+				elseif d.old then "BETTER COPY. IT REPLACED YOUR OLD ONE"
+				else `YOURS TO KEEP. THE {slot.name} SLOT OPENS AT LEVEL {slot.level}`
 			Hud.card(card)
 		end
 	end)
@@ -1113,7 +1152,7 @@ local function stepMusic(dt: number)
 			song, heat = "boss", if (Game.bossPhase or 1) >= 2 or p.floor == p.floors then 1 else 0
 		else
 			song = if p.kind == "shop" then "shop" else Game.zone().song
-			heat = if fighting then 1 else 0
+			heat = if fighting and (not p.training or next(World.enemies) ~= nil and p.x > 1) then 1 else 0
 		end
 		if s.down then
 			muffled = 1
@@ -1202,6 +1241,7 @@ RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, 
 	local arcade = Menu.current() == "arcade"
 	if not arcade and Game.state and Game.state.core and Game.phase.floor > 0 then
 		World.drawRoom(worldLayer)
+		Lessons.world(worldLayer)
 		World.drawPlayers(worldLayer, dt)
 		World.drawEnemies(worldLayer)
 		if beamAt and Clock.now() >= beamAt then

@@ -32,6 +32,7 @@ local Game = {
 	beaten = nil :: any, -- { chapter, new, crates } after beating a chapter
 	progress = nil :: any, -- XP, owned parts and loadouts
 	found = {} :: { any }, -- parts dropped this run
+	opened = {} :: { any }, -- gun slots that opened this run and still have to be celebrated: { slot, core, part, rarity, new }
 	fresh = {} :: { [string]: boolean }, -- parts not looked at yet
 	lootUntil = 0, -- parts are still flying around; screens wait for this
 	xp = nil :: any, -- { amount, total, level, up } from the last floor
