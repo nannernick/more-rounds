@@ -24,7 +24,7 @@ function Sim.new(defs: any, seed: number, emit: (string, any, any) -> ()): any
 		floor = 0, -- floor of the chapter, 1 to Run.Stages
 		 rooms = {}, room = nil, boxes = {}, cleared = 0, roomCount = 0,
 		players = {}, enemies = {}, enemyCount = 0,
-		bullets = {}, strikes = {}, pickups = {}, barrels = {}, turrets = {}, walls = {}, timers = {}, pendingSpawns = 0,
+		bullets = {}, strikes = {}, pickups = {}, barrels = {}, turrets = {}, walls = {}, mines = {}, timers = {}, pendingSpawns = 0, stopUntil = 0,
 		damageLog = {}, bulletLog = {}, layoutBag = {}, bossBag = {}, modBag = {}, mixBag = {}, reserve = {}, spots = {},
 		runTime = 0,
 		quitters = {}, -- who left during which room's fight
@@ -57,7 +57,7 @@ function Sim:id(): number
 end
 
 function Sim:after(delay: number, fn: () -> ())
-	table.insert(self.timers, { at = self.time + delay, fn = fn })
+	table.insert(self.timers, { at = self.time + delay, fn = fn, foe = self.foe })
 end
 
 function Sim:playerCount(): number
@@ -271,6 +271,7 @@ end
 function Sim:clearRoom()
 	self.enemies, self.enemyCount = {}, 0
 	self.bullets, self.strikes, self.pickups, self.barrels, self.turrets, self.walls, self.timers = {}, {}, {}, {}, {}, {}, {}
+	self.mines, self.stopUntil = {}, 0
 	self.damageLog, self.bulletLog = {}, {}
 	self.pendingSpawns = 0
 	self.boss, self.spawned, self.reserve, self.leaving = nil, false, {}, nil
@@ -280,7 +281,7 @@ end
 -- 0 for the first chapter's worth of difficulty, growing with each chapter.
 function Sim:chapterHp(): number
 	local run, c = self.defs.Run, self.chapter - 1
-	return 1 + run.HpPerChapter * math.min(c, 2) + run.HpPerChapterLate * math.max(0, c - 2)
+	return (1 + run.HpPerChapter * c) * run.EnemyHp
 end
 
 function Sim:zone(): any
@@ -293,11 +294,6 @@ function Sim:startRun()
 	self.bossBag, self.layoutBag, self.mixBag = {}, {}, {}
 	for _, p in self.players do
 		self:resetPlayer(p)
-		if p.core then
-			for _ = 1, math.min(self.defs.Run.SkipItemsMax, (self.chapter - 1) * self.defs.Run.Stages) do
-				self:addChoice(p, "item")
-			end
-		end
 	end
 	self:nextFloor()
 end
@@ -409,7 +405,7 @@ function Sim:spawnRoom()
 		arrive[2], arrive[3] = arrive[3], arrive[2]
 	end
 	self.waveAt = if plan and plan.next then plan.next else run.NextWave
-	local eliteChance = if progress >= 3 then run.EliteChance + run.EliteChancePerFloor * (self.floor - 1) + (dark and dark.elite or 0) else 0
+	local eliteChance = if progress >= 3 then run.EliteChance + run.EliteChancePerFloor * (self.floor - 1) + run.EliteChancePerChapter * (self.chapter - 1) + (dark and dark.elite or 0) else 0
 	local owed, last = self:rand(), {} -- elites are spread over the waves instead of rolled one by one
 	for i, share in waves do
 		local squad = self:compose(total * share, mix, progress, last)
@@ -532,6 +528,7 @@ end
 function Sim:roomCleared()
 	local run = self.defs.Run
 	self.bullets, self.strikes, self.turrets, self.walls, self.reserve = {}, {}, {}, {}, {}
+	self.mines, self.stopUntil = {}, 0
 	self.room.cleared = true
 	self.emit("clear", { boss = self.room.kind == "boss" })
 	local boss = self.room.kind == "boss"
@@ -567,7 +564,7 @@ function Sim:roomCleared()
 		end
 		self:endLockdown(p)
 		if p.core then
-			self:heal(p, p.maxHp * run.ClearHeal)
+			self:heal(p, p.maxHp * (run.ClearHeal + self:part(p, "clear")))
 			if boss then
 				-- First boss: an item. Later bosses: upgrade something. Gun parts drop on top of this.
 				self:addChoice(p, if self.floor == 1 then "item" else "upgrade", self.floor == 1)
@@ -784,15 +781,21 @@ function Sim:step(dt: number)
 		local t = self.timers[i]
 		if t and self.time >= t.at then
 			table.remove(self.timers, i)
+			self.foe = t.foe -- whatever an enemy's attack sets off still belongs to the enemy
 			t.fn()
+			self.foe = nil
 		end
 	end
 	self:stepPlayers(dt)
 	self:stepCombat(dt)
 	self:stepScrap(dt)
 	if self.phase == "combat" then
-		self:stepEnemies(dt)
-		self:stepVents()
+		if self.time >= self.stopUntil then
+			self.foe = true
+			self:stepEnemies(dt)
+			self:stepVents()
+			self.foe = nil
+		end
 		if self:partyDown() then
 			self:finish(false)
 		elseif not self.spawned then

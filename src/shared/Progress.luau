@@ -9,9 +9,9 @@ local Progress = {
 	FloorXpStep = 15,
 	ChapterXp = 25,
 	WinXp = 120,
-	-- Once every slot is open (level 5 on), each level pays tickets and every fifth one a rare or better part.
-	LevelRewardsFrom = 5,
-	LevelTickets = 15,
+	-- Each level pays a few tickets, and every fifth one that opens no slot a rare or better part.
+	LevelRewardsFrom = 1,
+	LevelTickets = 2,
 	LevelPartEvery = 5,
 	-- These only ever go up, so two servers saving at once can never erase anything. Tickets left = earned - spent.
 	Counters = { "best", "nightmare", "ticketsEarned", "ticketsSpent", "cratesEarned", "cratesOpened" },
@@ -24,7 +24,7 @@ end
 
 -- XP needed to go from `level` to the next one.
 function Progress.need(level: number): number
-	return 100 + 20 * level
+	return 300 + 70 * level
 end
 
 -- Returns level, XP into that level, XP needed for the next.

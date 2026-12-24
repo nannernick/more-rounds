@@ -5,11 +5,8 @@ return {
 	RoomsPerFloor = 0.6,
 	RoomsMax = 9,
 	Bosses = { "Warden", "Grinder", "Motherboard", "RatKing", "LadyLuck", "MotherThorn", "Stowaway", "SandWorm" },
-	SmallBossHp = 0.65, -- floors before the last get a random boss with less health that never reaches its final phase
-	BigBossHp = 0.85,
-
-	-- Starting past chapter 1 gives an item choice for every floor you skipped, up to this many.
-	SkipItemsMax = 8,
+	SmallBossHp = 0.85, -- floors before the last get a random boss with less health that never reaches its final phase
+	BigBossHp = 1.15,
 
 	FirstWave = 0.6, -- share of a room's enemies that is there at the start
 	NextWave = 0.5, -- the next wave comes when this share of the last one is left
@@ -46,18 +43,21 @@ return {
 	DamagePerFloor = 0.05,
 	EliteChance = 0.05,
 	EliteChancePerFloor = 0.03,
-	-- Added per chapter. The first two steps are bigger, because that is where the head start items kick in.
-	HpPerChapter = 0.3,
-	HpPerChapterLate = 0.07,
-	DamagePerChapter = 0.03,
-	CountPerChapter = 0.8,
+	-- Added per chapter. Every run starts with nothing, so later chapters hit harder and send more instead of just having more health.
+	EnemyHp = 1,
+	EnemyDamage = 1.2,
+	EnemyHaste = 1.12, -- enemies wait this much less between attacks and shoot this much faster
+	HpPerChapter = 0.1,
+	DamagePerChapter = 0.06,
+	CountPerChapter = 0.7,
+	EliteChancePerChapter = 0.015,
 
 	Nightmare = { count = 1.2, hp = 1.2, damage = 1.12, speed = 1.1, elite = 0.08, bossWait = 0.72, luck = 2, tickets = 2 },
 
-	-- Tickets buy skins.
-	TicketsPerBoss = 8,
-	TicketsPerChapter = 40, -- for beating a chapter, plus this much more per chapter number:
-	TicketsPerChapterStep = 10,
+	-- Tickets buy skins, and those should take a while.
+	TicketsPerBoss = 1,
+	TicketsPerChapter = 8, -- for beating a chapter, plus this much more per chapter number:
+	TicketsPerChapterStep = 3,
 	Crates = 1, -- for beating a nightmare chapter
 
 	Shop = {

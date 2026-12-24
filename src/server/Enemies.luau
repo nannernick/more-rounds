@@ -106,12 +106,12 @@ return function(Sim: any)
 		local coop = 1 + run.HpPerPlayer * (math.max(1, self:playerCount()) - 1)
 		local dark = if self.nightmare then run.Nightmare else nil
 		local small = d.boss and self.floor < run.Stages
-		local hp = d.hp * coop * self:chapterHp() * (1 + (if d.boss then run.BossHpPerFloor else run.HpPerFloor) * (self.floor - 1)) * (dark and dark.hp or 1)
+		local hp = d.hp * coop * (if d.boss then self:chapterHp() / run.EnemyHp else self:chapterHp()) * (1 + (if d.boss then run.BossHpPerFloor else run.HpPerFloor) * (self.floor - 1)) * (dark and dark.hp or 1)
 			* (if small then run.SmallBossHp elseif d.boss then run.BigBossHp else 1 + run.HpPerRoom * self.cleared) * (el and el.hp or 1) * (if mini then 0.35 else 1)
 		local e = {
 			id = self:id(), kind = kind, def = d, boss = d.boss, elite = elite or false,
 			x = x, z = z, face = 0, hp = hp, maxHp = hp,
-			radius = d.radius * (el and el.scale or 1) * (if mini then 0.7 else 1), dmg = d.damage * (el and el.damage or 1) * (if mini then 0.7 else 1) * (1 + run.DamagePerFloor * (self.floor - 1) + run.DamagePerChapter * (self.chapter - 1)) * (dark and dark.damage or 1),
+			radius = d.radius * (el and el.scale or 1) * (if mini then 0.7 else 1), dmg = d.damage * (if d.boss then 1 else run.EnemyDamage) * (el and el.damage or 1) * (if mini then 0.7 else 1) * (1 + run.DamagePerFloor * (self.floor - 1) + run.DamagePerChapter * (self.chapter - 1)) * (dark and dark.damage or 1),
 			speed = d.speed * (dark and dark.speed or 1) * (if mini then 1.5 else 1), small = small, mini = mini,
 			scrap = d.scrap * (el and el.scrap or 1), 
 			-- Helpers a boss calls in drop nothing, or stalling the fight would pay.
@@ -421,7 +421,7 @@ return function(Sim: any)
 
 	local function rest(self: any, e: any)
 		e.state = "move"
-		e.nextAttack = self.time + e.def.interval * (0.8 + self:rand() * 0.4)
+		e.nextAttack = self.time + e.def.interval / self.defs.Run.EnemyHaste * (0.8 + self:rand() * 0.4)
 	end
 
 	-- Everyone bends their way in a little differently, so a pack closes around you instead of queueing up.
@@ -493,11 +493,11 @@ return function(Sim: any)
 					if e.def.deal and i > 1 then -- one card at a time, sweeping across you
 						self:after((i - 1) * e.def.deal, function()
 							if not e.dead and not self:isFrozen(e) then
-								self:shoot(e.x, e.z, a, e.def.shotSpeed, e.dmg, 0.8, e.def.shot)
+								self:shoot(e.x, e.z, a, e.def.shotSpeed * self.defs.Run.EnemyHaste, e.dmg, 0.8, e.def.shot)
 							end
 						end)
 					else
-						self:shoot(e.x, e.z, a, e.def.shotSpeed, e.dmg, 0.8, e.def.shot)
+						self:shoot(e.x, e.z, a, e.def.shotSpeed * self.defs.Run.EnemyHaste, e.dmg, 0.8, e.def.shot)
 					end
 				end
 			end
@@ -571,7 +571,7 @@ return function(Sim: any)
 				self.emit("warp", { id = e.id })
 				local start = self:rand() * math.pi
 				for i = 1, e.def.ring do
-					self:shoot(e.x, e.z, start + i / e.def.ring * math.pi * 2, e.def.shotSpeed, e.dmg, 0.8)
+					self:shoot(e.x, e.z, start + i / e.def.ring * math.pi * 2, e.def.shotSpeed * self.defs.Run.EnemyHaste, e.dmg, 0.8)
 				end
 			end
 		elseif myTurn(self, e) then
@@ -653,7 +653,7 @@ return function(Sim: any)
 					startCharge(self, e, p, 0.35, e.def.chargeSpeed * e.def.chargeTime)
 				else
 					e.chained = 0
-					e.state, e.stateEnd = "rest", self.time + e.def.rest
+					e.state, e.stateEnd = "rest", self.time + e.def.rest / self.defs.Run.EnemyHaste
 				end
 			end
 		elseif e.state == "rest" then

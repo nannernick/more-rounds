@@ -20,8 +20,8 @@ return {
 	PerfectBonus = 1.3,
 
 	HeatCoolDelay = 0.25,
-	HeatCool = 65, -- letting go in time must beat overheating
-	OverheatTime = 2.6,
+	HeatCool = 115, -- letting go in time must beat overheating by a lot
+	OverheatTime = 3.4,
 
 	ReviveRadius = 7,
 	ReviveTime = 3,
