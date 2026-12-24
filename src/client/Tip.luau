@@ -63,7 +63,10 @@ end
 ---------------------------------------------------------------- drawing
 
 local function layout(card: any, w: number): (any, number)
-	local lines = { name = Draw.wrap(card.name, w - 38), sub = Draw.wrap(card.sub or "", w - 38), desc = Draw.wrap(card.desc or "", w - 12), note = Draw.wrap(card.note or "", w - 12) }
+	local function wrap(text: string?, width: number): { string }
+		return if text and text ~= "" then Draw.wrap(text, width) else {}
+	end
+	local lines = { name = wrap(card.name, w - 38), sub = wrap(card.sub, w - 38), desc = wrap(card.desc, w - 12), note = wrap(card.note, w - 12) }
 	local h = math.max(32, 9 + #lines.name * 9 + #lines.sub * 9) + #lines.desc * 9 + 2
 	for _, stat in card.stats or {} do
 		h += #Draw.wrap(if stat:sub(1, 1) == "!" then stat:sub(2) else stat, w - 12) * 9
