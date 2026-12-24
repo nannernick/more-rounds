@@ -47,8 +47,8 @@ return {
 	EnemyHp = 1,
 	EnemyDamage = 1.2,
 	EnemyHaste = 1.12, -- enemies wait this much less between attacks and shoot this much faster
-	HpPerChapter = 0.1,
-	DamagePerChapter = 0.06,
+	HpPerChapter = 0.08,
+	DamagePerChapter = 0.05,
 	CountPerChapter = 0.7,
 	EliteChancePerChapter = 0.015,
 

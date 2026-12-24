@@ -1,6 +1,38 @@
 # Push notes
 
-**Latest: desert, better maps, better fights**
+**Latest: Ronin, a harder game, the collection and a polish pass**
+
+New
+- New character: Ronin, a samurai with a sword and no ammo. Hits and kills fill a rage bar that makes him faster. When it is full his super starts by itself. He can cut bullets out of the air. 3 core parts and 4 skins
+- Training floor: 2 minutes, offered the first time you press play, then always on the main menu
+- Collection, on the main menu and pause menu: every enemy, boss, item, secondary and part. Anything you have not found is a black shape with no name, stats or description
+- 5 secondaries: Electric Guitar, Boxing Gloves, Modified Watch, Returning Saw and Proximity Mines. There are 9 now
+- 3 items: Ice Skates, Spike Ball and Magnetized Bullets. There are 19 now
+- 30 ordinary gun parts instead of 12, plus 3 core parts per character
+
+Balance
+- Gun parts give a few percent instead of large bonuses, drop less often, and are mostly common. Core parts and items carry a run
+- A part you never had is offered with a before and after. Nothing swaps by itself
+- Levels cost much more. Slots open at level 2, 5, 9 and 14, each with its own screen and a part. **You keep your XP, so slots you had open can be locked again**
+- No free items for starting at a later chapter. Later chapters are scaled for that
+- Enemies hit harder, act faster and have new attack patterns. Big bosses have more health
+- Tickets and skin crates are much rarer
+- Tetanus: weaker Lockdown on a longer cooldown. Venting is a lot faster than waiting out an overheat
+- Cinder: larger Flame Ring
+- Gun items weaker. Utility items and secondaries stronger
+
+Polish
+- Guns, enemies, bosses, characters, rooms, HUD, menus, hit effects and sound all got their own pass
+- Less work per frame for the renderer
+
+Fixed
+- Answering an item or part offer after the training floor could leave a black screen
+- Teleporting right after a boss did nothing. It now waits for the parts to finish dropping
+- Joining a second server quickly could load an old gun setup
+
+**Needs 2 uploads:** `audio/effects2.ogg` into `effects2` and `audio/desert.ogg` into `desert`, both in `src/shared/AudioIds.luau`
+
+**Desert, better maps, better fights**
 
 New
 - Chapter 3 is now a desert: the Buried Temple, with 3 new enemies, quicksand, its own song and a sand worm boss that dives under the floor and comes up beneath you. **Cold Storage and everything after it moved up one chapter**

@@ -793,6 +793,7 @@ local dark, stepped, rack = false, false, 0
 local resting, tauntAt, tauntedOn = -9, -9, {} :: { [string]: boolean }
 local gots, gotAt, partCount, partAt = 0, -9, 0, -99
 local pauseFrames, frozenAt, bench = 0, 0, 0
+local offerSeen = 0
 local offers, offerId, wasWorn, answered = 0, 0, nil :: string?, nil :: any
 local cheated, cheatedToo, leaving = false, false, false
 local warping, warped, warpFrames, step2 = nil :: any, false, 0, 0
@@ -839,6 +840,13 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 			if r.seen and (r.x ~= info.x or r.y ~= info.y) then
 				warping = r
 			end
+		end
+	end
+	if warping and info.x == warping.x and info.y == warping.y then
+		warping, warped = nil, true
+		if screen == "pause" then
+			Menu.open("")
+			screen = Menu.current()
 		end
 	end
 	if (sent.part or 0) ~= partCount then
@@ -892,10 +900,11 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 			lastScreen = ""
 		end
 	elseif screen == "offer" then
-		if offerId ~= s.choice.id then
+		if offerId ~= s.choice.id or frames > offerSeen + 1 then -- new, or back from behind something
 			offerId, lastClick, wasWorn = s.choice.id, clock, Game.loadout(s.core)[Game.Parts.get(s.choice.options[1]).slot]
 			offers += 1
 		end
+		offerSeen = frames
 		-- Take the first, refuse the second, and so on.
 		local take, since = offers % 2 == 1, clock - lastClick
 		local id = s.choice.options[1]
@@ -1091,12 +1100,8 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 				clickMouse(false)
 				step2 = clock
 			elseif warpFrames > 400 then
-				print("WARP", Input.mode, frames % 2400, screen, info.phase, Server.phase, Server.paused, Server.time, Server.lootUntil, "to", warping.x, warping.y, "at", info.x, info.y, "sent", sent.warp, s.choice and s.choice.kind, x1, x2, y1, y2, cw, ch)
+				print("WARP", Input.mode, frames % 2400, screen, info.phase, Server.phase, Server.paused, Server.time, Server.lootUntil, "to", warping.x, warping.y, "at", info.x, info.y, "sent", sent.teleport, s.choice and s.choice.kind, x1, x2, y1, y2, cw, ch)
 				error("teleporting from the pause map did not work")
-			end
-			if info.x == warping.x and info.y == warping.y then
-				warping, warped = nil, true
-				Menu.open("")
 			end
 		elseif screen == "pause" or screen == "parts" and Game.playing() or screen == "settings" or screen == "controls" or screen == "book" or screen == "quit" then
 			pauseFrames += 1
@@ -1398,6 +1403,13 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 			end
 		end
 		gx, gz = Server:steer({ x = pos.X, z = pos.Z, radius = 1.4 }, goal.x, goal.z)
+		if clock - Game.phaseAt > 90 then
+			local rooms = {}
+			for _, r in Server.rooms do
+				table.insert(rooms, `{r.kind}@{r.x},{r.y}{if r.seen then " seen" else ""}{if r.cleared then " cleared" else ""}`)
+			end
+			error(`stuck in {info.kind} {info.x},{info.y} at {pos} going to {goal.x},{goal.z} by {gx},{gz}; route {route()}, menu "{screen}", warping {warping ~= nil}, piles {#Game.scrap}, rooms {table.concat(rooms, "; ")}`)
+		end
 	end
 	if resting == clock then
 		gx, gz = 0, 0

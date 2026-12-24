@@ -629,6 +629,10 @@ function Sim:stepDoors()
 	if self.time < (self.lootUntil or 0) or self.phaseTime < 0.3 then
 		return
 	end
+	if self.leaving and self.leaving.room and self.time >= self.leaving.at then
+		self:warpTo(self.leaving.room) -- before the doors: whoever waits in one still teleports
+		return
+	end
 	local half, w = self.T.Half, self.T.DoorHalf
 	for _, p in self.players do
 		if p.core and not p.down then
@@ -654,11 +658,7 @@ function Sim:stepDoors()
 		end
 	end
 	local to = self.leaving
-	if to and to.room then
-		if self.time >= to.at then
-			self:warpTo(to.room)
-		end
-	elseif to then
+	if to and not to.room then
 		self.leaving = nil
 		self.emit("leaving", {})
 	end
