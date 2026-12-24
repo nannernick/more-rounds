@@ -1351,7 +1351,7 @@ end
 
 -- Every item and core part must be used by game code and have an icon, so no card does nothing.
 local fs = require("@lune/fs")
-local code = fs.readFile("src/server/Players.luau") .. fs.readFile("src/server/Combat.luau")
+local code = fs.readFile("src/server/Sim.luau") .. fs.readFile("src/server/Players.luau") .. fs.readFile("src/server/Combat.luau")
 local art = fs.readFile("src/client/Art.luau")
 local everything = table.clone(defs.Items)
 for id, part in defs.Parts do
@@ -1370,7 +1370,7 @@ for id, part in defs.Parts do
 	end
 end
 for stat in defs.Parts.Text do
-	check(stat .. " parts are implemented", code:find(`:part(p, "{stat}")`, 1, true) or code:find(`:bonus(p, "{stat}")`, 1, true))
+	check(stat .. " parts are implemented", code:find(`:part%(%w, "{stat}"%)`) or code:find(`:bonus%(%w, "{stat}"%)`))
 end
 for id, item in everything do
 	if type(item) == "table" and item.name then

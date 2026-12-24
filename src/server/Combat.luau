@@ -455,7 +455,7 @@ return function(Sim: any)
 		p.lastShot = self.time
 		p.fireTokens -= 1
 		p.shots[shotId] = { x = x, z = z, aim = aim, at = self.time, stats = s, hits = {}, bonus = bonus }
-		self.emit("shot", { key = key, id = shotId, aim = aim, x = x, z = z, core = p.core, pellets = s.pellets, spread = s.spread, jitter = s.jitter, range = s.range, speed = s.speed })
+		self.emit("shot", { key = key, id = shotId, aim = aim, x = x, z = z, core = p.core, pellets = s.pellets, spread = s.spread, jitter = s.jitter, range = s.range, speed = s.speed, bend = s.bend })
 		for id, shot in p.shots do
 			if shot == true or self.time - shot.at > 3 then
 				p.shots[id] = nil

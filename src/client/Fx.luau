@@ -7,7 +7,7 @@ local Game = require(script.Parent.Game)
 local hex = Draw.hex
 
 local Fx = {}
-type Timed = { at: number, time: number, draw: (any, number) -> (), id: number?, extra: boolean? }
+type Timed = { at: number, time: number, draw: (any, number) -> (), id: number?, extra: boolean?, foe: boolean? }
 local active: { Timed } = {}
 local bits: { any } = {}
 local numbers: { any } = {}
@@ -24,8 +24,10 @@ end
 local PHONE = game:GetService("UserInputService").TouchEnabled and not game:GetService("UserInputService").MouseEnabled
 local BITS, MARKS = if PHONE then 80 else 260, if PHONE then 20 else 46
 
-function Fx.run(time: number, draw: (any, number) -> (), id: number?)
-	table.insert(active, { at = Clock.now(), time = time, draw = draw, id = id })
+-- foe: belongs to an enemy, so it waits while time stands still. Everything with an id does.
+function Fx.run(time: number, draw: (any, number) -> (), id: number?, foe: boolean?)
+	local theirs = foe or id ~= nil
+	table.insert(active, { at = if theirs then Clock.foe() else Clock.now(), time = time, draw = draw, id = id, foe = theirs })
 end
 
 -- Decoration only: skipped once enough of it is on screen.
@@ -318,16 +320,16 @@ function Fx.line(d: any)
 		l:line(x1, y1, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, d.w * 4 * (if d.beam then t else 1), red, 9, 0.28)
 	end, d.id)
 	if d.beam then
-		local start = Clock.now() + d.time
+		local start = Clock.foe() + d.time
 		Fx.run(d.time + 0.22, function(l)
-			local t = (Clock.now() - start) / 0.22
+			local t = (Clock.foe() - start) / 0.22
 			if t > 0 then
 				local x1, y1 = View.screen(d.x, d.z)
 				local x2, y2 = View.screen(d.x + d.dx * d.len, d.z + d.dz * d.len)
 				l:line(x1, y1, x2, y2, d.w * 4 * (1 - t), hex(d.color or "#4dffb0"), 1602)
 				l:line(x1, y1, x2, y2, d.w * 2 * (1 - t), WHITE, 1603)
 			end
-		end)
+		end, nil, true)
 	end
 end
 
@@ -406,7 +408,7 @@ function Fx.goo(d: any)
 			end
 			l:sprite(if d.style then "boom_boom" else "boom_Toxic", x, y, 1601, { frame = math.min(6, (s - 1) * d.time / 0.3 * 6 + 1), scale = d.r * 8 / 62 })
 		end
-	end)
+	end, nil, true)
 end
 
 -- Red drops running from (x, z) to whoever `target` returns.
@@ -473,6 +475,164 @@ function Fx.turretShot(d: any)
 	if t then
 		t.aim = math.atan2(d.z - t.z, d.x - t.x)
 		Fx.arc({ t.x + math.cos(t.aim) * 3, t.z + math.sin(t.aim) * 3, d.x, d.z }, t.core)
+	end
+end
+
+---------------------------------------------------------------- the newer secondaries and items
+
+-- One chord: a square sound wave made of blocks rolls out with notes riding on it. n: which chord, each louder than the last.
+function Fx.chord(d: any)
+	local loud = math.min(4, d.n)
+	local color, turn = Fx.color(d.core), d.n * 0.3
+	local size, count = 2 + loud, 24 + loud * 5
+	Fx.run(0.42, function(l, t)
+		local x, y = View.screen(d.x, d.z)
+		local reach = d.r * 4 * (1 - (1 - t) ^ 2)
+		for ring = 0, if loud > 1 then 1 else 0 do
+			local out = reach * (1 - ring * 0.24)
+			local bold = math.max(1, math.floor((size - ring * 2) * (1 - t * 0.5) + 0.5))
+			for i = 1, count do
+				local a = i / count * 6.283 + turn
+				local far = out + (if i // 2 % 2 == 0 then loud + 1 else -loud - 1) -- square wave
+				l:rect(math.floor(x + math.cos(a) * far - bold / 2), math.floor(y + math.sin(a) * far - bold / 2), bold, bold, if ring == 1 then WHITE elseif i % 4 < 2 then color else color:Lerp(WHITE, 0.5), 1598 + ring, math.min(1, (1 - t) * 2.5))
+			end
+		end
+		l:sprite("disc", x, y, 8, { scale = reach / 32, tint = color, alpha = (0.1 + loud * 0.05) * (1 - t) })
+		Fx.glow(l, x, y, 40 + loud * 14, color, 0.8 * (1 - t), 1587)
+	end)
+	for i = 1, 2 + loud * 2 do
+		local a, far = i / (2 + loud * 2) * 6.283 + turn + math.random() * 0.5, d.r * (0.7 + math.random() * 0.4)
+		Fx.run(0.6 + math.random() * 0.25, function(l, t)
+			local k = 1 - (1 - t) ^ 2
+			local x, y = View.screen(d.x + math.cos(a) * (3 + (far - 3) * k), d.z + math.sin(a) * (3 + (far - 3) * k))
+			l:sprite(`note_{i % 2 + 1}`, x, y - 6 - 10 * k + math.sin(t * 14 + i) * 3, 1604, { rot = math.sin(t * 11 + i) * 18, scale = (0.8 + loud * 0.12) * math.min(1, t * 8), tint = if i % 3 == 0 then WHITE else color:Lerp(WHITE, 0.3), alpha = math.min(1, (1 - t) * 3) })
+		end)
+	end
+	View.addShake(0.2 + loud * 0.17)
+end
+
+-- A saw blade: out in d.time, then back to wherever `home` is by then, in the same time. The server moves it the same way.
+function Fx.saw(d: any, home: () -> (number, number))
+	local color = Fx.color(d.core)
+	local trail: { any } = {}
+	local ex, ez = d.x + d.dx * d.reach, d.z + d.dz * d.reach
+	local turned, bitAt = false, 0
+	Fx.run(d.time * 2, function(l, t)
+		local x, z
+		if t < 0.5 then
+			x, z = d.x + (ex - d.x) * t * 2, d.z + (ez - d.z) * t * 2
+		else
+			local hx, hz = home()
+			x, z = ex + (hx - ex) * (t * 2 - 1), ez + (hz - ez) * (t * 2 - 1)
+			if not turned then
+				turned = true
+				Fx.sparks(ex, ez, math.atan2(-d.dz, -d.dx), hex("#ffe27a"), 7)
+				View.addShake(0.15)
+			end
+		end
+		local now = Clock.now()
+		table.insert(trail, { x = x, z = z, at = now })
+		while trail[1] and now - trail[1].at > 0.13 do
+			table.remove(trail, 1)
+		end
+		for i = 2, #trail do
+			local x1, y1 = View.screen(trail[i - 1].x, trail[i - 1].z)
+			local x2, y2 = View.screen(trail[i].x, trail[i].z)
+			local k = i / #trail
+			l:line(x1, y1, x2, y2, 14 * k, color, 1594, 0.35 * k)
+			l:line(x1, y1, x2, y2, 4 * k, WHITE, 1595, 0.5 * k)
+		end
+		local sx, sy = View.screen(x, z)
+		l:sprite("shadow", sx, sy + 12, 10, { alpha = 0.4 })
+		Fx.glow(l, sx, sy, 26, color, 0.5, 1595)
+		l:sprite("blade", sx, sy, 1597, { frame = math.floor(now * 30) % 3 + 1 })
+		if now > bitAt then
+			bitAt = now + 0.03
+			Fx.bit(x, z, if math.random() < 0.5 then hex("#ffe27a") else color, 12, 2)
+		end
+	end)
+end
+
+local mines: { [number]: any } = {}
+-- arm: seconds until it is live, wake: how close is too close.
+function Fx.mine(d: any, arm: number, wake: number, time: number)
+	local me = {}
+	mines[d.id] = me
+	local color, born = Fx.color(d.core), Clock.now()
+	Fx.run(time + 1, function(l)
+		if mines[d.id] ~= me then
+			return
+		end
+		local age = Clock.now() - born
+		local x, y = View.screen(d.x, d.z)
+		local hop = math.max(0, math.sin(math.min(1, age / 0.22) * math.pi)) * 12
+		local live = age > arm
+		local lit = live and age % 0.7 < 0.16 or not live and math.floor(age * 16) % 2 == 0
+		if live then
+			local pulse = (age - arm) % 1.4 / 1.4
+			l:sprite("ring", x, y, 8, { scale = wake * 8 / 64 * (0.3 + 0.7 * pulse), tint = color, alpha = 0.45 * (1 - pulse) })
+		end
+		l:sprite("shadow", x, y + 4, 9, { scale = 0.7, alpha = 0.45 })
+		l:sprite("mine", x, y - hop, 11, { frame = if lit then 2 else 1 })
+		if lit then
+			Fx.glow(l, x, y - 4 - hop, 18, hex("#ff3d55"), 0.8, 12)
+		end
+	end)
+end
+
+-- Gone: set off, or its time ran out. The blast comes from the server.
+function Fx.unmine(id: number)
+	mines[id] = nil
+end
+
+-- A spike ball ran into somebody.
+function Fx.smack(x: number, z: number, from: number)
+	Fx.extra(0.16, function(l, t)
+		local sx, sy = View.screen(x, z)
+		l:sprite("hit_crit", sx, sy, 1599, { frame = t * 4 + 1, scale = 1.25, tint = hex("#dfe6f8") })
+	end)
+	Fx.sparks(x, z, from, hex("#ffe27a"), 5)
+	View.addShake(0.12)
+end
+
+-- The clock stops: a white wave runs out from whoever did it. Run backwards it is the snap when everything moves again.
+function Fx.tick(x: number, z: number, back: boolean)
+	Fx.run(if back then 0.22 else 0.4, function(l, t)
+		local k = if back then (1 - t) ^ 2 else 1 - (1 - t) ^ 2
+		local sx, sy = View.screen(x, z)
+		for i = 0, 2 do
+			l:sprite("ring", sx, sy, 1700, { scale = math.max(0.05, k * (7 - i * 0.7)), tint = if i == 1 then hex("#8fe6ff") else WHITE, alpha = 0.9 * (1 - t) })
+		end
+		if t < 0.2 and Settings.flash == 1 then
+			l:rect(-10, -10, Draw.width + 20, Draw.height + 20, WHITE, 1650, 0.35 * (1 - t * 5))
+		end
+	end)
+	View.addShake(0.7)
+end
+
+-- A stretch of floor that ice skates went over: two thin lines that melt away.
+function Fx.skated(x1: number, z1: number, x2: number, z2: number, fast: boolean)
+	local dx, dz = x2 - x1, z2 - z1
+	local long = math.max(0.01, math.sqrt(dx * dx + dz * dz))
+	local ox, oz = -dz / long * 0.55, dx / long * 0.55
+	Fx.extra(1.3, function(l, t)
+		for side = -1, 1, 2 do
+			local ax, ay = View.screen(x1 + ox * side, z1 + oz * side)
+			local bx, by = View.screen(x2 + ox * side, z2 + oz * side)
+			l:line(ax, ay + 9, bx, by + 9, if fast then 2 else 1, if side == 1 then WHITE else hex("#8fe6ff"), 7, 0.65 * (1 - t))
+		end
+	end)
+end
+
+-- Ice thrown up by a hard turn or a stop. dx, dz: the way you were going.
+function Fx.spray(x: number, z: number, dx: number, dz: number)
+	for _ = 1, 3 do
+		local a, v = math.atan2(dz, dx) + (math.random() - 0.5) * 1.4, 10 + math.random() * 16
+		local big, up = math.random(1, 3), 5 + math.random() * 9
+		Fx.extra(0.25 + math.random() * 0.15, function(l, t)
+			local sx, sy = View.screen(x + math.cos(a) * v * t * 0.35, z + math.sin(a) * v * t * 0.35)
+			l:rect(math.floor(sx), math.floor(sy + 9 - math.sin(t * math.pi) * up), big, big, if big == 2 then hex("#8fe6ff") else WHITE, 1210, 1 - t * t)
+		end)
 	end
 end
 
@@ -672,6 +832,7 @@ function Fx.clear()
 	table.clear(active)
 	table.clear(marks)
 	table.clear(turrets)
+	table.clear(mines)
 	table.clear(bits)
 	table.clear(numbers)
 	table.clear(lastByEnemy)
@@ -716,12 +877,12 @@ local function drawNumbers(l: any, now: number)
 end
 
 function Fx.draw(l: any)
-	local now = Clock.now()
+	local now, foe = Clock.now(), Clock.foe()
 	watchHealth()
 	for i = #active, 1, -1 do
 		local a = active[i]
 		if a then
-			local t = (now - a.at) / a.time
+			local t = ((if a.foe then foe else now) - a.at) / a.time
 			if t >= 1 then
 				table.remove(active, i)
 				if a.extra then

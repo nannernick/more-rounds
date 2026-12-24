@@ -42,7 +42,7 @@ function Tip.part(id: string, rarity: number): any
 	local r = Game.Parts.Rarities[rarity]
 	local slot = Game.Parts.slot(part.slot)
 	return {
-		icon = Tip.icon(id), name = part.name, tone = Game.rarityColor(rarity), sub = `{if r then r.name else "NOT FOUND"} {slot.name} PART`, desc = part.desc,
+		icon = Tip.icon(id), name = part.name, tone = Game.rarityColor(rarity), sub = `{r.name} {slot.name} PART`, desc = part.desc,
 		stats = Game.Parts.lines(id, math.max(1, rarity)), note = if part.core then `ONLY FITS {Game.Cores[part.core].name}` else "FITS ANY CHARACTER",
 	}
 end
@@ -50,8 +50,10 @@ end
 function Tip.secondary(id: string): any
 	local w = Game.Secondaries[id]
 	local stats = table.clone(w.stats)
-	table.insert(stats, Game.Cores[Game.state.core].element)
-	table.insert(stats, "STRONGER EVERY FLOOR")
+	if w.damage then -- stopping time hurts nobody
+		table.insert(stats, Game.Cores[Game.state.core].element)
+		table.insert(stats, "STRONGER EVERY FLOOR")
+	end
 	return { icon = "icon_" .. id, name = w.name, tone = GOLD, sub = `SECONDARY, EVERY {w.cooldown}S`, desc = w.desc, stats = stats }
 end
 

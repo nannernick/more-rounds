@@ -21,6 +21,7 @@ local Tip = require(script.Parent.Tip)
 local Menu = require(script.Parent.Menu)
 local Clock = require(script.Parent.Clock)
 local Settings = require(script.Parent.Settings)
+local Skates = require(script.Parent.Skates)
 
 local net = ReplicatedStorage:WaitForChild("Net") :: RemoteEvent
 local snap = ReplicatedStorage:WaitForChild("Snap") :: UnreliableRemoteEvent
@@ -166,7 +167,7 @@ Input.action = function(name: string)
 	end
 	if name == "dash" then
 		if Hud.dashes >= 1 and Clock.now() - lastDash > T.DashTime + 0.05 and Game.left(Game.state.lock) <= 0 then
-			local dir = humanoid.MoveDirection
+			local dir = if World.actor(me).skates and Skates.wish.Magnitude > 0.1 then Skates.wish else humanoid.MoveDirection
 			dashDir = if dir.Magnitude > 0.1 then dir.Unit else Vector3.new(math.cos(Game.aim), 0, math.sin(Game.aim))
 			lastDash = Clock.now()
 			dashUntil = lastDash + T.DashTime
@@ -279,7 +280,7 @@ local function updateGun(dt: number)
 	send("fire", Gun.shotId, a, x, z)
 	Bullets.fire({
 		id = Gun.shotId, core = s.core, aim = a, x = x, z = z, pellets = s.stats.pellets, spread = s.stats.spread,
-		jitter = s.stats.jitter, range = s.stats.range, speed = s.stats.speed, pierce = s.stats.pierce, power = wasPowered,
+		jitter = s.stats.jitter, range = s.stats.range, speed = s.stats.speed, pierce = s.stats.pierce, power = wasPowered, bend = s.stats.bend,
 	}, true)
 	World.actor(me).shotAt = Clock.now()
 	Fx.casing(px, pz, if math.cos(a) >= 0 then 1 else -1)
@@ -291,14 +292,14 @@ end
 local on: { [string]: (any) -> () } = {}
 
 -- Plays something after `time`, unless the game is paused, the room changes or the warning `id` is called off first.
-local function later(time: number, id: number?, play: () -> ())
+local function later(time: number, id: number?, play: () -> (), foe: boolean?)
 	local done = false
 	Fx.run(time + 0.25, function(_, t)
 		if not done and t * (time + 0.25) >= time then
 			done = true
 			play()
 		end
-	end, id)
+	end, id, foe)
 end
 
 function on.phase(info: any)
@@ -306,6 +307,7 @@ function on.phase(info: any)
 	local newRoom = info.floor ~= old.floor or info.x ~= old.x or info.y ~= old.y or info.phase == "lobby"
 	Game.setPhase(info)
 	if newRoom then
+		Clock.freeFoes()
 		World.clearEnemies()
 		Bullets.clear()
 		Fx.clear()
@@ -406,11 +408,16 @@ function on.state(s: any)
 		Gun.stats(s.stats)
 	end
 	local a = World.actor(me)
-	a.drone = false
+	a.drone, a.balls, a.skates = false, 0, nil
 	table.clear(Bullets.look)
 	for _, it in s.items do
 		Bullets.look[it.id] = it.level
 		a.drone = a.drone or it.id == "Drone"
+		if it.id == "Ball" then
+			a.balls = it.level
+		elseif it.id == "Skates" then
+			a.skates = it.level
+		end
 	end
 end
 
@@ -612,7 +619,7 @@ function on.goo(d: any)
 	Sfx.play("venom", nil, if d.style then 0.7 else 1, d.x1, d.z1)
 	later(d.time, nil, function()
 		Sfx.play("splat", nil, if d.style then 0.75 else 1, d.x2, d.z2)
-	end)
+	end, true)
 	wet = d
 end
 
@@ -621,7 +628,7 @@ function on.hype(d: any)
 	for _, id in d.ids do
 		local e = World.enemies[id]
 		if e then
-			e.hypeUntil = Clock.now() + d.time
+			e.hypeUntil = Clock.foe() + d.time
 		end
 	end
 	for i = 0, 1 do
@@ -638,17 +645,17 @@ end
 function on.jackpot(d: any)
 	local e = World.enemies[d.id]
 	if e then
-		e.roll, e.rollAt = d.n, Clock.now()
+		e.roll, e.rollAt = d.n, Clock.foe()
 		-- In step with World.drawReels.
 		Sfx.play("reels", nil, nil, e.x, e.z)
 		for k = 0, 2 do
 			later(0.35 + k * 0.22, nil, function()
 				Sfx.play("reel_stop", 0.8 + k * 0.1, 1 + k * 0.12, e.x, e.z)
-			end)
+			end, true)
 		end
 		later(0.85, nil, function()
 			Sfx.play("jackpot", 0.55 + d.n * 0.15, 0.94 + d.n * 0.06)
-		end)
+		end, true)
 	end
 end
 
@@ -660,7 +667,7 @@ function on.dice(d: any)
 		local x, y = View.screen(d.x1 + (d.x2 - d.x1) * s, d.z1 + (d.z2 - d.z1) * s)
 		l:sprite("shadow", x, y + 4, 10, { scale = 0.6, alpha = 0.4 })
 		l:sprite("die", x, y - 150 * s * (1 - s), 1597, { frame = if s < 1 then math.floor(s * 14) % 4 + 1 else d.n - 2, rot = s * 720, scale = 1.2, alpha = math.min(1, (1 - t) * 6) })
-	end)
+	end, nil, true)
 end
 
 -- A boss runs out of steam: stars go around its head while you can hit back.
@@ -669,7 +676,7 @@ function on.daze(d: any)
 	if not e then
 		return
 	end
-	e.dazedUntil = Clock.now() + d.time
+	e.dazedUntil = Clock.foe() + d.time
 	Sfx.play("overheat", 0.5)
 	Fx.run(d.time, function(l, t)
 		if World.enemies[d.id] ~= e then
@@ -681,7 +688,7 @@ function on.daze(d: any)
 			local back = math.sin(a) < 0
 			l:sprite("spark", x + math.cos(a) * 24, y - 42 + math.sin(a) * 6, if back then 1561 else 1600, { rot = a * 90, scale = if back then 0.6 else 0.85, tint = hex(if i % 2 == 0 then "#ffc93c" else "#ffffff"), alpha = math.min(1, (1 - t) * 5) })
 		end
-	end)
+	end, nil, true)
 end
 
 -- It ran into something, or came down hard.
@@ -712,7 +719,7 @@ end
 -- Quicksand: everything slides towards (x, z) for a while.
 local pull: any = nil
 function on.pull(d: any)
-	pull = { x = d.x, z = d.z, power = d.power, till = Clock.now() + d.time }
+	pull = { x = d.x, z = d.z, power = d.power, till = Clock.foe() + d.time }
 	Sfx.play("quicksand", nil, nil, d.x, d.z)
 	Fx.run(d.time, function(l, t)
 		local x, y = View.screen(d.x, d.z)
@@ -720,7 +727,7 @@ function on.pull(d: any)
 			local k = 1 - (t * d.time * 0.7 + i / 6) % 1
 			l:sprite("ring", x, y, 7, { scale = k * 4, tint = hex("#ffe0a0"), alpha = 0.5 * math.min(1, (1 - k) * 3) * math.min(1, (1 - t) * 5) })
 		end
-	end)
+	end, nil, true)
 end
 
 local popped: any = nil -- the last barrel lit: the next blast there is its own
@@ -759,6 +766,7 @@ end
 
 function on.clear(d: any)
 	pull = nil
+	Clock.freeFoes()
 	Bullets.clear(true)
 	Hud.say(if d.boss then "BOSS DOWN!" else "CLEAR", if d.boss then 2 else 0.9, hex("#4fd06b"))
 	Sfx.play("clear")
@@ -957,7 +965,7 @@ function on.vent(d: any)
 	Fx.vent(d, hex(Game.zone().color))
 	for _, v in Game.phase.vents or {} do
 		if v.x == d.x and v.z == d.z then
-			v.at = Clock.now()
+			v.at = Clock.foe()
 		end
 	end
 	Sfx.play(if Game.zone().hazard == "frost" then "vent_frost" else "vent", nil, nil, d.x, d.z)
@@ -1083,6 +1091,68 @@ function on.turretShot(d: any)
 	Sfx.play("turret_shot", nil, nil, d.x, d.z)
 end
 
+-- Electric Guitar: chords come one by one, each louder and higher.
+function on.guitar(d: any)
+	World.actor(d.key).guitarUntil = Clock.now() + d.time
+	Sfx.play("weapon", 0.6, 1.4)
+end
+
+function on.chord(d: any)
+	local mine = if d.key == me then 1 else 0.6
+	World.actor(d.key).chordAt = Clock.now()
+	Fx.chord(d)
+	Sfx.play("taunt_Storm", (1.1 + d.n * 0.3) * mine, ({ 0.5, 0.59, 0.67, 0.75 })[d.n] or 0.75, d.x, d.z)
+	Sfx.play("kill_big", (0.35 + d.n * 0.15) * mine, 1.3 - d.n * 0.12, d.x, d.z)
+end
+
+function on.timestop(d: any)
+	World.stopTime(d.key, d.time)
+	World.actor(d.key).throwAt = Clock.now()
+	Sfx.play("blackout")
+	Music.dip(d.time, 0.45)
+end
+
+function on.saw(d: any)
+	local a = World.actor(d.key)
+	a.throwAt = Clock.now()
+	Fx.saw(d, function()
+		return a.x, a.z
+	end)
+	Sfx.play("saw", 1.3, 0.8, d.x, d.z)
+	later(d.time, nil, function()
+		Sfx.play("saw", 1, 1.05, d.x + d.dx * d.reach, d.z + d.dz * d.reach)
+	end)
+	later(d.time * 2, nil, function()
+		a.throwAt = Clock.now()
+		Sfx.play("loaded", 1, 0.8, a.x, a.z)
+	end)
+end
+
+function on.mine(d: any)
+	local w = Game.Secondaries.Mines
+	Fx.mine(d, w.arm, w.trigger, w.duration)
+	Sfx.play("weapon_drop", 0.7, 1.3, d.x, d.z)
+	later(w.arm, nil, function()
+		Sfx.play("tick", 1.6, 1.4, d.x, d.z)
+	end)
+end
+
+function on.unmine(d: any)
+	Fx.unmine(d.id)
+end
+
+function on.ball(d: any)
+	local best, from = math.huge, 0
+	for _, a in World.actors do -- away from whoever swings it
+		local far = (a.x - d.x) ^ 2 + (a.z - d.z) ^ 2
+		if far < best then
+			best, from = far, math.atan2(d.z - a.z, d.x - a.x)
+		end
+	end
+	Fx.smack(d.x, d.z, from)
+	Sfx.play("thud", 1.2, 1.25, d.x, d.z)
+end
+
 -- Whoever throws a secondary is seen throwing it.
 for _, name in { "lob", "cone", "wall", "turret" } do
 	on[name] = World.thrown(on[name])
@@ -1163,13 +1233,22 @@ RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, 
 	stepLimit(realDt)
 
 	if root then
-		if pull and Clock.now() < pull.till and Game.phase.phase == "combat" and Game.canAct() then
+		if pull and Clock.stopped() <= 0 and Clock.foe() < pull.till and Game.phase.phase == "combat" and Game.canAct() then
 			local to = Vector3.new(pull.x - root.Position.X, 0, pull.z - root.Position.Z)
 			if to.Magnitude > 3 then
 				root.CFrame += to.Unit * pull.power * dt
 			end
 		end
 		Game.pos = root.Position
+	end
+	local self = World.actor(me)
+	if self.skates and root and humanoid and dt > 0 then
+		if Game.canAct() and not Game.menuOpen then
+			Skates.step(humanoid, root.Position, if Clock.now() < dashUntil then dashDir else nil, dt)
+		else
+			Skates.stop()
+		end
+		self.coasting = Skates.coasting
 	end
 	View.step(dt, Game.pos.X, Game.pos.Z)
 	stepMusic(realDt)
@@ -1202,7 +1281,10 @@ RunService:BindToRenderStep("MoreRounds", Enum.RenderPriority.Camera.Value + 1, 
 	local arcade = Menu.current() == "arcade"
 	if not arcade and Game.state and Game.state.core and Game.phase.floor > 0 then
 		World.drawRoom(worldLayer)
+		World.drawStop(worldLayer)
+		worldLayer.lift = if Clock.stopped() > 0 then World.LIFT else 0
 		World.drawPlayers(worldLayer, dt)
+		worldLayer.lift = 0
 		World.drawEnemies(worldLayer)
 		if beamAt and Clock.now() >= beamAt then
 			beamAt = nil

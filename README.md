@@ -130,11 +130,12 @@ src/client/
   Draw, Sheet   Sprite renderer and art loading      Art, ArtSheet*   Generated, do not edit
   World, Bullets, Fx, View                           Everything in the room
   Decor         How rooms look: floor, walls, doors, cover, pits, decoration
+  Skates        Sliding with Ice Skates
   Gun, GunArt   Ammo, reload and heat prediction; drawing guns with their parts
   Music, Sfx    Song choice and mixing, sound effects
   Tip           Description cards
   Hud, Menu     HUD, arcade menu, item cards, shop, results, pause, settings, gun parts, skins
-  Input, Game, Settings, Clock (game time, stops while paused)
+  Input, Game, Settings, Clock (game time, stops while paused; enemies have their own, which a Modified Watch stops)
 ```
 
 The client shows shots instantly and reports hits. The server checks ammo, heat, fire rate, timing, range, direction and walls, and calculates all damage.
@@ -158,5 +159,6 @@ lune run tests/run.luau 12 7       # every character in one chapter
 lune run tests/audit.luau 7 5      # damage of every item, part, secondary and ability in chapter 7, floor 5. Run it after changing numbers
 lune run tests/integration.luau    # real client + server scripts through 12 shortened runs covering every chapter (about 6 minutes), saves frames
 lune run tests/integration.luau Fire 3   # one character in one chapter, 20 seconds
+GEAR=Ball,Skates,Watch lune run tests/integration.luau Fire 1   # the same, with these items and secondaries handed to you
 python3 tests/shots.py shots       # turns those frames into PNG screenshots
 ```

@@ -233,11 +233,11 @@ local function current(): any
 	if now ~= key then
 		key, plan = now, make(info)
 		-- Walking in: a fight shuts the doors behind you, anywhere else they stand open.
-		openAt, shutAt = -99, if open then -99 else Clock.now()
+		openAt, shutAt = -99, if open then -99 else Clock.foe()
 	elseif open and not wasOpen then
-		openAt = Clock.now()
+		openAt = Clock.foe()
 	elseif wasOpen and not open then
-		shutAt = Clock.now()
+		shutAt = Clock.foe()
 	end
 	wasOpen = open
 	return plan
@@ -257,7 +257,7 @@ function Decor.shell(l: any)
 	local info, p = Game.phase, current()
 	local t = Game.zone().art
 	local style = STYLE[t]
-	local cx, cy, clock = View.x, View.y, Clock.now()
+	local cx, cy, clock = View.x, View.y, Clock.foe()
 	-- The last row overlaps the one above and goes first, so it ends up underneath.
 	for iy = 3, 0, -1 do
 		for ix = 0, 5 do
@@ -364,7 +364,7 @@ end
 
 local function pit(l: any, t: number, x0: number, y0: number, w: number, h: number)
 	local x, y = View.x + x0, View.y + y0
-	local clock = Clock.now()
+	local clock = Clock.foe()
 	local style = STYLE[t]
 	local f = math.floor(clock * 1.6) % 2 * 4
 	for ix = 0, w / 16 - 1 do
@@ -391,7 +391,7 @@ end
 
 function Decor.boxes(l: any, depth: (number) -> number)
 	local t = Game.zone().art
-	local cx, cy, clock = View.x, View.y, Clock.now()
+	local cx, cy, clock = View.x, View.y, Clock.foe()
 	for _, b in Game.boxes do
 		local x0, y0, w, h = (b[1] - b[3] / 2) * 4, (b[2] - b[4] / 2) * 4, b[3] * 4, b[4] * 4
 		if b[5] == "pit" then

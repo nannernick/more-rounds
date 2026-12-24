@@ -60,6 +60,11 @@ function Game.rarity(id: string): number
 	return Game.progress and Game.progress.parts[id] or 0
 end
 
+-- Whether you have found this piece of gear. What you have not stays a dark shape called "???": no name, no description, no stats.
+function Game.known(id: string): boolean
+	return Game.progress ~= nil and Game.progress.parts[id] ~= nil
+end
+
 function Game.rarityColor(rarity: number): Color3
 	local r = Game.Parts.Rarities[rarity]
 	return Color3.fromHex(if r then r.color else "#5a5270")
