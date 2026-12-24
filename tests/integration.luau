@@ -831,9 +831,10 @@ while runs < RUNS and frames < 60 * 60 * 200 do
 	if frames % 2400 == 0 and screen == "" then
 		uis.LastInputTypeChanged:Fire(Enum.UserInputType.Touch)
 		Input.stick, Input.stickFrom = Vector2.new(0.7, -0.4), Vector2.new(Draw.width - 90, Draw.height - 70)
-	elseif frames % 2400 == 40 then
+	elseif frames % 2400 == 40 and Input.mode == "touch" then
 		once("touch", Input.mode == "touch" and screen == "")
-		uis.LastInputTypeChanged:Fire(Enum.UserInputType.Gamepad1)
+		-- Not on a menu: a gamepad there would swallow the mouse clicks this test relies on.
+		uis.LastInputTypeChanged:Fire(if screen == "" then Enum.UserInputType.Gamepad1 else Enum.UserInputType.MouseMovement)
 	elseif frames % 2400 == 80 then
 		uis.LastInputTypeChanged:Fire(Enum.UserInputType.MouseMovement)
 		Input.stick, Input.stickFrom = nil, nil
