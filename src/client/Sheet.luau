@@ -1,8 +1,8 @@
 --!native
--- Turns the pixel data in ArtSheet1-13 into images while the game runs, so nothing needs uploading to Roblox.
+-- Turns the pixel data in the ArtSheet modules into images while the game runs, so nothing needs uploading to Roblox.
 -- In a published game this needs "Allow Mesh / Image APIs" (Studio: Experience Settings > Security).
--- Prefer uploaded images? Upload the 26 PNG sheets in art/ and list their ids here, in this order:
--- sheet.png, sheet_white.png, sheet2.png, sheet2_white.png, sheet3.png, ... sheet13_white.png
+-- Prefer uploaded images? Upload the PNG sheets in art/ and list their ids here, in this order:
+-- sheet.png, sheet_white.png, sheet2.png, sheet2_white.png, sheet3.png, ... and so on
 local IDS: { string } = {} -- e.g. { "rbxassetid://1", "rbxassetid://2", ... }
 
 -- Published games get a small, device-dependent budget for EditableImages (people report 5-6 of 1024x1024; Studio has no limit).
@@ -12,18 +12,27 @@ local Players = game:GetService("Players")
 local Art = require(script.Parent.Art)
 local Skins = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Skins"))
 
-local COUNT = 13
-local MENU = 8 -- sheets 1-8 are the fonts, the menu, the rooms and the characters: the game starts when these are done
-local ROWS = 2600 -- roughly how many rows of pixels those are, for the loading bar
+-- What is on each sheet is up to art/build.py. The ones with enemies come late: the game starts once everything else (font, menu,
+-- rooms, characters) is there.
+local COUNT = 0
+local late: { [number]: boolean } = {}
+for name, frame in Art.Frames do
+	COUNT = math.max(COUNT, frame[1])
+	if name:match("_move$") then
+		late[frame[1]] = true
+	end
+end
+local CROWD = Art.Frames.Chaser_move[1] -- regular enemies
 
 local Sheet = {
 	version = 0, -- goes up whenever an image is added or replaced
 	progress = 0, -- of the loading screen, 0-1
 	ready = false,
+	late = late,
 	failed = nil :: string?, -- what to tell the player when there is no art at all
 }
 type Job = { i: number, kind: string } -- kind: "color", "white" (silhouettes for flashes and outlines) or a skin id
-type Made = { content: any, shrink: number, image: any, static: any }
+type Made = { content: any, shrink: number, image: any }
 local made: { [string]: { [number]: Made } } = { color = {}, white = {} }
 local queue: { Job } = {}
 local asked: { [string]: { [number]: boolean } } = {}
@@ -148,29 +157,15 @@ end
 local baking = 0 -- images on their way to becoming static
 
 -- Swaps in the static copy and frees the editable one.
-local function settle(m: Made)
+local function settle(m: Made, static: any)
 	local image = m.image
-	m.content, m.image, m.static = m.static, nil, nil
+	m.content, m.image = static, nil
 	Sheet.version += 1
 	task.spawn(function()
 		task.wait() -- two frames, so nothing on screen still uses it
 		task.wait()
 		image:Destroy()
 	end)
-end
-
--- Out of image memory: give up editable copies that already have a static one. Returns false if there are none.
-local function free(): boolean
-	local any = false
-	for _, list in made do
-		for _, m in list do
-			if m.static then
-				settle(m)
-				any = true
-			end
-		end
-	end
-	return any
 end
 
 local refused = false -- the API itself is off
@@ -186,22 +181,17 @@ local function create(size: Vector2): any
 			refused = Sheet.version == 0
 			warn("MORE ROUNDS! could not create an image: " .. tostring(image))
 		end
-		if free() then
-			task.wait()
-			task.wait()
-			task.wait()
-		elseif baking > 0 then
-			task.wait(0.1)
-		else
+		if baking == 0 then
 			break
 		end
+		task.wait(0.1) -- another one is about to be freed
 	end
 	return nil
 end
 
 -- A new static image shows nothing until it has loaded once, so it loads on tiny labels behind everything first.
 local warmer: ScreenGui? = nil
-local patience = 2
+local patience = 4
 local function warm(content: any): boolean
 	if not warmer then
 		local gui = Instance.new("ScreenGui")
@@ -222,7 +212,7 @@ local function warm(content: any): boolean
 		task.wait()
 	until label.IsLoaded or os.clock() - from > patience
 	if not label.IsLoaded then
-		patience = 0.2 -- this client does not tell: do not wait for it every time
+		patience = 1 -- this client may never tell: do not wait that long every time
 	end
 	return label.IsLoaded -- the label stays, so the image is not unloaded again
 end
@@ -237,9 +227,9 @@ local function bake(m: Made)
 		return AssetService:CreateDataModelContentAsync(Content.fromObject(m.image))
 	end)
 	if ok and result == Enum.CreateContentResult.Success and static then
-		m.static = static
-		if warm(static) and m.static then
-			settle(m)
+		-- Never swap to something this client has not proven it can show.
+		if warm(static) then
+			settle(m, static)
 		end
 	else
 		canBake = false
@@ -273,7 +263,9 @@ local function build(job: Job, step: ((number) -> ())?): boolean
 	local skin = Skins.get(kind)
 	local pixels = decode(sheet, palette(sheet, kind, if skin then painter(skin) else nil), step)
 	local size, shrink = Vector2.new(Art.Width, sheet.Height), 1
-	local image = create(size)
+	-- Without static copies everything has to fit at once, so bosses are made small right away.
+	local tight = not canBake and late[i] and i ~= CROWD
+	local image = if tight then nil else create(size)
 	if not image and i > 2 and kind ~= "white" and not refused then
 		local small, h = halve(pixels, sheet.Height)
 		pixels, size, shrink = small, Vector2.new(Art.Width // 2, h), 0.5
@@ -284,7 +276,7 @@ local function build(job: Job, step: ((number) -> ())?): boolean
 	end
 	image:WritePixelsBuffer(Vector2.zero, size, pixels)
 	made[kind] = made[kind] or {}
-	local m: Made = { content = Content.fromObject(image), shrink = shrink, image = image, static = nil }
+	local m: Made = { content = Content.fromObject(image), shrink = shrink, image = image }
 	made[kind][i] = m
 	Sheet.version += 1
 	task.spawn(bake, m)
@@ -332,11 +324,16 @@ function Sheet.get(i: number, kind: string): (any, number, boolean)
 end
 
 local function load()
-	local rows = 0
-	for i = 1, MENU do
+	local first = {}
+	for i = 1, COUNT do
+		if not late[i] and not made.color[i] then
+			table.insert(first, i)
+		end
+	end
+	for n, i in first do
 		local fine, err = pcall(function()
 			assert(build({ i = i, kind = "color" }, function(part)
-				Sheet.progress = math.min(1, (rows + part * source[i].Height) / ROWS)
+				Sheet.progress = (n - 1 + part) / #first
 			end), "no room")
 		end)
 		if not fine then
@@ -348,15 +345,15 @@ local function load()
 				return
 			end
 		end
-		rows += if source[i] then source[i].Height else 0
 	end
 	Sheet.progress, Sheet.ready = 1, true
 	-- From here on somebody may be playing.
 	slice = 0.004
-	for i = MENU + 1, COUNT do
+	want(CROWD, "color")
+	for i in late do
 		want(i, "color")
 	end
-	want(MENU + 1, "white") -- regular enemies flash and have outlines from the first fight on
+	want(CROWD, "white") -- regular enemies flash and have outlines from the first fight on
 	while true do
 		-- Real colors before silhouettes and skins, in case there is no room for everything.
 		local job = queue[1]
@@ -388,10 +385,10 @@ end
 
 if #IDS == COUNT * 2 then
 	for i = 1, COUNT do
-		made.color[i] = { content = Content.fromUri(IDS[i * 2 - 1]), shrink = 1, image = nil, static = nil }
-		made.white[i] = { content = Content.fromUri(IDS[i * 2]), shrink = 1, image = nil, static = nil }
+		made.color[i] = { content = Content.fromUri(IDS[i * 2 - 1]), shrink = 1, image = nil }
+		made.white[i] = { content = Content.fromUri(IDS[i * 2]), shrink = 1, image = nil }
 	end
-	MENU, Sheet.version = 0, 1
+	Sheet.version = 1
 end
 task.spawn(load)
 

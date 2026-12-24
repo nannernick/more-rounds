@@ -406,7 +406,7 @@ load = function(path: string)
 	end
 	-- Lune has no Content type: note which sheet a label uses instead.
 	if file:find("Draw") then
-		source = source:gsub("\n(\t+)label%.", "\n%1WROTE() label.")
+		source = source:gsub("\n(\t+)label([%.%[])", "\n%1WROTE() label%2")
 		source = source:gsub("label%.ImageContent = content", 'local _, _, exact = Sheet.get(sheet, if white then "white" else skin or "color") label:SetAttribute("White", white == true and exact) label:SetAttribute("Sheet", sheet) label:SetAttribute("Skin", if exact then skin else nil)')
 	end
 	source = source:gsub("label%.ImageContent = content", ""):gsub("Enum%.CreateContentResult%.Success", '"Success"')

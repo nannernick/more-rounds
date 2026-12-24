@@ -143,13 +143,14 @@ function Draw:place(item: any, x: number, y: number, w: number, h: number, z: nu
 		label.Rotation = rot
 	end
 	local clear = 1 - alpha * self.alpha
-	if item.color ~= color or item.clear ~= clear then
-		item.color, item.clear = color, clear
-		if class == "ImageLabel" then
-			label.ImageColor3, label.ImageTransparency = color, clear
-		else
-			label.BackgroundColor3, label.BackgroundTransparency = color, clear
-		end
+	local image = class == "ImageLabel"
+	if item.color ~= color then
+		item.color = color
+		label[if image then "ImageColor3" else "BackgroundColor3"] = color
+	end
+	if item.clear ~= clear then
+		item.clear = clear
+		label[if image then "ImageTransparency" else "BackgroundTransparency"] = clear
 	end
 end
 
@@ -193,7 +194,7 @@ function Draw:sprite(name: string, x: number, y: number, z: number, o: any?)
 	local content, shrink = pool.content, pool.shrink
 	if not content then
 		-- Its art is still loading. Bodies are boxes until then, so nobody gets hit by something invisible.
-		if sheet >= 9 and not white then
+		if Sheet.late[sheet] and not white then
 			self:rect(x - dw * 0.3, y - dh * 0.3, dw * 0.6, dh * 0.6, Draw.hex("#0d0a12"), z, alpha)
 			self:rect(x - dw * 0.3 + 2, y - dh * 0.3 + 2, dw * 0.6 - 4, dh * 0.6 - 4, Draw.hex("#8a3a4a"), z, alpha)
 		end

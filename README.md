@@ -8,7 +8,7 @@ Pixel-art top-down roguelite shooter for Roblox, 1-4 players. Insert a character
 **Developer way:** install [Rojo](https://rojo.space) and its Studio plugin, run `rojo serve`, then connect from the plugin. Rebuild the place file with `rojo build -o MoreRounds.rbxl`.
 
 **Before publishing**
-- Turn on **Allow Mesh / Image APIs** (Studio: Experience Settings > Security). The art is built from code, and without this setting published games show an error screen instead. To avoid the setting, upload the 26 `art/sheet*.png` images and list their ids in `src/client/Sheet.luau`.
+- Turn on **Allow Mesh / Image APIs** (Studio: Experience Settings > Security). The art is built from code, and without this setting published games show an error screen instead. To avoid the setting, upload the `art/sheet*.png` images and list their ids in `src/client/Sheet.luau`.
 - Set max players per server to **4**.
 - Saves use DataStores, which only work once the game is published. To test them in Studio, also turn on **Enable Studio Access to API Services**. Without it everything works but resets each time.
 
@@ -125,7 +125,7 @@ src/server/
   Arena         Invisible walls
 src/client/
   Main.client   Frame loop, aiming, server events
-  Draw, Sheet   Sprite renderer and art loading      Art, ArtSheet1-13   Generated, do not edit
+  Draw, Sheet   Sprite renderer and art loading      Art, ArtSheet*   Generated, do not edit
   World, Bullets, Fx, View                           Everything in the room
   Gun, GunArt   Ammo, reload and heat prediction; drawing guns with their parts
   Music, Sfx    Song choice and mixing, sound effects
