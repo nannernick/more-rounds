@@ -35,7 +35,7 @@ return {
 	FloorHeal = 0.35,
 
 	CountBase = 9,
-	CountPerFloor = 2,
+	CountPerFloor = 2.2,
 	CountPerRoom = 0.6,
 	CountPerPlayer = 0.6,
 	CountMax = 28,
