@@ -410,6 +410,9 @@ return function(Sim: any)
 
 	local AI = {} :: any
 
+	-- Training targets just stand there.
+	function AI.dummy() end
+
 	-- Ranged and charging attacks take turns, so a full room is a rhythm and not one wall of shots.
 	local function myTurn(self: any, e: any): boolean
 		if self.time < e.nextAttack or self.time < (self.volleyAt or 0) then

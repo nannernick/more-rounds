@@ -205,22 +205,30 @@ return function(Sim: any)
 		end
 		p.progress.parts[id] = rarity
 		self:progressChanged(p)
-		local core = p.core
-		if core and old == 0 and self.defs.Progress.canEquip(p.progress, core, part.slot, id) then
-			local offer = { id = self:id(), kind = "part", options = { id } }
-			if wait then
-				self:after(wait, function()
-					if self.players[key] == p and p.core == core then
-						table.insert(p.choices, offer)
-						p.dirty = true
-					end
-				end)
-			else
-				table.insert(p.choices, offer)
-				p.dirty = true
-			end
+		if old == 0 then
+			self:offerPart(p, id, wait)
 		end
 		return true
+	end
+
+	-- Asks whether a part should go on the gun they are playing, if its slot is open.
+	function Sim:offerPart(p: any, id: string, wait: number?)
+		local core = p.core
+		if not core or not self.defs.Progress.canEquip(p.progress, core, self.defs.Parts.get(id).slot, id) then
+			return
+		end
+		local offer = { id = self:id(), kind = "part", options = { id } }
+		if wait then
+			self:after(wait, function()
+				if self.players[p.key] == p and p.core == core then
+					table.insert(p.choices, offer)
+					p.dirty = true
+				end
+			end)
+		else
+			table.insert(p.choices, offer)
+			p.dirty = true
+		end
 	end
 
 	-- Every player rolls their own drops, so nobody competes for loot.
@@ -281,6 +289,18 @@ return function(Sim: any)
 				self.emit("tickets", { amount = amount, total = p.ticketsGained }, key)
 			end
 		end
+	end
+
+	-- They made it through the training floor. Pays once in a lifetime. Returns whether it did.
+	function Sim:trained(key: any): boolean
+		local p = self.players[key]
+		if not p or p.progress.trained > 0 then
+			return false
+		end
+		p.progress.trained = 1
+		p.progress.ticketsEarned += self.defs.Progress.TrainingTickets
+		self.emit("progress", p.progress, key)
+		return true
 	end
 
 	function Sim:chapterBeaten()
@@ -390,15 +410,26 @@ return function(Sim: any)
 
 	-- A new slot on the gun: the biggest step a character takes. It never opens empty.
 	function Sim:openSlot(p: any, slot: any)
-		self.emit("slot", { slot = slot.id, core = p.core }, p.key)
 		local Parts = self.defs.Parts
-		local id = Parts.starter(p.progress, slot.id, p.core, function()
+		local new = Parts.starter(p.progress, slot.id, p.core, function()
 			return self:rand()
 		end)
-		if id then
-			self:givePart(p.key, id, if slot.id == "core" then Parts.CoreRarity else 1)
-			self.emit("part", { id = id, rarity = p.progress.parts[id], x = p.x, z = p.z, n = 4 }, p.key)
+		local id = new
+		if new then
+			self:givePart(p.key, new, if slot.id == "core" then Parts.CoreRarity else 1)
+		else
+			-- Something that fits has been waiting for this. Offer the best of it.
+			for _, owned in Parts.list(slot.id, p.core) do
+				if (p.progress.parts[owned] or 0) > (id and p.progress.parts[id] or 0) then
+					id = owned
+				end
+			end
+			if id and not p.progress.loadout[p.core][slot.id] then
+				self:offerPart(p, id)
+			end
 		end
+		-- part: what comes with it. new: you did not have it before.
+		self.emit("slot", { slot = slot.id, core = p.core, part = id, rarity = p.progress.parts[id], new = new ~= nil }, p.key)
 	end
 
 	-- A rare or better part for reaching a level.

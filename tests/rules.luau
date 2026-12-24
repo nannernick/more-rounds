@@ -163,9 +163,15 @@ sim:awardXp(100)
 check("XP goes to the character you play", p.progress.xp.Fire == 100 and p.progress.xp.Storm == 0)
 sim:givePart(1, "Heavy", 2)
 check("parts for a locked slot are kept, not offered", p.progress.parts.Heavy == 2 and #p.choices == 0 and p.progress.loadout.Fire.barrel == nil)
+local opened
+sim.emit = function(name, data)
+	opened = if name == "slot" then data else opened
+end
 sim:addXp(p, 700)
-check("opening the barrel slot is announced, and it had a part already", defs.Progress.level(p.progress.xp.Fire) == 2 and #p.choices == 0)
+check("opening the barrel slot is announced and offers the part that was waiting for it", defs.Progress.level(p.progress.xp.Fire) == 2 and opened.slot == "barrel" and opened.part == "Heavy" and opened.rarity == 2 and not opened.new
+	and #p.choices == 1 and p.choices[1].options[1] == "Heavy" and p.progress.loadout.Fire.barrel == nil)
 sim.phase = "clear"
+sim:pickItem(1, 0)
 sim:givePart(1, "Vented", 2)
 check("a new part is offered, never slotted by itself", p.choices[1].kind == "part" and p.progress.loadout.Fire.barrel == nil)
 sim:pickItem(1, 0)
@@ -176,7 +182,7 @@ check("taking the offer slots it mid-run", p.progress.loadout.Fire.barrel == "Ru
 sim:givePart(1, "Vented", 3)
 check("a better copy of a part you know is not offered again", #p.choices == 0 and p.progress.parts.Vented == 3)
 sim:addXp(p, 1600)
-check("the core slot never opens empty", defs.Progress.level(p.progress.xp.Fire) >= 5 and p.choices[1] and defs.Parts.get(p.choices[1].options[1]).core == "Fire")
+check("the core slot never opens empty", opened.slot == "core" and opened.new and opened.rarity == defs.Parts.CoreRarity and defs.Progress.level(p.progress.xp.Fire) >= 5 and p.choices[1] and defs.Parts.get(p.choices[1].options[1]).core == "Fire")
 local firstCore = p.choices[1].options[1]
 sim:pickItem(1, 1)
 check("a core part changes how you play right away", p.unique == firstCore)
@@ -203,6 +209,197 @@ sim:equip(1, {}, 5, sim)
 local cheat = defs.Progress.clean({ xp = { Fire = 700 }, parts = { Heavy = 99, Vented = 0 / 0, Dragon = 1, get = 3, Order = 2 }, loadout = { Fire = { barrel = "Heavy", grip = "Stock", core = "Railgun" }, Storm = 4 } }, defs.Cores.Order)
 check("bad save data is cleaned", cheat.parts.Heavy == #defs.Parts.Rarities and cheat.parts.Vented == nil and cheat.parts.Dragon == 3 and cheat.parts.get == nil and cheat.parts.Order == nil
 	and cheat.loadout.Fire.barrel == "Heavy" and cheat.loadout.Fire.grip == nil and cheat.loadout.Fire.core == nil)
+
+-- Offers outlive the run they came from, items do not.
+sim, p = setup("Fire")
+p.progress.xp.Fire = 1000
+sim:addChoice(p, "item")
+sim:givePart(1, "Heavy", 1)
+sim:givePart(1, "Vented", 2)
+sim:finish(true)
+check("the results screen only asks about parts", #p.choices == 2 and p.choices[1].options[1] == "Heavy")
+sim:pickItem(1, 2)
+sim:pickItem(1, "1")
+check("an offer takes yes or no and nothing else", #p.choices == 2)
+sim:pickItem(1, 1)
+check("a part can go on after the run is over", p.progress.loadout.Fire.barrel == "Heavy" and #p.choices == 1)
+sim:pickItem(1, 0)
+check("and the next one can stay off", p.progress.loadout.Fire.barrel == "Heavy" and p.progress.parts.Vented == 2 and #p.choices == 0)
+sim:pickItem(1, 1)
+check("answering twice does nothing", p.progress.loadout.Fire.barrel == "Heavy")
+sim, p = setup("Fire")
+sim:givePart(1, "Leech", 1)
+check("no offer while the slot is locked", #p.choices == 0 and p.progress.parts.Leech == 1)
+sim, p = setup("Fire")
+sim.floor, sim.room = defs.Run.Stages, { kind = "boss", x = 0, y = 0, scrap = {}, pickups = {}, barrels = {}, vents = {} }
+p.progress.xp.Fire = 500
+sim:roomCleared()
+check("beating the last boss can open a slot, and its part is offered on the results screen", sim.phase == "results" and #p.choices >= 1 and p.choices[1].kind == "part")
+check("the next slot is known", defs.Progress.nextSlot(0).id == "barrel" and defs.Progress.nextSlot(2).id == "core" and defs.Progress.nextSlot(14) == nil)
+
+-- The training floor, played through once per kind of gun by someone who does what it says.
+local function train(core: string, clumsy: boolean): (any, any, { string }, { string })
+	local steps, notes, over = {}, {}, false
+	local t = Sim.new(defs, 11, function(name, data)
+		if name == "lesson" and data.id then
+			table.insert(steps, data.id)
+		elseif name == "lesson" and data.note then
+			table.insert(notes, data.note)
+		elseif name == "trained" then
+			over = true
+		elseif name == "xp" or name == "tickets" or name == "part" then
+			error("training must not pay: " .. name)
+		end
+	end)
+	t.training = {}
+	local q = t:addPlayer(1, "a")
+	t:selectCore(1, core)
+	local shot, shotAt, once = 0, 0, {} :: any
+	local function go(x: number, z: number)
+		local d = math.sqrt((x - q.x) ^ 2 + (z - q.z) ^ 2)
+		local far = math.min(d, t:walkSpeed(q) / 30)
+		if d > 0.1 then
+			q.x += (x - q.x) / d * far
+			q.z += (z - q.z) / d * far
+		end
+	end
+	local function shoot(e: any)
+		local aim = math.atan2(e.z - q.z, e.x - q.x)
+		shot += 1
+		t:fire(1, shot, aim, q.x, q.z)
+		local id = shot
+		t:after(0.4, function()
+			t:claimHit(1, id, math.ceil(q.stats.pellets / 2), e.id)
+		end)
+	end
+	local function fight()
+		local _, e = next(t.enemies)
+		if e then
+			local d = math.sqrt((e.x - q.x) ^ 2 + (e.z - q.z) ^ 2)
+			if d > (if q.stats.melee then 6 else 14) then
+				go(e.x, e.z)
+			end
+			shoot(e)
+		end
+	end
+	local step, seconds = nil, 0
+	while not over and seconds < 400 do
+		seconds += 1 / 30
+		t:step(1 / 30)
+		local T = t.training
+		step = T.step and T.step.id
+		if not step or T.doneAt then
+			continue
+		end
+		local fresh = once.step ~= T.at
+		once.step = T.at
+		if fresh then
+			once.at, once.tried = t.time, nil
+		end
+		if step == "move" then
+			go(T.mark[1], T.mark[2])
+		elseif step == "dash" then
+			if clumsy and not once.walked then
+				go(4, 0)
+				once.walked = q.x > 0
+			elseif math.abs(q.x + 8) > 7 then
+				go(if q.x < -8 then -14 else -2, 0)
+			else
+				local side = if q.x < -8 then 1 else -1
+				if t:dash(1, side, 0) then
+					q.x += side * 15
+				end
+			end
+		elseif step == "shoot" or step == "rage" or step == "fight" then
+			if clumsy and step == "fight" and not once.died then
+				once.died = true
+				q.safeUntil = 0
+				t:hurt(q, 9999, 0, 0)
+				assert(q.down)
+			end
+			fight()
+		elseif step == "heat" then
+			if q.heat < (if clumsy and #notes < 3 then 200 else 80) and not once.tried then
+				fight()
+			else
+				once.tried = true
+			end
+		elseif step == "reload" then
+			if not q.reloadAt then
+				t:reload(1)
+			elseif not q.reloadTried and (clumsy or (t.time - q.reloadAt) / q.stats.reload > 0.55) then
+				t:reload(1)
+			end
+		elseif step == "barrel" then
+			local _, b = next(t.barrels)
+			if math.abs(b.x - q.x) > (if q.stats.melee then 5 else 18) then
+				go(b.x, b.z)
+			end
+			shoot(b)
+		elseif step == "ability" then
+			if clumsy and not once.alone then
+				once.alone = true
+				q.x, q.z = -40, 20
+				t:ability(1)
+			else
+				go(0, 0)
+				if math.abs(q.x) + math.abs(q.z) < 1 then
+					t:ability(1, 1, 0)
+				end
+			end
+		elseif step == "take" then
+			go(-26, 0)
+			t:interact(1)
+		elseif step == "throw" then
+			if clumsy and not once.missed then
+				once.missed = true
+				t:useSecondary(1, q.x - 20, q.z + 20)
+			else
+				t:useSecondary(1, 4, -17)
+			end
+		elseif step == "chest" then
+			go(0, 3)
+			if #q.choices == 0 then
+				t:interact(1)
+			else
+				t:pickItem(1, 1)
+			end
+		elseif step == "scrap" then
+			go(-24, 0)
+		elseif step == "shop" then
+			go(0, 3)
+			t:buy(1, if clumsy then 3 else 2)
+			t:buy(1, 1)
+			if #q.choices > 0 then
+				t:pickItem(1, 1)
+			end
+		elseif step == "door" or step == "exit" then
+			go(47, 0)
+		end
+	end
+	check(`{core} gets through training{if clumsy then " the hard way" else ""}, stuck at {step}`, over)
+	check("nobody goes home with XP", q.progress.xp[core] == 0 and next(q.progress.parts) == nil and not q.down)
+	return t, q, steps, notes
+end
+for _, core in defs.Cores.Order do
+	local _, _, steps = train(core, false)
+	local gun = if defs.Cores[core].melee then "rage" elseif defs.Cores[core].heat then "heat" else "reload"
+	check(core .. " learns their own gun", steps[4] == gun and #steps == 16 and steps[16] == "exit")
+end
+for _, core in { "Fire", "Steel" } do
+	local _, _, _, notes = train(core, true)
+	local said = table.concat(notes, " ")
+	check("mistakes are explained and forgiven: " .. said, said:find("walked") and said:find(if core == "Steel" then "hot" else "jam") and said:find("alone") and said:find("missed") and said:find("down"))
+end
+sim = Sim.new(defs, 3, function() end)
+p = sim:addPlayer(1, "a")
+check("someone new is offered the training", defs.Progress.isNew(p.progress))
+check("finishing it pays once", sim:trained(1) and not sim:trained(1) and p.progress.ticketsEarned == defs.Progress.TrainingTickets and not defs.Progress.isNew(p.progress))
+p.away = true
+sim:addPlayer(2, "b")
+sim:selectCore(2, "Fire")
+wait(sim, 1.2)
+check("a run does not wait for someone in training", sim.phase ~= "lobby" and p.core == nil)
 
 -- Drop odds
 local rolled = { 0, 0, 0, 0, 0 }
@@ -1351,7 +1548,7 @@ end
 
 -- Every item and core part must be used by game code and have an icon, so no card does nothing.
 local fs = require("@lune/fs")
-local code = fs.readFile("src/server/Players.luau") .. fs.readFile("src/server/Combat.luau")
+local code = fs.readFile("src/server/Players.luau") .. fs.readFile("src/server/Sim.luau") .. fs.readFile("src/server/Combat.luau")
 local art = fs.readFile("src/client/Art.luau")
 local everything = table.clone(defs.Items)
 for id, part in defs.Parts do

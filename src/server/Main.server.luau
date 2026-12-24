@@ -38,6 +38,15 @@ local TEST = defs.Tuning.TestParts and game:GetService("RunService"):IsStudio()
 local place: () -> ()
 local saveSoon: (Player, Session) -> ()
 local sim: any
+-- Players on the training floor each have a Sim of their own, and stand on a floor high above everyone else's.
+local training: { [Player]: any } = {}
+local UP = 64
+
+-- The Sim a player is in right now.
+local function at(plr: Player): any
+	return training[plr] or sim
+end
+
 sim = Sim.new(defs, os.time() + math.floor(os.clock() * 1000), function(name: string, data: any, only: any)
 	if name == "place" then
 		place()
@@ -66,7 +75,7 @@ sim = Sim.new(defs, os.time() + math.floor(os.clock() * 1000), function(name: st
 		return
 	end
 	for plr, s in sessions do
-		if s.ready then
+		if s.ready and not training[plr] then
 			net:FireClient(plr, name, data)
 		end
 	end
@@ -82,7 +91,7 @@ end
 local function putAt(plr: Player, x: number, z: number)
 	local character, r = plr.Character, root(plr)
 	if character and r then
-		character:PivotTo(CFrame.new(x, 3.2, z))
+		character:PivotTo(CFrame.new(x, 3.2 + (if training[plr] then UP else 0), z))
 		r.AssemblyLinearVelocity = Vector3.zero
 	end
 	local s = sessions[plr]
@@ -94,15 +103,16 @@ end
 
 place = function()
 	for plr, p in sim.players do
-		putAt(plr, p.x, p.z)
+		if not training[plr] then
+			putAt(plr, p.x, p.z)
+		end
 	end
 end
 
 local function onCharacter(plr: Player, character: Model)
 	local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
 	local r = character:WaitForChild("HumanoidRootPart", 10)
-	local p = sim.players[plr]
-	if not humanoid or not r or not p then
+	if not humanoid or not r or not sim.players[plr] then
 		return
 	end
 	humanoid.UseJumpPower = true
@@ -121,7 +131,10 @@ local function onCharacter(plr: Player, character: Model)
 	end
 	character.DescendantAdded:Connect(group)
 	task.wait()
-	putAt(plr, p.x, p.z)
+	local p = at(plr).players[plr]
+	if p then
+		putAt(plr, p.x, p.z)
+	end
 end
 
 local function onPlayer(plr: Player)
@@ -166,33 +179,85 @@ local function shop(plr: Player): boolean
 	return false
 end
 
+-- Everything a client needs to see the run it has just walked in on.
+local function sync(plr: Player)
+	local enemies, pickups, cores = {}, {}, {}
+	for _, e in sim.enemies do
+		table.insert(enemies, sim:enemyInfo(e))
+	end
+	for _, pk in sim.pickups do
+		table.insert(pickups, pk)
+	end
+	local scrap = {}
+	for _, pile in sim.room and sim.room.scrap or {} do
+		table.insert(scrap, pile)
+	end
+	for key, p in sim.players do
+		if p.core then
+			table.insert(cores, { key = key, core = p.core, unique = p.unique, skin = p.progress.wearing[p.core] })
+		end
+	end
+	net:FireClient(plr, "sync", { phase = sim:phaseInfo(), enemies = enemies, pickups = pickups, scrap = scrap, cores = cores })
+	sim.players[plr].dirty = true
+	if sim.phase == "results" and sim.lastResults then
+		net:FireClient(plr, "results", sim.lastResults)
+	end
+end
+
+-- Back from the training floor. won: all the way through, so it counts.
+local function endTraining(plr: Player, won: boolean)
+	local p = sim.players[plr]
+	training[plr]:setPaused(false)
+	training[plr] = nil
+	if not p then
+		return
+	end
+	p.away = nil
+	sim:setPaused(false) -- whoever was playing alone is not any more
+	net:FireClient(plr, "state", sim:playerState(p))
+	sync(plr)
+	putAt(plr, p.x, p.z)
+	if won then
+		-- Paid only where the save is, so it cannot be paid twice.
+		local paid = (TEST or Save.ready(plr)) and sim:trained(plr)
+		net:FireClient(plr, "trained", { tickets = if paid then defs.Progress.TrainingTickets else 0 })
+	end
+end
+
+local function startTraining(plr: Player, core: any)
+	local p = sim.players[plr]
+	if training[plr] or not p or p.core or not sessions[plr].ready then
+		return
+	end
+	local own = Sim.new(defs, os.time() + math.floor(os.clock() * 1000), function(name: string, data: any)
+		if name == "place" then
+			putAt(plr, training[plr].players[plr].x, training[plr].players[plr].z)
+		elseif name == "trained" then
+			endTraining(plr, true)
+		elseif name ~= "progress" then
+			net:FireClient(plr, name, data)
+		end
+	end)
+	own.training = {}
+	training[plr], p.away = own, true
+	-- A copy: what happens in here stays in here.
+	own:addPlayer(plr, p.name, p.id).progress = defs.Progress.clean(p.progress, defs.Cores.Order)
+	if sim.phase ~= "lobby" then
+		net:FireClient(plr, "phase", own:phaseInfo()) -- clears away the run they were watching
+	end
+	own:selectCore(plr, core)
+	if not own.players[plr].core then
+		endTraining(plr, false)
+	end
+end
+
 local handlers: { [string]: (Player, Session, ...any) -> () } = {
 	ready = function(plr, s)
 		if s.ready then
 			return
 		end
 		s.ready = true
-		local enemies, pickups, cores = {}, {}, {}
-		for _, e in sim.enemies do
-			table.insert(enemies, sim:enemyInfo(e))
-		end
-		for _, pk in sim.pickups do
-			table.insert(pickups, pk)
-		end
-		local scrap = {}
-		for _, pile in sim.room and sim.room.scrap or {} do
-			table.insert(scrap, pile)
-		end
-		for key, p in sim.players do
-			if p.core then
-				table.insert(cores, { key = key, core = p.core, unique = p.unique, skin = p.progress.wearing[p.core] })
-			end
-		end
-		net:FireClient(plr, "sync", { phase = sim:phaseInfo(), enemies = enemies, pickups = pickups, scrap = scrap, cores = cores })
-		sim.players[plr].dirty = true
-		if sim.phase == "results" and sim.lastResults then
-			net:FireClient(plr, "results", sim.lastResults)
-		end
+		sync(plr)
 		task.spawn(function()
 			local record = Save.load(plr, function()
 				net:FireClient(plr, "say", { text = "YOUR SAVE IS SLOW TO LOAD" })
@@ -234,17 +299,22 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 		end)
 	end,
 	core = function(plr, _, id, chapter, nightmare)
-		sim:selectCore(plr, id, chapter, nightmare)
+		if not training[plr] then
+			sim:selectCore(plr, id, chapter, nightmare)
+		end
+	end,
+	train = function(plr, _, core)
+		startTraining(plr, core)
 	end,
 	reload = function(plr)
-		sim:reload(plr)
+		at(plr):reload(plr)
 	end,
 	overheat = function(plr)
-		sim:reportOverheat(plr)
+		at(plr):reportOverheat(plr)
 	end,
 	fire = function(plr, _, id, aim, x, z)
 		if num(id) and num(aim) and num(x) and num(z) then
-			sim:fire(plr, id, aim, x, z)
+			at(plr):fire(plr, id, aim, x, z)
 		end
 	end,
 	hits = function(plr, _, list)
@@ -252,52 +322,56 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 			for i = 1, math.min(#list, 40) do
 				local h = list[i]
 				if type(h) == "table" and num(h[1]) and num(h[2]) and num(h[3]) then
-					sim:claimHit(plr, h[1], h[2], h[3])
+					at(plr):claimHit(plr, h[1], h[2], h[3])
 				end
 			end
 		end
 	end,
 	dash = function(plr, s, dx, dz)
-		if num(dx) and num(dz) and sim:dash(plr, dx, dz) then
+		if num(dx) and num(dz) and at(plr):dash(plr, dx, dz) then
 			s.slack = math.min(90, s.slack + T.DashSpeed * T.DashTime + 6)
 		end
 	end,
 	ability = function(plr)
-		sim:ability(plr)
+		at(plr):ability(plr)
 	end,
 	secondary = function(plr, _, x, z)
 		if num(x) and num(z) then
-			sim:useSecondary(plr, x, z)
+			at(plr):useSecondary(plr, x, z)
 		end
 	end,
 	taunt = function(plr)
-		if sim:canAct(sim.players[plr]) then
-			sim.emit("taunt", { key = plr })
+		if at(plr):canAct(at(plr).players[plr]) then
+			at(plr).emit("taunt", { key = plr })
 		end
 	end,
 	interact = function(plr)
-		sim:interact(plr)
+		at(plr):interact(plr)
 	end,
 	pick = function(plr, _, i, slot)
 		if num(i) then
-			sim:pickItem(plr, i, slot)
+			at(plr):pickItem(plr, i, slot)
 		end
 	end,
 	buy = function(plr, _, i)
 		if num(i) then
-			sim:buy(plr, i)
+			at(plr):buy(plr, i)
 		end
 	end,
-	pause = function(_, _, on)
-		sim:setPaused(on == true)
+	pause = function(plr, _, on)
+		at(plr):setPaused(on == true)
 	end,
 	warp = function(plr, _, x, y)
 		if num(x) and num(y) then
-			sim:warp(plr, x, y)
+			at(plr):warp(plr, x, y)
 		end
 	end,
 	leave = function(plr)
-		sim:leaveRun(plr)
+		if training[plr] then
+			endTraining(plr, false)
+		else
+			sim:leaveRun(plr)
+		end
 	end,
 	settings = function(plr, s, data)
 		Save.settings(plr, data)
@@ -347,7 +421,7 @@ local function readPosition(plr: Player, p: any, s: Session, dt: number)
 	if not r then
 		return
 	end
-	local walk = sim:walkSpeed(p)
+	local walk = at(plr):walkSpeed(p)
 	local humanoid = (plr.Character :: Model):FindFirstChildOfClass("Humanoid")
 	if humanoid and humanoid.WalkSpeed ~= walk then
 		humanoid.WalkSpeed = walk
@@ -374,13 +448,13 @@ local function readPosition(plr: Player, p: any, s: Session, dt: number)
 	p.x, p.z = x, z
 end
 
-local function sendSnapshot()
+local function sendSnapshot(sim: any, only: Player?)
 	-- 10 bytes per enemy after a time stamp. Unreliable remotes drop anything over 900 bytes, so big crowds travel in parts.
 	local left = sim.enemyCount
 	local b, at, size
 	local function finish()
 		for plr, s in sessions do
-			if s.ready then
+			if plr == only or not only and s.ready and not training[plr] then
 				snap:FireClient(plr, b)
 			end
 		end
@@ -431,11 +505,12 @@ MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(plr: Player, 
 	end
 end)
 Players.PlayerRemoving:Connect(function(plr)
-	sessions[plr] = nil
+	sessions[plr], training[plr] = nil, nil
 	sim:removePlayer(plr)
 	Save.forget(plr)
 end)
 Arena.build(sim)
+Arena.training(UP)
 game:BindToClose(Save.close)
 
 local STEP = 1 / 30
@@ -443,7 +518,8 @@ local bank, snapBank = 0, 0
 RunService.Heartbeat:Connect(function(dt)
 	for plr, s in sessions do
 		s.tokens = math.min(120, s.tokens + dt * 90)
-		local p = sim.players[plr]
+		local own = at(plr)
+		local p = own.players[plr]
 		if p then
 			-- Round trip plus how far behind other objects are drawn on the client.
 			p.lag = math.clamp(plr:GetNetworkPing() + 0.05, 0, 0.3)
@@ -451,7 +527,7 @@ RunService.Heartbeat:Connect(function(dt)
 			if p.dirty and s.ready and os.clock() - s.stateAt > 0.06 then
 				p.dirty = false
 				s.stateAt = os.clock()
-				net:FireClient(plr, "state", sim:playerState(p))
+				net:FireClient(plr, "state", own:playerState(p))
 				plr:SetAttribute("Hp", p.hp / p.maxHp) -- for teammates' HUDs
 			end
 		end
@@ -460,10 +536,16 @@ RunService.Heartbeat:Connect(function(dt)
 	while bank >= STEP do
 		bank -= STEP
 		sim:step(STEP)
+		for _, own in training do
+			own:step(STEP)
+		end
 	end
 	snapBank += dt
 	if snapBank >= 1 / T.SnapshotRate then
 		snapBank = 0
-		sendSnapshot()
+		sendSnapshot(sim)
+		for plr, own in training do
+			sendSnapshot(own, plr)
+		end
 	end
 end)

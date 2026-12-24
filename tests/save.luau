@@ -221,7 +221,7 @@ B.forget(onB)
 A.forget(onA)
 
 -- a loadout changed right before hopping
-data["6"] = { progress = { parts = { Heavy = 1, Vented = 1 }, xp = { Fire = 100 }, loadout = { Fire = { barrel = "Heavy" } } } }
+data["6"] = { progress = { parts = { Heavy = 1, Vented = 1 }, xp = { Fire = 1000 }, loadout = { Fire = { barrel = "Heavy" } } } }
 A, B, onA, onB = server(), server(), player(6), player(6)
 mine = A.load(onA).progress
 mine.loadout.Fire.barrel = "Vented"
@@ -232,6 +232,21 @@ earn(B, onB, seen, 1, 0)
 A.forget(onA)
 B.forget(onB)
 check("but does not write it over the new one", data["6"].progress.loadout.Fire.barrel == "Vented")
+
+-- the training floor is remembered, by whichever server saw it
+data["7"] = nil
+A, B, onA, onB = server(), server(), player(7), player(7)
+mine = A.load(onA).progress
+check("a new save has not done the training", mine.trained == 0 and Progress.isNew(mine))
+seen = B.load(onB).progress
+mine.trained = 1
+mine.ticketsEarned += Progress.TrainingTickets
+A.progress(onA, mine)
+A.forget(onA)
+earn(B, onB, seen, 1, 0)
+B.forget(onB)
+check("finishing the training is saved and survives another server", data["7"].progress.trained == 1 and data["7"].progress.ticketsEarned == Progress.TrainingTickets + 1)
+check("saves from before there was one still load", Progress.clean({ best = 2 }, Cores.Order).trained == 0 and Progress.clean({ trained = "yes" }, Cores.Order).trained == 0)
 
 -- the store stops answering for a while: spending stops before others could take over
 A, onA = server(), player(6)
