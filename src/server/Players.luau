@@ -16,7 +16,8 @@ return function(Sim: any)
 	end
 
 	function Sim:resetPlayer(p: any)
-		p.items, p.levels, p.unique, p.stats = {}, {}, nil, {}
+		p.items, p.levels, p.stats = {}, {}, {}
+		p.unique = p.core and p.progress.loadout[p.core].core or nil -- the core part, which changes how you play
 		p.choices, p.looted, p.shop, p.phoenixUsed = {}, false, {}, false
 		p.secondary, p.secondaryAt = nil, 0
 		p.abilityAt, p.rateUntil, p.rateMul, p.overcharge, p.lockUntil = 0, 0, 1, 0, 0
@@ -33,7 +34,7 @@ return function(Sim: any)
 		p.dirty = true
 	end
 
-	-- Level of an item, or 1 for the held unique.
+	-- Level of an item, 0 if you do not hold it.
 	function Sim:has(p: any, id: string): number
 		return p.levels[id] or 0
 	end
@@ -44,9 +45,7 @@ return function(Sim: any)
 		for _, it in p.items do
 			p.levels[it.id] = it.level
 		end
-		if p.unique then
-			p.levels[p.unique] = 1
-		end
+		p.partStats = self.defs.Parts.total(p.progress, p.core)
 		local s = {} :: any
 		s.dashes = 1 + self:has(p, "Energy")
 		p.maxHp = 100
@@ -72,15 +71,16 @@ return function(Sim: any)
 			elseif p.unique == "RedHot" then
 				s.pierce += 2
 			end
-			-- permanent upgrades
+			-- gun parts
 			s.damage *= self:bonus(p, "damage")
 			s.interval /= self:bonus(p, "rate")
+			s.pierce += self:part(p, "pierce")
 			if s.heat then
-				s.heat /= self:bonus(p, "handling")
+				s.heat /= self:bonus(p, "reload")
 			else
-				s.reload /= self:bonus(p, "handling")
+				s.reload /= self:bonus(p, "reload")
 			end
-			local barrel, slugs, drum = self:has(p, "Barrel"), self:has(p, "Slugs"), 1 + 0.4 * self:has(p, "Mag")
+			local barrel, slugs, drum = self:has(p, "Barrel"), self:has(p, "Slugs"), 1 + 0.4 * self:has(p, "Mag") + self:part(p, "ammo")
 			s.damage *= (1 + 0.3 * slugs) * 0.85 ^ barrel
 			s.interval *= 1.08 ^ slugs / (1 + 0.18 * self:has(p, "Trigger"))
 			s.pellets += barrel
@@ -115,74 +115,150 @@ return function(Sim: any)
 			end
 		end
 		self.emit("core", { key = key, core = id, endless = self.endless })
+		self.emit("unique", { key = key, id = p.unique })
 	end
 
 	------------------------------------------------------------ permanent progress
 
-	-- 1 plus the character's permanent bonus for a stat.
+	-- What your slotted gun parts add to a stat.
+	function Sim:part(p: any, stat: string): number
+		return p.partStats[stat] or 0
+	end
+
 	function Sim:bonus(p: any, stat: string): number
-		local ranks = p.core and p.progress.ranks[p.core]
-		return 1 + (ranks and ranks[stat] or 0) * self.defs.Progress[stat].per
+		return 1 + self:part(p, stat)
+	end
+
+	-- Recompute after gear changes, keeping health and ammo in step.
+	function Sim:refit(p: any)
+		local oldMax, oldMag = p.maxHp, p.stats.mag or 0
+		self:recompute(p)
+		p.hp = math.min(p.maxHp, p.hp + math.max(0, p.maxHp - oldMax))
+		if p.stats.mag then
+			p.ammo = math.clamp(p.ammo + p.stats.mag - oldMag, 1, p.stats.mag)
+			self:sendAmmo(p)
+		end
+		p.dashes = math.min(p.stats.dashes, p.dashes)
+	end
+
+	-- Parts or loadout changed: tell the owner, and everyone else if it changes how they look.
+	function Sim:progressChanged(p: any)
+		self.emit("progress", p.progress, p.key)
+		if p.core then
+			local unique = p.progress.loadout[p.core].core
+			if unique ~= p.unique then
+				p.unique = unique
+				self.emit("unique", { key = p.key, id = unique })
+			end
+			self:refit(p)
+		end
 	end
 
 	function Sim:setProgress(key: any, data: any)
 		local p = self.players[key]
 		if p then
 			p.progress = self.defs.Progress.clean(data, self.defs.Cores.Order)
-			self:recompute(p)
-			p.hp = math.min(p.hp, p.maxHp)
-			self.emit("progress", p.progress, key)
+			self:progressChanged(p)
 		end
+	end
+
+	------------------------------------------------------------ gun parts
+
+	-- The one way to hand out a part: boss drops use it, and game passes or events can too.
+	-- Never lowers a rarity you already own. If the slot is free on the gun you are holding, it snaps in after `wait` seconds.
+	function Sim:givePart(key: any, id: string, rarity: number, wait: number?): boolean
+		local p, part = self.players[key], self.defs.Parts.get(id)
+		if not p or not part or (p.progress.parts[id] or 0) >= rarity then
+			return false
+		end
+		p.progress.parts[id] = rarity
+		self:progressChanged(p)
+		local core = p.core
+		local function snap()
+			if core and self.players[key] == p and p.core == core and self:wouldSnap(p, id) then
+				p.progress.loadout[core][part.slot] = id
+				self:progressChanged(p)
+			end
+		end
+		if wait then
+			self:after(wait, snap)
+		else
+			snap()
+		end
+		return true
+	end
+
+	function Sim:wouldSnap(p: any, id: string): boolean
+		local slot = self.defs.Parts.get(id).slot
+		return p.progress.loadout[p.core][slot] == nil and self.defs.Progress.canEquip(p.progress, p.core, slot, id)
+	end
+
+	-- Every player rolls their own drops, so nobody competes for loot.
+	function Sim:dropParts(x: number, z: number, won: boolean)
+		local P, Parts = self.defs.Progress, self.defs.Parts
+		local count = if won then 2 else 1
+		self.lootUntil = self.time + self.T.LootTime
+		for key, p in self.players do
+			for i = 1, if p.core then count else 0 do
+				local id, rarity = Parts.roll(p.progress, p.core, self.floor, (P.level(p.progress.xp[p.core])), function()
+					return self:rand()
+				end)
+				if id then
+					local old = p.progress.parts[id]
+					local on = self:givePart(key, id, rarity, if won then nil else self.T.LootEquip) and (self:wouldSnap(p, id) or p.progress.loadout[p.core][Parts.get(id).slot] == id)
+					self.emit("part", { id = id, rarity = rarity, old = old, x = x, z = z, n = i, on = on }, key)
+				else
+					self:addXp(p, Parts.DuplicateXp)
+				end
+			end
+		end
+	end
+
+	-- Slot a part, or pass no id to take it out. Only on the main screen, between runs.
+	function Sim:equip(key: any, core: any, slot: any, id: any)
+		local p = self.players[key]
+		if not p or p.core or type(core) ~= "string" or not p.progress.loadout[core] or type(slot) ~= "string" or not self.defs.Parts.slot(slot) then
+			return
+		end
+		if id == nil then
+			p.progress.loadout[core][slot] = nil
+		elseif self.defs.Progress.canEquip(p.progress, core, slot, id) then
+			p.progress.loadout[core][slot] = id
+		else
+			return
+		end
+		self:progressChanged(p)
+	end
+
+	------------------------------------------------------------ XP
+
+	function Sim:addXp(p: any, amount: number)
+		local P = self.defs.Progress
+		local before = P.level(p.progress.xp[p.core])
+		p.progress.xp[p.core] += amount
+		local after = P.level(p.progress.xp[p.core])
+		p.xpGained += amount
+		self.emit("progress", p.progress, p.key)
+		self.emit("xp", { amount = amount, total = p.xpGained, level = after, up = after > before }, p.key)
 	end
 
 	-- Everyone still in the run gets XP for the character they are playing.
 	function Sim:awardXp(amount: number)
-		local P = self.defs.Progress
-		for key, p in self.players do
+		for _, p in self.players do
 			if p.core then
-				local before = P.level(p.progress.xp[p.core])
-				p.progress.xp[p.core] += amount
-				local after = P.level(p.progress.xp[p.core])
-				p.xpGained += amount
-				self.emit("progress", p.progress, key)
-				self.emit("xp", { amount = amount, total = p.xpGained, level = after, up = after > before }, key)
+				self:addXp(p, amount)
 			end
-		end
-	end
-
-	-- Points are spent on the main screen, between runs.
-	function Sim:spendPoint(key: any, core: any, stat: any)
-		local p, P = self.players[key], self.defs.Progress
-		if not p or p.core or type(core) ~= "string" or not p.progress.ranks[core] or type(stat) ~= "string" or not table.find(P.Order, stat) then
-			return
-		end
-		local ranks = p.progress.ranks[core]
-		if ranks[stat] < P.MaxRank and P.spent(ranks) < (P.level(p.progress.xp[core])) then
-			ranks[stat] += 1
-			self.emit("progress", p.progress, key)
-		end
-	end
-
-	function Sim:refundPoints(key: any, core: any)
-		local p = self.players[key]
-		if p and not p.core and type(core) == "string" and p.progress.ranks[core] then
-			for _, id in self.defs.Progress.Order do
-				p.progress.ranks[core][id] = 0
-			end
-			self.emit("progress", p.progress, key)
 		end
 	end
 
 	------------------------------------------------------------ items
 
-	-- kind: "item" (pick 1 of 3), "unique" (pick 1 of your 3), "upgrade" (pick a held item to level up)
+	-- kind: "item" (pick 1 of 3) or "upgrade" (pick a held item to level up)
 	-- chest: play the chest opening before showing the cards
 	function Sim:addChoice(p: any, kind: string, chest: boolean?)
 		local items = self.defs.Items
 		local options = {}
-		if kind == "unique" then
-			options = table.clone(items.Uniques[p.core])
-		elseif kind == "upgrade" then
+		if kind == "upgrade" then
 			for _, it in p.items do
 				if it.level < items.MaxLevel then
 					table.insert(options, it.id)
@@ -217,7 +293,7 @@ return function(Sim: any)
 			return
 		end
 		local items = self.defs.Items
-		if i == 0 and choice.kind ~= "unique" then
+		if i == 0 then
 			p.scrap += self.defs.Run.SkipScrap
 			table.remove(p.choices, 1)
 			p.dirty = true
@@ -227,30 +303,24 @@ return function(Sim: any)
 		if not id then
 			return
 		end
-		local oldMax, oldMag = p.maxHp, p.stats.mag or 0
-		if choice.kind == "unique" then
-			p.unique = id
-			self.emit("unique", { key = key, id = id })
+		local held = nil
+		for _, it in p.items do
+			if it.id == id then
+				held = it
+			end
+		end
+		if held then
+			held.level = math.min(items.MaxLevel, held.level + 1)
+		elseif #p.items < items.Slots then
+			table.insert(p.items, { id = id, level = 1 })
+		elseif type(slot) == "number" and p.items[slot] then
+			p.items[slot] = { id = id, level = 1 }
 		else
-			local held = nil
-			for _, it in p.items do
-				if it.id == id then
-					held = it
-				end
-			end
-			if held then
-				held.level = math.min(items.MaxLevel, held.level + 1)
-			elseif #p.items < items.Slots then
-				table.insert(p.items, { id = id, level = 1 })
-			elseif type(slot) == "number" and p.items[slot] then
-				p.items[slot] = { id = id, level = 1 }
-			else
-				return
-			end
+			return
 		end
 		table.remove(p.choices, 1)
 		-- Queued choices may now offer items that were replaced or maxed out, so roll those again.
-		self:recompute(p)
+		self:refit(p)
 		local queued = p.choices
 		p.choices = {}
 		for _, c in queued do
@@ -265,13 +335,7 @@ return function(Sim: any)
 				table.insert(p.choices, c)
 			end
 		end
-		self:recompute(p)
-		p.hp = math.min(p.maxHp, p.hp + math.max(0, p.maxHp - oldMax))
-		if p.stats.mag then
-			p.ammo = math.clamp(p.ammo + p.stats.mag - oldMag, 1, p.stats.mag)
-			self:sendAmmo(p)
-		end
-		p.dashes = math.min(p.stats.dashes, p.dashes)
+		p.dirty = true
 		self.emit("got", { id = id }, key)
 	end
 
@@ -525,7 +589,7 @@ return function(Sim: any)
 		return {
 			core = p.core, hp = p.hp, maxHp = p.maxHp, down = p.down, revive = p.reviveTime / self.T.ReviveTime,
 			scrap = p.scrap, items = p.items, unique = p.unique, choice = p.choices[1], looted = p.looted, shop = p.shop, stats = p.stats,
-			ability = math.max(0, p.abilityAt - self.time), abilityMax = core and core.ability.cooldown * (2 - self:bonus(p, "ability")) or 1,
+			ability = math.max(0, p.abilityAt - self.time), abilityMax = core and core.ability.cooldown / self:bonus(p, "ability") or 1,
 			secondary = p.secondary, secondaryLeft = math.max(0, p.secondaryAt - self.time),
 			secondaryMax = p.secondary and self:secondaryCooldown(p) or 1,
 			rate = math.max(0, p.rateUntil - self.time), rateMul = p.rateMul, lock = math.max(0, p.lockUntil - self.time),

@@ -260,6 +260,10 @@ end
 function on.core(d: any)
 	Game.cores[d.key] = d.core
 	Game.uniques[d.key] = nil
+	if d.key == me then
+		table.clear(Game.found)
+		Game.xp = nil
+	end
 	Game.downed[d.key] = nil
 end
 
@@ -286,6 +290,9 @@ end
 
 function on.unique(d: any)
 	Game.uniques[d.key] = d.id
+	if not d.id then
+		return
+	end
 	local a = World.actor(d.key)
 	Fx.ring({ x = a.x, z = a.z, r = 9, style = Game.cores[d.key] or "boom" })
 end
@@ -434,25 +441,92 @@ function on.exit(d: any)
 	Game.exitUntil = if d.wait then Clock.now() + d.wait else nil
 end
 
-function on.got(d: any)
-	Sfx.play("item")
-	-- Hold it over your head with a fan of light.
-	local color = Game.itemColor(d.id)
+-- Hold something over your head with a fan of light.
+local function showOff(sprite: string, color: Color3, name: string, sub: string?, time: number)
 	local a = World.actor(me)
-	Fx.run(1.3, function(l, t)
+	Fx.run(time, function(l, t)
 		local x, y = View.screen(a.x, a.z)
-		local up = 1 - (1 - math.min(1, t * 4)) ^ 3
-		local fade = math.min(1, (1 - t) * 5)
+		local up = 1 - (1 - math.min(1, t * time * 3)) ^ 3
+		local fade = math.min(1, (1 - t) * time * 4)
 		y -= 26 + up * 18
 		for i = 1, 8 do
-			local r = i * 45 + t * 120
+			local r = i * 45 + t * time * 90
 			l:sprite("ray", x + math.cos(math.rad(r - 90)) * 22, y + math.sin(math.rad(r - 90)) * 22, 1620, { rot = r, sy = 0.22, sx = 0.45, tint = if i % 2 == 0 then color else Color3.new(1, 1, 1), alpha = 0.5 * fade * up })
 		end
 		Fx.glow(l, x, y, 40, color, 0.7 * fade, 1619)
-		l:sprite("big_" .. d.id, x, y, 1621, { scale = math.max(0.05, up) * (1 + 0.05 * math.sin(t * 20)), alpha = fade })
-		l:text(Game.Items[d.id].name, x, y - 32, 1622, color:Lerp(Color3.new(1, 1, 1), 0.4), { align = "c", alpha = fade * up })
+		l:sprite(sprite, x, y, 1621, { scale = math.max(0.05, up) * (1 + 0.05 * math.sin(t * time * 15)), alpha = fade })
+		local bright = color:Lerp(Color3.new(1, 1, 1), 0.4)
+		if sub then
+			l:text(name, x, y - 42, 1622, bright, { align = "c", alpha = fade * up })
+			l:text(sub, x, y - 31, 1622, color, { align = "c", alpha = fade * up })
+		else
+			l:text(name, x, y - 32, 1622, bright, { align = "c", alpha = fade * up })
+		end
 	end)
-	Fx.burst(Game.pos.X, Game.pos.Z, color, 16, 16)
+	Fx.burst(a.x, a.z, color, 16, 16)
+end
+
+function on.got(d: any)
+	Sfx.play("item")
+	showOff("big_" .. d.id, Game.itemColor(d.id), Game.Items[d.id].name, nil, 1.3)
+end
+
+-- A gun part from a boss: it bursts out of the wreck, stands in a beam of its rarity color, then flies to you.
+-- It is already yours when this event arrives, so nothing is lost if you leave early.
+local LAND, FLY, HOLD = 1.5, 3, 1.9
+function on.part(d: any)
+	local part = Game.Parts.get(d.id)
+	local rarity = Game.Parts.Rarities[d.rarity]
+	local color = Game.rarityColor(d.rarity)
+	table.insert(Game.found, d)
+	Game.fresh[d.id] = true
+	local wait = (d.n - 1) * HOLD
+	Game.lootUntil = math.max(Game.lootUntil, Clock.now() + FLY + wait + HOLD)
+	local sprite = if part.core then "big_" .. d.id else "part_" .. d.id
+	local side = if d.n == 1 then -1 else 1
+	local lx, lz = math.clamp(d.x + side * 7, -28, 28), math.clamp(d.z + 5, -14, 8) -- clear of the HUD
+	local landed, caught = false, false
+	Fx.run(FLY + wait, function(l, t)
+		local s = t * (FLY + wait)
+		if s < 0.9 then
+			return
+		end
+		local k = math.clamp((s - 0.9) / (LAND - 0.9), 0, 1)
+		local x, y = View.screen(d.x + (lx - d.x) * k, d.z + (lz - d.z) * k)
+		local lift, fly = math.sin(k * math.pi) * 60, math.clamp((s - (FLY + wait - 0.35)) / 0.35, 0, 1) ^ 2
+		if k >= 1 then
+			if not landed then
+				landed = true
+				View.addShake(0.4 + d.rarity * 0.25)
+				Sfx.play("item")
+				Fx.ring({ x = lx, z = lz, r = 5 + d.rarity * 2, style = "boom" })
+				Fx.burst(lx, lz, color, 8 + d.rarity * 6, 16)
+			end
+			local grow = math.min(1, (s - LAND) / 0.2) * (1 - fly)
+			-- the beam: taller and busier the rarer it is
+			local w = (5 + d.rarity * 3) * grow * (1 + 0.12 * math.sin(s * 14))
+			l:line(x, y - 60 - d.rarity * 45, x, y + 6, w * 2, color, 1600, 0.28 * grow)
+			l:line(x, y - 60 - d.rarity * 45, x, y + 6, w, color, 1601, 0.5 * grow)
+			l:line(x, y - 60 - d.rarity * 45, x, y + 6, w * 0.35, Color3.new(1, 1, 1), 1602, 0.8 * grow)
+			Fx.glow(l, x, y, 30 + d.rarity * 10, color, 0.8 * grow, 1599)
+			for i = 1, 2 + d.rarity * 2 do
+				local m = (s * (0.5 + i % 3 * 0.2) + i * 0.27) % 1
+				l:sprite("spark", x + math.sin(i * 2.3 + s * 2) * (8 + d.rarity * 3), y - m * (40 + d.rarity * 25), 1603, { tint = color:Lerp(Color3.new(1, 1, 1), 0.4), scale = 0.9 * math.sin(m * math.pi), alpha = grow })
+			end
+			if fly == 0 then
+				l:text(rarity.name, x, y - 36, 1606, color, { align = "c", alpha = grow })
+			end
+			lift = 6 + math.sin(s * 5) * 2
+		end
+		local me_ = World.actor(me)
+		local px, py = View.screen(me_.x, me_.z)
+		l:sprite(sprite, x + (px - x) * fly, y - lift + (py - 26 - y + lift) * fly, 1605, { rot = if k < 1 then k * 720 * side else 0, scale = 1 - fly * 0.3 })
+		if t > 0.99 and not caught then
+			caught = true
+			Sfx.play("perfect")
+			showOff(sprite, color, part.name, if d.on and not d.old then "SNAPPED ONTO YOUR GUN" elseif d.old then `NOW {rarity.name}` else `NEW {rarity.name} PART`, HOLD)
+		end
+	end)
 end
 
 function on.say(d: any)

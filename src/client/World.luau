@@ -161,6 +161,18 @@ local GUN: any = {
 local BOB_IDLE, BOB_RUN = { 0, 0, 1, 1 }, { 0, 1, 0, 0, 1, 0 }
 local HAS_BACK: { [string]: boolean } = { Dragon = true, Phoenix = true, Railgun = true, Blink = true, Casket = true, Winter = true }
 
+-- A standing character with their core part's look, for the main screen.
+function World.portrait(l: any, core: string, unique: string?, x: number, y: number, z: number, frame: number, scale: number, alpha: number)
+	local f, bob = math.floor(os.clock() * 6) % 2 + 1, BOB_IDLE[frame] * scale
+	if unique and HAS_BACK[unique] then
+		l:sprite(`u_{unique}_back`, x, y + bob, z - 1, { frame = f, scale = scale, alpha = alpha })
+	end
+	l:sprite(core .. "_idle", x, y, z, { frame = frame, scale = scale, alpha = alpha })
+	if unique then
+		l:sprite(`u_{unique}_body`, x, y + bob, z + 1, { frame = f, scale = scale, alpha = alpha })
+	end
+end
+
 function World.drawPlayers(l: any, dt: number)
 	local now = Clock.now()
 	for _, plr in Players:GetPlayers() do
@@ -232,7 +244,7 @@ function World.drawPlayers(l: any, dt: number)
 		local gx, gy = x + math.cos(a.aim) * (g.out - kick), y + g.hand + math.sin(a.aim) * (g.out - kick) * 0.8 - (if turret then 9 else 0)
 		-- Aiming up tucks the gun behind the body.
 		local gunZ = if math.sin(a.aim) < -0.35 and not turret then z - 3 else z + 2
-		-- Uniques change how you look: pieces behind and in front of the body, moving with its bob.
+		-- Core parts change how you look: pieces behind and in front of the body, moving with its bob.
 		local unique = Game.uniques[plr]
 		local uFrame, flipped = math.floor(now * 6) % 2 + 1, a.facing < 0
 		if not blink then

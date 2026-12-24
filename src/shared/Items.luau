@@ -1,4 +1,4 @@
--- `Order` is the 16 items anyone can find (levels 1-3). `Uniques` are 3 per character; you hold one.
+-- `Order` is the 16 items anyone can find (levels 1-3). Permanent gear is in Parts.luau.
 -- desc: one plain line, no numbers. stats: what changes (per level for items). A leading "!" marks a drawback.
 -- The effects themselves are in server/Players.luau and server/Combat.luau, so keep the numbers here in step.
 return {
@@ -23,23 +23,4 @@ return {
 	Fang = { name = "VAMPIRE FANG", desc = "Heal a little from every kill", stats = { { "+0.7 HEALTH PER KILL" }, { "+1.4 HEALTH PER KILL" }, { "+2.1 HEALTH PER KILL" } } },
 	Coin = { name = "LUCKY COIN", desc = "Sometimes you hit way too hard", stats = { { "+12% CRIT CHANCE", "CRITS DEAL 2.5X" }, { "+24% CRIT CHANCE", "CRITS DEAL 2.5X" }, { "+36% CRIT CHANCE", "CRITS DEAL 2.5X" } } },
 	Drone = { name = "SCRAP DRONE", desc = "A small friend that shoots", stats = { { "16 DAMAGE PER SHOT", "1.3 SHOTS PER SECOND" }, { "16 DAMAGE PER SHOT", "2.7 SHOTS PER SECOND" }, { "16 DAMAGE PER SHOT", "4 SHOTS PER SECOND" } } },
-
-	Uniques = {
-		Fire = { "Dragon", "Phoenix", "Meteor" },
-		Storm = { "Railgun", "Tesla", "Blink" },
-		Frost = { "Avalanche", "Casket", "Winter" },
-		Steel = { "Twin", "Meltdown", "RedHot" },
-	},
-	Dragon = { core = "Fire", name = "DRAGON THROAT", desc = "Your shotgun becomes a flamethrower", stats = { "+460% FIRE RATE", "+2 PIERCE", "45 AMMO", "!-64% BULLET DAMAGE", "!3 BULLETS PER SHOT" } },
-	Phoenix = { core = "Fire", name = "PHOENIX HEART", desc = "Come back from the dead in a blast of fire", stats = { "REVIVE AT 50% HEALTH", "ONCE PER FLOOR", "150 BLAST DAMAGE", "BURNING KILLS SPREAD FIRE" } },
-	Meteor = { core = "Fire", name = "FALLING STAR", desc = "Flame Ring also calls down meteors", stats = { "+5 METEORS", "90 DAMAGE EACH", "SETS TARGETS ON FIRE" } },
-	Railgun = { core = "Storm", name = "RAIL SPINE", desc = "Your rifle becomes a railgun", stats = { "+650% DAMAGE", "PIERCES EVERYTHING", "EVERY HIT CHAINS", "!-85% FIRE RATE", "!6 AMMO" } },
-	Tesla = { core = "Storm", name = "TESLA HEART", desc = "You constantly shock anyone who gets close", stats = { "22 DAMAGE TWICE A SECOND", "HITS 3 ENEMIES" } },
-	Blink = { core = "Storm", name = "BLINK DRIVE", desc = "Your dashes explode with lightning", stats = { "45 DAMAGE AT BOTH ENDS", "HITS CHAIN FOR 1.2S" } },
-	Avalanche = { core = "Frost", name = "AVALANCHE", desc = "Your shots burst into ice", stats = { "50% SPLASH DAMAGE", "+25 CHILL TO EVERYONE HIT" } },
-	Casket = { core = "Frost", name = "OPEN CASKET", desc = "Frozen kills release hunting ghosts", stats = { "+2 GHOSTS PER KILL", "70 DAMAGE EACH", "CHILLS TARGETS" } },
-	Winter = { core = "Frost", name = "DEAD WINTER", desc = "Freezing one enemy freezes the crowd", stats = { "+1S FREEZE TIME", "+55 CHILL TO NEARBY" } },
-	Twin = { core = "Steel", name = "SECOND REGRET", desc = "A second minigun", stats = { "+1 BULLET PER SHOT", "!+30% HEAT" } },
-	Meltdown = { core = "Steel", name = "MELTDOWN", desc = "Overheating explodes instead of locking your gun", stats = { "160 BLAST DAMAGE", "NEVER LOCKS UP" } },
-	RedHot = { core = "Steel", name = "RED HOT ROUNDS", desc = "The hotter your gun, the harder it hits", stats = { "+2 PIERCE", "UP TO +100% DAMAGE" } },
 }

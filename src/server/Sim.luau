@@ -299,6 +299,7 @@ function Sim:roomCleared()
 		local P = self.defs.Progress
 		local won = not self.endless and self.floor >= run.Floors
 		self:awardXp(P.FloorXp + P.FloorXpStep * (self.floor - 1) + (if won then P.WinXp else 0))
+		self:dropParts(self.bossX or 0, self.bossZ or 0, won)
 	end
 	if boss and not self.endless and self.floor >= run.Floors then
 		self:finish(true)
@@ -313,12 +314,8 @@ function Sim:roomCleared()
 		if p.core then
 			self:heal(p, p.maxHp * run.ClearHeal)
 			if boss then
-				-- First boss: your unique. Later bosses: upgrade something.
-				if not p.unique then
-					self:addChoice(p, "unique", true)
-				else
-					self:addChoice(p, "upgrade")
-				end
+				-- First boss: an item. Later bosses: upgrade something. Gun parts drop on top of this.
+				self:addChoice(p, if self.floor == 1 then "item" else "upgrade", self.floor == 1)
 			elseif self.cleared == 1 then
 				local x, z = self.Geo.resolve(-6 + (i % 2) * 12, 10 - (i // 2) * 20, 3, self.boxes, self.T.Half)
 				self:addPickup(self:randomSecondary(p.secondary), x, z)
@@ -363,6 +360,9 @@ end
 
 -- Cleared rooms: walking into a door takes the whole party through it.
 function Sim:stepDoors()
+	if self.time < (self.lootUntil or 0) then
+		return
+	end
 	local half, w = self.T.Half, self.T.DoorHalf
 	for _, p in self.players do
 		if p.core and not p.down and self.phaseTime > 0.3 then
@@ -393,7 +393,7 @@ function Sim:stepExit()
 			end
 		end
 	end
-	if inside == 0 then
+	if inside == 0 or self.time < (self.lootUntil or 0) then
 		if self.exitAt then
 			self.exitAt = nil
 			self.emit("exit", {})

@@ -1,10 +1,10 @@
 -- Saves settings and character progress. If saving is unavailable (unpublished game, or Studio without
 -- API access) everything still works and resets next time.
--- XP only ever goes up, and every save keeps the higher value, so two servers can never erase earned XP.
+-- XP and part rarities only ever go up, and every save keeps the higher value, so two servers can never erase progress.
 local DataStoreService = game:GetService("DataStoreService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Options = require(Shared.Options)
-local Progress = require(Shared.Progress)
+local Progress = require(Shared.Progress).use(require(Shared.Parts))
 local Cores = require(Shared.Cores)
 
 local Save = {}
@@ -32,7 +32,10 @@ end
 -- Combine what was earned this session with what is stored.
 local function merge(stored: any, mine: any, trustMine: boolean): any
 	local a, b = Progress.clean(stored, Cores.Order), Progress.clean(mine, Cores.Order)
-	local out = { xp = {}, ranks = if trustMine then b.ranks else a.ranks }
+	local out = { xp = {}, parts = table.clone(a.parts), loadout = if trustMine then b.loadout else a.loadout }
+	for id, rarity in b.parts do
+		out.parts[id] = math.max(out.parts[id] or 0, rarity)
+	end
 	for _, core in Cores.Order do
 		out.xp[core] = math.max(a.xp[core], b.xp[core])
 	end
@@ -86,7 +89,7 @@ function Save.write(plr: Player)
 	local ok = pcall(function()
 		store:UpdateAsync(tostring(plr.UserId), function(old)
 			old = if type(old) == "table" then old else {}
-			-- If loading failed, keep the stored points and settings instead of overwriting them with blanks.
+			-- If loading failed, keep the stored loadout and settings instead of overwriting them with blanks.
 			old.progress = merge(old.progress, r.progress, r.loaded)
 			old.settings = r.settings or old.settings
 			return old

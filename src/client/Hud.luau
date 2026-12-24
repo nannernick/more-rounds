@@ -48,8 +48,8 @@ local function drawBossIntro(l: any)
 		l:rect(w - x, mid - 26 + i * 6 % 52, 50, 1, color, 92, 0.6 * open)
 	end
 	l:sprite(bossKind .. "_wind", -80 + slide * (w * 0.27 + 80) - out * 300, mid - 4, 95, { frame = math.floor(t * 10) % 2 + 1, scale = 2 })
-	l:text(Game.Enemies[bossKind].name, w + 200 - slide * (w * 0.4 + 200) + out * 400, mid - 14, 96, color, { align = "c", size = 3 })
-	l:text("WARNING", w + 200 - slide * (w * 0.4 + 200) + out * 400, mid + 14, 96, TEXT, { align = "c", alpha = if math.floor(t * 8) % 2 == 0 then 1 else 0.3 })
+	l:text(Game.Enemies[bossKind].name, w + 200 - slide * (w * 0.36 + 200) + out * 400, mid - 14, 96, color, { align = "c", size = 3 })
+	l:text("WARNING", w + 200 - slide * (w * 0.36 + 200) + out * 400, mid + 14, 96, TEXT, { align = "c", alpha = if math.floor(t * 8) % 2 == 0 then 1 else 0.3 })
 end
 
 local function bar(l: any, x: number, y: number, w: number, h: number, frac: number, color: Color3, z: number, alpha: number)
@@ -100,17 +100,47 @@ local function drawPlayer(l: any, alpha: number)
 	end
 	l:sprite("scrap", x + 48, y + 30, 11, { alpha = alpha })
 	l:text(tostring(math.floor(s.scrap)), x + 56, y + 26, 11, GOLD, { alpha = alpha })
-	-- items, then your unique in a gold frame
+	-- items, then your core part
 	for i = 1, Game.Items.Slots do
 		local it = s.items[i]
 		Hud.slot(l, x + (i - 1) * 25, y - 27, it and "icon_" .. it.id, it and it.level or 0, if it then Game.itemColor(it.id) else hex("#3a3448"), 10, nil, alpha)
 	end
 	if s.unique then
-		Hud.slot(l, x + 5 * 25 + 4, y - 27, "icon_" .. s.unique, 0, GOLD, 10, nil, alpha)
+		Hud.slot(l, x + 5 * 25 + 4, y - 27, "icon_" .. s.unique, 0, Game.itemColor(s.unique), 10, nil, alpha)
 	end
 end
 
 ---------------------------------------------------------------- bottom right: your gun
+
+-- Where parts sit on each big gun, from its center.
+local ANCHOR: { [string]: { [string]: { number } } } = {
+	Fire = { core = { -21, -3 }, barrel = { 42, -3 }, mag = { 10, 14 }, grip = { -28, 14 } },
+	Storm = { core = { -13, -11 }, barrel = { 41, 0 }, mag = { -9, 15 }, grip = { -30, 14 } },
+	Frost = { core = { -13, -3 }, barrel = { 41, -4 }, mag = { 8, 14 }, grip = { -28, 14 } },
+	Steel = { core = { -29, -4 }, barrel = { 41, -3 }, mag = { -24, 15 }, grip = { 4, 16 } },
+}
+Hud.anchor = ANCHOR
+
+-- The big gun with its parts on. Uses z to z + 4.
+function Hud.gun(l: any, core: string, parts: { [string]: string }, x: number, y: number, z: number, o: any)
+	local rot, alpha, frame, scale = o.rot or 0, o.alpha or 1, o.frame or 1, o.scale or 1
+	local now = os.clock()
+	if parts.core == "Twin" then
+		l:sprite("hud_" .. core, x + 5, y - 7, z, { frame = if frame == 7 then 7 else frame % 3 + (if frame > 3 then 4 else 1), rot = rot, scale = scale, alpha = alpha, tint = hex("#b8b0c8") })
+	end
+	l:sprite("hud_" .. core, x, y, z + 1, { frame = frame, rot = rot, scale = scale, alpha = alpha })
+	l:sprite("core_" .. core, x, y, z + 2, { frame = o.coreFrame or math.floor(now * 9) % 4 + 1, rot = rot, scale = scale, alpha = alpha })
+	local c, s = math.cos(math.rad(rot)), math.sin(math.rad(rot))
+	for _, slot in { "grip", "mag", "barrel" } do
+		if parts[slot] then
+			local a = ANCHOR[core][slot]
+			l:sprite("part_" .. parts[slot], x + (a[1] * c - a[2] * s) * scale, y + (a[1] * s + a[2] * c) * scale, z + 3, { rot = rot, scale = scale, alpha = alpha })
+		end
+	end
+	if parts.core then
+		l:sprite(`u_{parts.core}_hud`, x, y, z + 4, { frame = math.floor(now * 6) % 2 + 1, rot = rot, scale = scale, alpha = alpha })
+	end
+end
 
 local function drawGun(l: any, alpha: number)
 	local s, now = Game.state, Clock.now()
@@ -155,17 +185,10 @@ local function drawGun(l: any, alpha: number)
 	if now - Gun.perfectAt < 0.18 then
 		l:sprite("hud_" .. s.core, gx, gy, 23, { frame = frame, rot = tilt, white = true, alpha = alpha })
 	end
-	l:sprite("hud_" .. s.core, gx, gy, 19, { frame = frame, rot = tilt, alpha = alpha })
 	-- The energy core burns, sparks or freezes on its own. Tetanus's gauge follows the heat instead.
 	local coreFrame = if not s.stats.heat then math.floor(now * (if s.core == "Frost" then 5 else 11)) % 4 + 1
 		elseif now < Gun.overheatUntil then 7 else math.floor(math.clamp(Gun.heat / 100, 0, 1) * 6 + (if since < 0.1 then math.random() * 0.8 else 0)) + 1
-	l:sprite("core_" .. s.core, gx, gy, 20, { frame = math.min(7, coreFrame), rot = tilt, alpha = alpha })
-	if s.unique then
-		if s.unique == "Twin" then
-			l:sprite("hud_" .. s.core, gx + 5, gy - 7, 18, { frame = if frame == 7 then 7 else frame % 3 + (if frame > 3 then 4 else 1), rot = tilt, alpha = alpha, tint = hex("#b8b0c8") })
-		end
-		l:sprite(`u_{s.unique}_hud`, gx, gy, 21, { frame = math.floor(now * 6) % 2 + 1, rot = tilt, alpha = alpha })
-	end
+	Hud.gun(l, s.core, Game.loadout(s.core), gx, gy, 17, { frame = frame, coreFrame = math.min(7, coreFrame), rot = tilt, alpha = alpha })
 
 	local by = y + h - 17
 	if s.stats.heat then
@@ -220,7 +243,7 @@ local function drawMap(l: any)
 	local info = Game.phase
 	local cw, ch = 11, 8
 	local x0, y0 = Draw.width - 7 * cw - 8, 8
-	l:rect(x0 - 3, y0 - 3, 7 * cw + 6, 5 * ch + 6, INK, 10, 0.55)
+	l:rect(x0 - 3, y0 - 3, 7 * cw + 6, 5 * ch + 6, INK, 10, 0.35)
 	local colors: any = { boss = BAD, item = GOLD, shop = GOOD }
 	for _, r in info.map do
 		local gx, gy = r.x - info.x + 3, r.y - info.y + 2

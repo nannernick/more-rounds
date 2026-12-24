@@ -300,6 +300,7 @@ load = function(path: string)
 	local source = fs.readFile(file)
 	-- The Shared folder is loaded from disk instead of ReplicatedStorage.
 	source = source:gsub('game:GetService%("ReplicatedStorage"%):WaitForChild%("Shared"%)', "SHARED"):gsub('ReplicatedStorage:WaitForChild%("Shared"%)', "SHARED")
+	source = source:gsub("plr%.UserId", "1234") -- Lune cannot read this property
 	-- Lune stores a part's CFrame but not its derived Position.
 	for _, name in { "root", "r", "t%.head" } do
 		source = source:gsub(`([^%w%.]){name}%.Position`, `%1{name:gsub("%%", "")}.CFrame.Position`)
@@ -409,8 +410,8 @@ local CORES = { "Fire", "Storm", "Frost", "Steel", "Fire" }
 local SPOT = { Fire = { -178, 88 }, Storm = { 178, 88 }, Frost = { -178, 192 }, Steel = { 178, 192 } }
 local arcadeAt = clock
 local lastScreen = ""
-local gots, gotAt = 0, -9
-local pauseFrames, frozenAt, spends = 0, 0, 0
+local gots, gotAt, partCount, partAt = 0, -9, 0, -99
+local pauseFrames, frozenAt, bench = 0, 0, 0
 while runs < 5 and frames < 60 * 60 * 60 do
 	frames += 1
 	clock += DT
@@ -422,6 +423,14 @@ while runs < 5 and frames < 60 * 60 * 60 do
 	local screen, s, info = Menu.current(), Game.state, Game.phase
 	seen[screen .. "/" .. info.phase .. "/" .. info.kind] = (seen[screen .. "/" .. info.phase .. "/" .. info.kind] or 0) + 1
 	local core = CORES[runs + 1]
+	if (sent.part or 0) ~= partCount then
+		partCount, partAt = sent.part, clock
+	end
+	local intro = load("src/client/Clock").now() - load("src/client/Hud").bossAt
+	once("intro_" .. (info.boss or ""), info.boss ~= nil and intro > 0.8 and intro < 1)
+	for i, at in { 1.2, 2, 2.85, 3.6 } do
+		once(`drop{i}_{runs}`, clock - partAt > at and clock - partAt < at + 0.2)
+	end
 	if screen ~= "" then
 		if firing then
 			firing = false
@@ -434,13 +443,19 @@ while runs < 5 and frames < 60 * 60 * 60 do
 					arcadeAt = clock
 				end
 				once("menu_idle", clock - arcadeAt > 1.4)
-				if clock - arcadeAt > 1.5 and clock - arcadeAt < 2.4 then
+				if clock - arcadeAt > 1.5 and (clock - arcadeAt < 2.4 or runs == 2 and bench == 0) then
 					if runs == 1 and since > 0.6 then -- second run is endless
 						point(40, 55)
 						lastClick = clock
 						clickMouse(true)
-					elseif runs == 2 and Game.progress and since > 0.6 then
-						Menu.open("upgrades")
+					elseif runs == 2 and bench == 0 and Game.progress and since > 0.3 then
+						if Menu.selected() ~= "Frost" then
+							press("D")
+						else
+							once("menu_gun", true)
+							point(Draw.width / 2 + math.min(172, Draw.width / 2 - 62), Draw.height - 270 + 161) -- the gun itself
+							clickMouse(true)
+						end
 						lastClick = clock
 					end
 				elseif clock - arcadeAt > 2.5 then
@@ -467,22 +482,55 @@ while runs < 5 and frames < 60 * 60 * 60 do
 				end
 			else
 				local t = clock - lastClick
-				once("coin_a_" .. core, t > 0.35)
-				once("coin_b_" .. core, t > 0.78)
-				once("coin_c_" .. core, t > 1.3)
-				once("coin_d_" .. core, t > 1.75)
+				once("coin_a_" .. core, t > 0.3)
+				once("coin_b_" .. core, t > 0.68)
+				once("coin_c_" .. core, t > 1.25)
+				once("coin_d_" .. core, t > 1.7)
 			end
-		elseif screen == "upgrades" then
-			once("upgrades", since > 0.5)
-			if since > 0.6 then
+		elseif screen == "parts" then
+			-- Slot a full set into Mortician's gun through the real buttons.
+			if since > 0.5 then
 				lastClick = clock
-				spends += 1
-				once("upgrades_spent", spends == 5)
-				if spends > 6 then
-					Menu.open("")
-				else
-					point(Draw.width / 2, 87 + spends * 19 + 8)
+				bench += 1
+				local cx = Draw.width / 2
+				local mine = Server.players[me].progress
+				if bench == 1 then
+					once("parts_new", true)
+					mine.xp.Frost = 1500
+					for id, rarity in { Casket = 4, Avalanche = 3, Heavy = 1, Bayonet = 4, Vented = 2, Extended = 3, Leech = 2, Stock = 2, Coil = 4 } do
+						Server:givePart(me, id, rarity)
+					end
+				elseif bench == 2 then
+					point(cx + 100, 88 + 37 + 10) -- second core: Open Casket
 					clickMouse(true)
+				elseif bench == 3 then
+					once("parts_core", true)
+					point(cx - 228 + 200, 75 + 15) -- barrel slot
+					clickMouse(true)
+				elseif bench == 4 then
+					point(cx + 100, 88 + 3 * 37 + 10) -- Bayonet
+					clickMouse(true)
+				elseif bench == 5 then
+					once("parts_barrel", true)
+					point(cx - 228 + 200, 75 + 70) -- mag slot
+					clickMouse(true)
+				elseif bench == 6 then
+					point(cx + 100, 88 + 10) -- Long Mag
+					clickMouse(true)
+				elseif bench == 7 then
+					point(cx - 228 + 15, 75 + 70) -- grip slot
+					clickMouse(true)
+				elseif bench == 8 then
+					point(cx + 100, 88 + 2 * 37 + 10) -- Charge Coil
+					clickMouse(true)
+				elseif bench == 9 then
+					once("parts_full", true)
+					local l = mine.loadout.Frost
+					assert(l.core == "Casket" and l.barrel == "Bayonet" and l.mag == "Extended" and l.grip == "Coil", "slotting parts through the menu failed")
+					point(cx, 250)
+					clickMouse(true)
+				elseif bench > 12 then
+					error("the back button did not close the parts page")
 				end
 			end
 		elseif screen == "pause" or screen == "settings" or screen == "controls" or screen == "quit" then
@@ -492,7 +540,11 @@ while runs < 5 and frames < 60 * 60 * 60 do
 			end
 			if screen == "pause" and pauseFrames == 40 then
 				once("pause", true)
-				point(Draw.width / 2 - (#s.items + (if s.unique then 1 else 0)) * 15 + 15, 66)
+				local count = #s.items
+				for _ in Game.loadout(s.core) do
+					count += 1
+				end
+				point(Draw.width / 2 + count * 15 - 15, 66) -- the last one: a gun part
 			elseif pauseFrames == 60 then
 				once("pause_item", true)
 				assert(Server.paused and Server.time - frozenAt < 0.2, "solo pause must freeze the game")
@@ -599,7 +651,8 @@ while runs < 5 and frames < 60 * 60 * 60 do
 				once("frozen", foe.flags // 2 % 2 == 1)
 			end
 			once("unique_" .. (s.unique or "none"), s.unique ~= nil and count >= 4 and clock - lastClick > 1.5)
-			local cast = Clock.now() - (World.actor(me).castAt or -99)
+			local gameNow = load("src/client/Clock").now()
+			local cast = gameNow - (World.actor(me).castAt or -99)
 			for i, t in { 0.12, 0.25, 0.4 } do
 				once(`cast{i}_{core}`, cast > t and cast < t + 0.08 and count >= 2)
 			end
@@ -607,8 +660,6 @@ while runs < 5 and frames < 60 * 60 * 60 do
 				gots, gotAt = sent.got, clock
 			end
 			once("got", clock - gotAt > 0.45 and clock - gotAt < 0.7)
-			local intro = Clock.now() - load("src/client/Hud").bossAt
-			once("intro_" .. (info.boss or ""), info.boss ~= nil and intro > 0.8 and intro < 1)
 			once("reload_" .. core, at ~= nil and at > 0.4 and at < 0.55)
 			once("overheat", Gun.overheatUntil > clock + 1)
 		end
@@ -687,8 +738,14 @@ for k, n in sent do
 end
 table.sort(names)
 print(`5 runs in {math.round((clock - 100) / 60)} simulated minutes, damage taken {math.floor(damageTaken)}, most labels created {labels}`)
+assert(next(saved), "nothing was saved")
 for _, data in saved do
-	print(`saved: Cinder XP {data.progress.xp.Fire}, sound {data.settings and data.settings.sound}`)
+	local count = 0
+	for _ in data.progress.parts do
+		count += 1
+	end
+	assert(count >= 9 and data.progress.loadout.Frost.core == "Casket", "parts were not saved")
+	print(`saved: Cinder XP {data.progress.xp.Fire}, {count} parts, sound {data.settings and data.settings.sound}`)
 end
 print("events: " .. table.concat(names, " "))
 local list = {}

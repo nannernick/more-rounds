@@ -142,6 +142,43 @@ import icons
 for name in list(COLORS) + ["Dragon", "Phoenix", "Meteor", "Railgun", "Tesla", "Blink", "Avalanche", "Casket", "Winter", "Twin", "Meltdown", "RedHot"]:
     s = Spr(40); F[name.lower()](s); add("big_" + name, s.outline().thick())
 
+# ---------------------------------------------------------------- gun parts: card icon and attachment on the big gun in one
+def p_heavy(s):  # fat muzzle brake
+    s.box(1, 9, 6, 7, D, M, INK); s.box(6, 5, 16, 14, M, L, D); [s.rect(9 + k * 5, 7, 2, 10, INK) for k in range(3)]; s.rect(6, 5, 2, 14, G); s.rect(21, 8, 1, 8, INK)
+def p_vented(s):  # slim pipe with glowing vents
+    s.box(1, 8, 21, 8, "#6f7f9f", L, D); [(s.oval(5 + k * 5, 12, 1.6, 2.4, "#ff7a2b"), s.px(5 + k * 5, 12, gl)) for k in range(4)]; s.box(19, 6, 3, 12, D, M, INK)
+    for x in (6, 12, 17): s.px(x, 5, "#ffb03b"); s.px(x + 1, 3, "#ff7a2b")
+def p_needle(s):  # long tapered spike
+    s.box(0, 8, 6, 8, D, M, INK); [s.rect(6 + k, 12 - max(1, 6 - k // 3) // 2, 1, max(1, 6 - k // 3), "#bdf4ff" if k % 5 else "#58d8e8") for k in range(17)]; s.rect(7, 10, 8, 1, W); s.rect(2, 11, 2, 2, "#58d8e8")
+def p_bayonet(s):  # blade under the muzzle
+    s.box(0, 5, 14, 6, M, L, D); s.rect(12, 6, 2, 4, INK); s.box(2, 11, 5, 5, "#7a4a2a", "#b07a4a", "#4a2810"); poly(s, L, (7, 12), (19, 12), (23, 15), (7, 17)); s.line(8, 12, 19, 12, W); s.line(8, 17, 20, 15, D); s.rect(15, 14, 4, 1, R)
+def p_extended(s):  # long curved magazine
+    for k in range(20): x = 7 + int((k / 19) ** 2 * 6); s.rect(x, 2 + k, 9, 1, "#5a6480"); s.rect(x, 2 + k, 2, 1, "#94a2c4"); s.rect(x + 8, 2 + k, 1, 1, "#343c54"); (s.rect(x + 4, 2 + k, 3, 1, G) if k % 4 in (1, 2) else None)
+    s.rect(6, 1, 11, 2, L); s.rect(12, 21, 11, 2, D)
+def p_quick(s):  # short magazine with a pull loop
+    s.box(7, 2, 10, 14, "#3a4258", "#7f8cac", INK); s.rect(9, 5, 6, 2, "#4dff7a"); s.rect(9, 9, 6, 2, "#4dff7a"); s.oval(12, 18, 6, 5, G); s.oval(12, 18, 3.4, 2.6, "#00000000"); s.rect(8, 14, 8, 2, g)
+def p_hollow(s):  # clip of red tipped rounds
+    for k in range(3): x = 4 + k * 6; s.box(x, 7, 5, 10, G, gl, g); s.oval(x + 2, 6, 2.2, 4, R); s.rect(x + 1, 3, 2, 2, INK)
+    s.box(2, 14, 20, 7, D, M, INK); s.rect(5, 17, 14, 1, R)
+def p_leech(s):  # glass vial with a mouth
+    s.box(6, 1, 12, 4, M, L, D); s.oval(12, 13, 7.4, 9, "#ffc0cc"); s.oval(12, 14, 6, 7.4, "#c81e46"); s.oval(12, 9.5, 5, 1.8, "#ff6a86"); s.rect(8, 9, 2, 7, "#ffe4ea"); [poly(s, W, (8 + k * 3, 16), (10 + k * 3, 16), (9 + k * 3, 19)) for k in range(3)]; s.px(14, 12, "#ff9ab0")
+def p_stock(s):  # stitched cushion
+    s.box(4, 3, 15, 18, "#8a5a34", "#c08a58", "#55331a"); s.rect(15, 3, 5, 18, "#3a3240"); s.rect(16, 4, 1, 16, "#6a5f78")
+    for y in range(5, 20, 4): s.rect(6, y, 2, 1, "#f0d8a8"); s.rect(12, y, 2, 1, "#f0d8a8")
+    s.oval(10, 12, 1.6, 1.6, "#55331a")
+def p_tape(s):  # pistol grip wrapped in bright tape
+    poly(s, "#2f3448", (7, 2), (17, 2), (15, 21), (4, 21))
+    for k in range(5): y = 4 + k * 4; s.line(6 - k * .4, y + 2, 16 - k * .4, y, "#35d6c0" if k % 2 == 0 else "#1c9c90", 2)
+    s.line(16, 7, 21, 5, "#35d6c0", 2); s.rect(6, 1, 12, 2, M)
+def p_coil(s):  # copper coil around a charged rod
+    s.rect(10, 1, 4, 21, "#e8d8ff"); s.rect(11, 1, 1, 21, W)
+    for k in range(5): s.oval(12, 4 + k * 4, 7, 2.2, "#d8813a"); s.rect(6, 3 + k * 4, 6, 1, "#ffc48a"); s.rect(10, 5 + k * 4, 4, 1, "#b06bff")
+    for x, y in ((2, 6), (21, 10), (3, 17), (20, 19)): s.line(x, y, x + 2, y - 2, "#c79bff")
+def p_holster(s):  # leather holster with a small pistol
+    s.box(5, 1, 12, 5, M, L, D); s.rect(4, 3, 5, 6, "#2f3448"); poly(s, "#7a4524", (6, 7), (19, 7), (16, 22), (8, 22)); s.line(6, 8, 18, 8, "#c07a44"); [s.px(8 + k // 3, 10 + k * 2, "#f0d8a8") for k in range(6)]; s.oval(13, 11, 1.6, 1.6, G); s.rect(17, 9, 2, 4, "#55301a")
+for name in ("Heavy", "Vented", "Needle", "Bayonet", "Extended", "Quick", "Hollow", "Leech", "Stock", "Tape", "Coil", "Holster"):
+    s = Spr(26); o = Spr(24); F["p_" + name.lower()](o); s.paste(o, 1, 1); add("part_" + name, s.outline().thick())
+
 # ---------------------------------------------------------------- lighting and new effects
 import random
 s = Spr(64)
@@ -173,8 +210,9 @@ add("splat", *[blob(k, 26, 16, "#ffffff") for k in range(4)])
 s = Spr(12); s.grid(0, 0, [".....R......", "....RR..R...", "...ROR.RR...", "..ROOR.ROR..", ".ROOOORROR..", ".ROYYOOOOR..", "ROYYYYOYOOR.", "ROYWWYYYYOR.", "ROYWWWWYYOR.", ".ROYWWWYOR..", "..RROOORR..."], {"R": "#ff4a1c", "O": "#ff9a2b", "Y": "#ffe27a", "W": "#ffffff"}); add("st_burn", s.outline("#000000"))
 s = Spr(13); [s.line(6, 6, 6 + math.cos(a * math.pi / 3) * 5, 6 + math.sin(a * math.pi / 3) * 5, "#c8f4ff") for a in range(6)]; [s.px(6 + math.cos(a * math.pi / 3 + .4) * 4, 6 + math.sin(a * math.pi / 3 + .4) * 4, "#6fd8ff") for a in range(6)]; s.rect(5, 5, 3, 3, W); add("st_ice", s.outline("#000000"))
 s = Spr(14, 9); s.rect(0, 4, 14, 1, W); s.rect(3, 3, 8, 3, W); s.rect(5, 2, 4, 5, W); add("spark", s)
-SECOND = [n for n in SHEET if n.startswith("big_")] + ["glow", "vignette", "spike", "pillar", "splat", "st_burn", "st_ice", "spark"]
+SECOND = [n for n in SHEET if n.startswith(("big_", "part_"))] + ["glow", "vignette", "spike", "pillar", "splat", "st_burn", "st_ice", "spark"]
 
 if __name__ == "__main__":
     preview([n for n in SHEET if n.startswith("big_")], "/tmp/big.png", 4, 8)
+    preview([n for n in SHEET if n.startswith("part_")], "/tmp/parts.png", 8, 6)
     preview(["spike", "pillar", "st_burn", "st_ice", "spark", "glow", "splat"], "/tmp/fx2.png", 3, 10)

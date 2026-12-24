@@ -34,6 +34,9 @@ return {
 	FreezeTime = 1.5,
 	ChainRange = 15,
 
+	TestParts = false, -- Studio only: own every part at legendary. Progress is not saved while this is on
+	LootTime = 5, -- after a boss: doors and the ladder wait while parts drop
+	LootEquip = 3.1, -- when a dropped part snaps onto your gun, as the animation reaches you
 	InteractRange = 7,
 	ScrapRange = 4, -- walk this close to a scrap pile to grab it
 	ExitWait = 12,

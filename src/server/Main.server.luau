@@ -11,7 +11,7 @@ local Save = require(script.Parent.Save)
 local defs = {
 	Tuning = require(Shared.Tuning), Cores = require(Shared.Cores), Secondaries = require(Shared.Secondaries),
 	Items = require(Shared.Items), Enemies = require(Shared.Enemies), Run = require(Shared.Run),
-	Rooms = require(Shared.Rooms), Geo = require(Shared.Geo), Progress = require(Shared.Progress),
+	Rooms = require(Shared.Rooms), Geo = require(Shared.Geo), Parts = require(Shared.Parts), Progress = require(Shared.Progress).use(require(Shared.Parts)),
 }
 local T = defs.Tuning
 
@@ -30,6 +30,8 @@ local sessions: { [Player]: Session } = {}
 
 ---------------------------------------------------------------- events out
 
+local TEST = defs.Tuning.TestParts and game:GetService("RunService"):IsStudio()
+
 local place: () -> ()
 local sim: any
 sim = Sim.new(defs, os.time() + math.floor(os.clock() * 1000), function(name: string, data: any, only: any)
@@ -38,7 +40,9 @@ sim = Sim.new(defs, os.time() + math.floor(os.clock() * 1000), function(name: st
 	elseif name == "phase" then
 		Arena.build(sim)
 	elseif name == "progress" and only then
-		Save.progress(only, data)
+		if not TEST then
+			Save.progress(only, data)
+		end
 	elseif name == "results" then
 		-- A finished run is a good moment to save. Everything is saved again when players leave.
 		for plr in sessions do
@@ -167,7 +171,19 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 			local record = Save.load(plr)
 			if record then
 				net:FireClient(plr, "settings", record.settings or {})
-				sim:setProgress(plr, record.progress)
+				local progress = record.progress
+				if TEST then
+					progress = { xp = {}, parts = {}, loadout = progress.loadout }
+					for _, core in defs.Cores.Order do
+						progress.xp[core] = 1e5
+						for _, slot in defs.Parts.Slots do
+							for _, id in defs.Parts.list(slot.id, core) do
+								progress.parts[id] = 4
+							end
+						end
+					end
+				end
+				sim:setProgress(plr, progress)
 			end
 		end)
 	end,
@@ -231,12 +247,8 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 		Save.settings(plr, data)
 		saveSoon(plr, s)
 	end,
-	spend = function(plr, s, core, stat)
-		sim:spendPoint(plr, core, stat)
-		saveSoon(plr, s)
-	end,
-	refund = function(plr, s, core)
-		sim:refundPoints(plr, core)
+	equip = function(plr, s, core, slot, id)
+		sim:equip(plr, core, slot, id)
 		saveSoon(plr, s)
 	end,
 	restart = function(plr)

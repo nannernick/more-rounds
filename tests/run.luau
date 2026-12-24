@@ -3,7 +3,7 @@ local Sim = require("../src/server/Sim") :: any
 local defs = {
 	Tuning = require("../src/shared/Tuning"), Cores = require("../src/shared/Cores"), Secondaries = require("../src/shared/Secondaries"),
 	Items = require("../src/shared/Items"), Enemies = require("../src/shared/Enemies"), Run = require("../src/shared/Run"),
-	Rooms = require("../src/shared/Rooms"), Progress = require("../src/shared/Progress"), Geo = require("../src/shared/Geo"),
+	Rooms = require("../src/shared/Rooms"), Parts = require("../src/shared/Parts"), Progress = (require("../src/shared/Progress") :: any).use(require("../src/shared/Parts")), Geo = require("../src/shared/Geo"),
 }
 local T, Geo = defs.Tuning, defs.Geo
 local process = require("@lune/process")
@@ -49,7 +49,8 @@ end
 local dropped: { [number]: number } = {} -- scrap per floor, summed over all runs of one report
 local seenPiles: { [any]: boolean } = {}
 
-local function play(cores: { string }, seed: number, skill: number, endless: boolean?)
+-- parts: rarity of a full set of gear, or nil for a brand new player
+local function play(cores: { string }, seed: number, skill: number, endless: boolean?, parts: number?)
 	local counts: { [string]: number } = {}
 	local results: any = nil
 	local sim: any
@@ -67,6 +68,12 @@ local function play(cores: { string }, seed: number, skill: number, endless: boo
 	for i, core in cores do
 		local p = sim:addPlayer(i, "bot" .. i)
 		p.lag = 0.08
+		if parts then
+			local owned = { Heavy = parts, Extended = parts, Stock = parts }
+			local coreId = defs.Parts.Cores[core][seed % 3 + 1]
+			owned[coreId] = parts
+			sim:setProgress(i, { xp = { [core] = 2000 }, parts = owned, loadout = { [core] = { core = coreId, barrel = "Heavy", mag = "Extended", grip = "Stock" } } })
+		end
 		table.insert(bots, { p = p, core = core, shots = {}, nextShot = 0, shotId = 0, dashAt = 0, vx = 0, vz = 0 })
 	end
 	for i, core in cores do
@@ -248,13 +255,13 @@ local function play(cores: { string }, seed: number, skill: number, endless: boo
 	return results, stageTimes, maxEnemies, counts, sim
 end
 
-local function report(label: string, cores: { string }, skill: number, endless: boolean?)
+local function report(label: string, cores: { string }, skill: number, endless: boolean?, parts: number?)
 	local wins, floors, winTime, maxE, maxFloor = 0, 0, 0, 0, 0
 	local st, sc = {}, {}
 	table.clear(dropped)
 	table.clear(seenPiles)
 	for seed = 1, RUNS do
-		local r, stages, m = play(cores, seed * 977, skill, endless)
+		local r, stages, m = play(cores, seed * 977, skill, endless, parts)
 		floors += r.floor
 		maxFloor = math.max(maxFloor, r.floor)
 		maxE = math.max(maxE, m)
@@ -267,12 +274,12 @@ local function report(label: string, cores: { string }, skill: number, endless: 
 			sc[k] = (sc[k] or 0) + 1
 		end
 	end
-	local parts, scrap = {}, {}
+	local times, scrap = {}, {}
 	for k = 1, 3 do
-		table.insert(parts, sc[k] and `{math.round(st[k] / sc[k])}` or "-")
+		table.insert(times, sc[k] and `{math.round(st[k] / sc[k])}` or "-")
 		table.insert(scrap, sc[k] and `{math.round((dropped[k] or 0) / sc[k])}` or "-")
 	end
-	print(`{label}: won {wins}/{RUNS}, avg floor {string.format("%.1f", floors / RUNS)}, best {maxFloor}, winning time {wins > 0 and math.round(winTime / wins) or 0}s, max enemies {maxE}, floor secs {table.concat(parts, " ")}, scrap per floor {table.concat(scrap, " ")}`)
+	print(`{label}: won {wins}/{RUNS}, avg floor {string.format("%.1f", floors / RUNS)}, best {maxFloor}, winning time {wins > 0 and math.round(winTime / wins) or 0}s, max enemies {maxE}, floor secs {table.concat(times, " ")}, scrap per floor {table.concat(scrap, " ")}`)
 end
 
 for _, skill in { 0.35, 0.9 } do
@@ -282,4 +289,7 @@ for _, skill in { 0.35, 0.9 } do
 end
 report("4-player, bot skill 0.6", { "Fire", "Frost", "Storm", "Steel" }, 0.6)
 report("Storm endless, bot skill 0.95", { "Storm" }, 0.95, true)
+report("Fire, full epic parts, bot skill 0.9", { "Fire" }, 0.9, false, 3)
+report("Storm, full legendary parts, bot skill 0.9", { "Storm" }, 0.9, false, 4)
+report("Steel, full legendary parts, bot skill 0.35", { "Steel" }, 0.35, false, 4)
 print("all runs finished cleanly")

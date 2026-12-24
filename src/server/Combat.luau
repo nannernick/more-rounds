@@ -28,7 +28,8 @@ return function(Sim: any)
 			return
 		end
 		if p then
-			if self:has(p, "Coin") > 0 and kind ~= "burn" and self:rand() < 0.12 * self:has(p, "Coin") then
+			local crit = 0.12 * self:has(p, "Coin") + self:part(p, "crit")
+			if crit > 0 and kind ~= "burn" and self:rand() < crit then
 				amount *= 2.5
 				kind = "crit"
 			end
@@ -49,6 +50,9 @@ return function(Sim: any)
 		-- Later floors and bigger teams kill far more enemies, so each one drops less often.
 		local run = self.defs.Run
 		local crowd = if e.boss then 1 else (1 + run.ScrapPerFloor * (self.floor - 1)) * (1 + run.ScrapPerPlayer * (math.max(1, self:playerCount()) - 1))
+		if e.boss then
+			self.bossX, self.bossZ = e.x, e.z -- parts drop here
+		end
 		if e.scrap > 0 and self:rand() < e.drop / crowd then
 			-- Bosses scatter a few piles; everyone else leaves one.
 			local piles = if e.boss then 4 else 1
@@ -79,8 +83,9 @@ return function(Sim: any)
 		if self:has(p, "Tags") > 0 then
 			p.abilityAt -= 0.4 * self:has(p, "Tags")
 		end
-		if self:has(p, "Fang") > 0 then
-			self:heal(p, 0.7 * self:has(p, "Fang"))
+		local heal = 0.7 * self:has(p, "Fang") + self:part(p, "heal")
+		if heal > 0 then
+			self:heal(p, heal)
 		end
 		local x, z = e.x, e.z
 		-- Chain reactions are delayed slightly: it looks better and can't recurse.
@@ -314,7 +319,7 @@ return function(Sim: any)
 
 	function Sim:bulletHit(p: any, e: any, dmg: number, travelled: number, s: any)
 		if travelled < 14 then
-			dmg *= 1 + 0.4 * self:has(p, "Knuckles")
+			dmg *= 1 + 0.4 * self:has(p, "Knuckles") + self:part(p, "close")
 		end
 		if p.core == "Fire" then
 			self:burn(e, s.burn, p)
@@ -379,7 +384,7 @@ return function(Sim: any)
 		end
 		local a = self.defs.Cores[p.core].ability
 		self.emit("cast", { key = key, core = p.core, x = p.x, z = p.z, r = a.radius or 9 })
-		p.abilityAt = self.time + a.cooldown * (2 - self:bonus(p, "ability"))
+		p.abilityAt = self.time + a.cooldown / self:bonus(p, "ability")
 		p.dirty = true
 		if p.core == "Fire" then
 			local function ring()
@@ -430,7 +435,7 @@ return function(Sim: any)
 	------------------------------------------------------------ secondaries
 
 	function Sim:secondaryCooldown(p: any): number
-		return self.defs.Secondaries[p.secondary].cooldown * 0.75 ^ self:has(p, "Spinner")
+		return self.defs.Secondaries[p.secondary].cooldown * 0.75 ^ self:has(p, "Spinner") / self:bonus(p, "secondary")
 	end
 
 	function Sim:useSecondary(key: any, tx: number, tz: number)

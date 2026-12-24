@@ -1,10 +1,20 @@
 # Push notes
 
-**Latest: pause, progress and effects**
+**Latest: gun parts**
+- Uniques are now permanent core parts. They drop from bosses and slot into each character's gun, along with 12 new barrels, mags and grips
+- Four rarities (common to legendary), with a reserved OP tier that never drops yet
+- Click the gun on the main screen to edit it. This replaces the upgrade points; XP levels now unlock slots and improve luck
+- Boss drops land in a beam of their rarity color, then fly to you. Doors wait 5 seconds so nobody misses one
+- Slotted parts show on the gun, and core parts change the character on the main screen too
+- Starting a run flips the coin into the slot
+- Bosses' helpers no longer drop scrap, and later floors drop less per kill (about 20, 30, 45 scrap per floor)
+- **Upgrade points from the previous version are gone.** XP carries over
+
+**Pause, progress and effects**
 - Pause menu and settings page (sound, shake, flashes, effects, damage numbers, ammo bar, crosshair size), open from the main screen or mid-run
 - Main screen: the selected character's coin spins in front of the machine, with arrows to cycle. The character and gun stand on either side
-- XP from beating floors, spent on permanent upgrades per character; saved between sessions
-- Item cards: one plain line, then the stat changes in green or red. All 28 items have new large art and their own color
+- XP from beating floors, saved between sessions
+- Item cards: one plain line, then the stat changes in green or red. All items have new large art and their own color
 - Uniques change how the character and gun look, in the room and in the corner
 - Burn stacks, freeze build-up and freeze time shown above enemies
 - Enemies drop scrap piles you walk over; shop prices are now 6-15

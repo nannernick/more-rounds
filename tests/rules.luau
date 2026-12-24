@@ -4,7 +4,7 @@ local Sim = require("../src/server/Sim") :: any
 local defs = {
 	Tuning = require("../src/shared/Tuning"), Cores = require("../src/shared/Cores"), Secondaries = require("../src/shared/Secondaries"),
 	Items = require("../src/shared/Items"), Enemies = require("../src/shared/Enemies"), Run = require("../src/shared/Run"),
-	Rooms = require("../src/shared/Rooms"), Progress = require("../src/shared/Progress"), Geo = require("../src/shared/Geo"),
+	Rooms = require("../src/shared/Rooms"), Parts = require("../src/shared/Parts"), Progress = (require("../src/shared/Progress") :: any).use(require("../src/shared/Parts")), Geo = require("../src/shared/Geo"),
 }
 local function setup(core: string, items: { [string]: number }?, unique: string?): (any, any)
 	local sim = Sim.new(defs, 5, function() end)
@@ -146,12 +146,6 @@ check("replacing a slot works", #p.items == 5 and p.items[2].id == "Drone")
 p.choices = { { kind = "item", options = { "Drone" } } }
 sim:pickItem(1, 1)
 check("picking an item you hold levels it up", sim:has(p, "Drone") == 2)
-p.choices = {}
-sim:addChoice(p, "unique")
-check("uniques offered are your character's three", table.concat(p.choices[1].options) == table.concat(defs.Items.Uniques.Storm))
-sim:pickItem(1, 1)
-check("a unique has its own slot", p.unique == "Railgun" and #p.items == 5)
-
 -- Scrap
 sim, p = setup("Fire")
 sim.room.scrap = { [7] = { id = 7, x = 10, z = 0, amount = 2 } }
@@ -166,17 +160,71 @@ sim, p = setup("Fire")
 local baseDamage, baseHp = p.stats.damage, p.maxHp
 sim:awardXp(100)
 check("XP goes to the character you play", p.progress.xp.Fire == 100 and p.progress.xp.Storm == 0)
-sim:spendPoint(1, "Fire", "damage")
-check("no spending during a run", p.progress.ranks.Fire.damage == 0)
+check("a part drops into an empty slot mid-run", sim:givePart(1, "Heavy", 2) and p.progress.loadout.Fire.barrel == "Heavy" and p.stats.damage > baseDamage * 1.07)
+sim:givePart(1, "Meteor", 3)
+check("a core part changes how you play right away", p.unique == "Meteor")
+check("a worse copy never replaces a better one", not sim:givePart(1, "Heavy", 1) and p.progress.parts.Heavy == 2)
+sim:equip(1, "Fire", "barrel", nil)
+check("the gun cannot be changed during a run", p.progress.loadout.Fire.barrel == "Heavy")
 sim:leaveRun(1)
 check("leaving a solo run returns to the menu", sim.phase == "lobby" and p.core == nil)
-sim:spendPoint(1, "Fire", "damage")
-sim:spendPoint(1, "Fire", "health")
-check("one level is one point", p.progress.ranks.Fire.damage == 1 and p.progress.ranks.Fire.health == 0)
+sim:equip(1, "Fire", "barrel", nil)
+check("parts come out between runs", p.progress.loadout.Fire.barrel == nil)
+sim:equip(1, "Fire", "barrel", "Vented")
+check("you cannot equip a part you do not own", p.progress.loadout.Fire.barrel == nil)
+sim:givePart(1, "Stock", 4)
+sim:equip(1, "Fire", "grip", "Stock")
+sim:equip(1, "Fire", "barrel", "Stock")
+sim:equip(1, "Storm", "core", "Meteor")
+check("parts only fit their own slot, character and level", next(p.progress.loadout.Storm) == nil and p.progress.loadout.Fire.grip == nil and p.progress.loadout.Fire.barrel == nil)
+p.progress.xp.Fire = 1e5
+sim:equip(1, "Fire", "grip", "Stock")
+check("levels unlock slots", p.progress.loadout.Fire.grip == "Stock")
 sim:selectCore(1, "Fire")
-check("a rank raises the stat", p.stats.damage > baseDamage and p.maxHp == baseHp)
-local cheat = defs.Progress.clean({ xp = { Fire = 100 }, ranks = { Fire = { damage = 5, health = 99, rate = 0 / 0 } } }, defs.Cores.Order)
-check("saved data cannot hold more points than levels", defs.Progress.spent(cheat.ranks.Fire) == 1)
+check("slotted parts count from the first room", p.unique == "Meteor" and p.maxHp > baseHp * 1.2 and p.hp == p.maxHp)
+sim:equip(1, {}, 5, sim)
+local cheat = defs.Progress.clean({ xp = { Fire = 100 }, parts = { Heavy = 99, Vented = 0 / 0, Dragon = 1, get = 3, Order = 2 }, loadout = { Fire = { barrel = "Heavy", grip = "Stock", core = "Railgun" }, Storm = 4 } }, defs.Cores.Order)
+check("bad save data is cleaned", cheat.parts.Heavy == #defs.Parts.Rarities and cheat.parts.Vented == nil and cheat.parts.Dragon == 3 and cheat.parts.get == nil and cheat.parts.Order == nil
+	and cheat.loadout.Fire.barrel == "Heavy" and cheat.loadout.Fire.grip == nil and cheat.loadout.Fire.core == nil)
+
+-- Drop odds
+local rolled = { 0, 0, 0, 0, 0 }
+local rng = Sim.new(defs, 77, function() end)
+local function rand(): number
+	return rng:rand()
+end
+local collection = defs.Progress.clean(nil, defs.Cores.Order)
+local firstId, firstRarity = defs.Parts.roll(collection, "Frost", 1, 0, rand)
+check("a character's first drop is one of its core parts", defs.Parts.get(firstId).core == "Frost" and firstRarity >= 3)
+collection.parts[firstId] = firstRarity
+for _ = 1, 20000 do
+	local _, r = defs.Parts.roll(collection, "Frost", 1, 0, rand)
+	rolled[r] += 1
+end
+for i, r in defs.Parts.Rarities do
+	check(`{r.name} drops about {r.weight}% of the time`, math.abs(rolled[i] / 200 - r.weight) < 1.5)
+end
+check("the OP rarity never drops", rolled[5] == 0)
+local bosses = 0
+for _ = 1, 5000 do
+	local id, r = defs.Parts.roll(collection, "Frost", 2, 5, rand)
+	if id then
+		assert(r > (collection.parts[id] or 0) and (defs.Parts.get(id).core or "Frost") == "Frost", "useless drop")
+		collection.parts[id] = r
+	end
+	bosses += 1
+	local left = false
+	for _, slot in defs.Parts.Slots do
+		for _, part in defs.Parts.list(slot.id, "Frost") do
+			left = left or collection.parts[part] ~= 4
+		end
+	end
+	if not left then
+		break
+	end
+end
+print(`every part at legendary for one character takes about {bosses} bosses`)
+check("a finished collection drops nothing useless", defs.Parts.roll(collection, "Frost", 2, 5, rand) == nil)
 
 -- Pausing
 sim, p = setup("Fire")
@@ -272,11 +320,30 @@ sim:chill(bomb, 200, p)
 wait(sim, 0.1)
 check("freezing cancels the explosion", #sim.strikes == 0)
 
--- Every item and unique must be used by game code and have an icon, so no card does nothing.
+-- Every item and core part must be used by game code and have an icon, so no card does nothing.
 local fs = require("@lune/fs")
 local code = fs.readFile("src/server/Players.luau") .. fs.readFile("src/server/Combat.luau")
 local art = fs.readFile("src/client/Art.luau")
-for id, item in defs.Items do
+local everything = table.clone(defs.Items)
+for id, part in defs.Parts do
+	if defs.Parts.get(id) then
+		if part.core then
+			everything[id] = part
+		else
+			for _, slot in defs.Parts.list(part.slot, "Fire") do
+				assert(defs.Parts.get(slot))
+			end
+			check(id .. " has part art", art:find(`part_{id} =`, 1, true))
+			for r = 1, #defs.Parts.Rarities do
+				check(`{id} does something at every rarity`, #defs.Parts.lines(id, r) > 0)
+			end
+		end
+	end
+end
+for stat in defs.Parts.Text do
+	check(stat .. " parts are implemented", code:find(`:part(p, "{stat}")`, 1, true) or code:find(`:bonus(p, "{stat}")`, 1, true))
+end
+for id, item in everything do
 	if type(item) == "table" and item.name then
 		check(id .. " is implemented", code:find(`"{id}"`, 1, true))
 		check(id .. " has an icon", art:find(`icon_{id} =`, 1, true))

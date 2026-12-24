@@ -11,7 +11,8 @@ local Game = {
 	Run = require(Shared:WaitForChild("Run")) :: any,
 	Rooms = require(Shared:WaitForChild("Rooms")) :: any,
 	Geo = require(Shared:WaitForChild("Geo")) :: any,
-	Progress = require(Shared:WaitForChild("Progress")) :: any,
+	Parts = require(Shared:WaitForChild("Parts")) :: any,
+	Progress = (require(Shared:WaitForChild("Progress")) :: any).use(require(Shared:WaitForChild("Parts"))),
 
 	state = nil :: any, -- private player state (see Sim:playerState)
 	stateAt = 0,
@@ -22,8 +23,11 @@ local Game = {
 	cores = {} :: { [any]: string }, -- every player's character
 	downed = {} :: { [any]: boolean },
 	scrap = {} :: { [number]: any },
-	uniques = {} :: { [any]: string }, -- decides how characters and guns look
-	progress = nil :: any, -- XP and ranks for all characters
+	uniques = {} :: { [any]: string }, -- core part in each player's gun: decides how they look
+	progress = nil :: any, -- XP, owned parts and loadouts
+	found = {} :: { any }, -- parts dropped this run
+	fresh = {} :: { [string]: boolean }, -- parts not looked at yet
+	lootUntil = 0, -- parts are still flying around; screens wait for this
 	xp = nil :: any, -- { amount, total, level, up } from the last floor
 	menuOpen = false, -- a screen has taken over the mouse
 	shopOpen = false,
@@ -39,9 +43,25 @@ function Game.color(core: string?): Color3
 	return Color3.fromHex(if c then c.color else "#ffffff")
 end
 
+-- Gun parts, by rarity: progress.parts[id] = rarity, progress.loadout[core][slot] = id
+function Game.loadout(core: string?): { [string]: string }
+	return core and Game.progress and Game.progress.loadout[core] or {}
+end
+
+function Game.rarity(id: string): number
+	return Game.progress and Game.progress.parts[id] or 0
+end
+
+function Game.rarityColor(rarity: number): Color3
+	local r = Game.Parts.Rarities[rarity]
+	return Color3.fromHex(if r then r.color else "#5a5270")
+end
+
 function Game.itemColor(id: string): Color3
-	local item = Game.Items[id]
-	return if item and item.core then Game.color(item.core) else Color3.fromHex(Art.ItemColors[id] or "#c8d0e0")
+	if Game.Parts.get(id) then
+		return Game.rarityColor(math.max(1, Game.rarity(id)))
+	end
+	return Color3.fromHex(Art.ItemColors[id] or "#c8d0e0")
 end
 
 function Game.setPhase(info: any)
