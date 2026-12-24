@@ -105,7 +105,7 @@ s = Spr(24); s.line(4, 20, 11, 12, "#5d6272", 3); s.line(19, 20, 12, 12, "#5d627
 s = Spr(24, 10); s.box(8, 2, 14, 5, "#8a92a5"); s.rect(20, 1, 2, 7, "#5d6272"); add("turret_gun", s.outline())
 s = Spr(12); s.ball(5.5, 5.5, 4, 4, "#7a9e5a"); s.rect(4, 0, 4, 2, "#8a92a5"); add("nade", s.outline())
 m = Spr(40); m.line(38, 2, 20, 20, "#ff6a2b", 11); m.line(38, 2, 20, 20, "#ffc14d", 6); m.ball(14, 26, 10, 10, "#8a4a35"); [m.oval(x, y, 2, 2, "#4d2615") for x, y in ((11, 26), (17, 30), (16, 21))]; add("meteor", m.outline())
-s = Spr(17); [s.rect(x, y, w, h, "#ffffff") for x, y, w, h in ((7, 0, 3, 5), (7, 12, 3, 5), (0, 7, 5, 3), (12, 7, 5, 3), (8, 8, 1, 1))]; add("cross", s.outline())
+s = Spr(13); [s.rect(x, y, w, h, "#ffffff") for x, y, w, h in ((6, 1, 1, 3), (6, 9, 1, 3), (1, 6, 3, 1), (9, 6, 3, 1))]; add("cross", s.outline("#000000", True))
 s = Spr(9, 7); s.grid(1, 1, ["YYYYYYY", ".YYYYY.", "..YYY..", "...Y..."], {"Y": "#ffffff"}); add("arrow", s.outline())
 s = Spr(9, 5); s.oval(4, 2, 4, 2, "#ffc93c"); add("casing", s)
 

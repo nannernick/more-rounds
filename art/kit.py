@@ -102,6 +102,19 @@ class Spr:
             self.px(x, y, c)
         return self
 
+    # Thick black outline: pads the sprite by 2 on every side (its center stays put), turns the thin
+    # outline black and adds another pixel around it.
+    def thick(self):
+        s = Spr(self.w + 4, self.h + 4)
+        s.im.paste(self.im, (2, 2))
+        s.p = s.im.load()
+        ink = rgb(INK)
+        edge = [(x, y) for y in range(s.h) for x in range(s.w) if s.p[x, y] == ink
+                and any(s.get(x + a, y + b)[3] == 0 for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)))]
+        for x, y in edge:
+            s.px(x, y, "#000000")
+        return s.outline("#000000")
+
     def flip(self):
         s = Spr(self.w, self.h)
         s.im = self.im.transpose(Image.FLIP_LEFT_RIGHT)

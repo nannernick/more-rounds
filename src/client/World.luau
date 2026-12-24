@@ -110,9 +110,10 @@ local function actor(plr: any): any
 end
 World.actor = actor
 
+-- out: how far the gun sits from the body, size: sprite height, reach: muzzle distance past the gun
 local GUN: any = {
-	Fire = { feet = 10, hand = 3, out = 7, kick = 4 }, Storm = { feet = 10, hand = 3, out = 7, kick = 2 },
-	Frost = { feet = 10, hand = 3, out = 7, kick = 5 }, Steel = { feet = 13, hand = 3, out = 13, kick = 2 },
+	Fire = { feet = 10, hand = 3, out = 9, kick = 4, size = 32, reach = 18 }, Storm = { feet = 10, hand = 3, out = 10, kick = 2, size = 32, reach = 21 },
+	Frost = { feet = 10, hand = 2, out = 9, kick = 5, size = 36, reach = 22 }, Steel = { feet = 10, hand = 0, out = 11, kick = 2, size = 36, reach = 17 },
 }
 
 function World.drawPlayers(l: any, dt: number)
@@ -136,7 +137,7 @@ function World.drawPlayers(l: any, dt: number)
 		a.facing = if math.cos(a.aim) >= 0 then 1 else -1
 		local x, y = View.screen(nx, nz)
 		local g = GUN[core]
-		local size = if core == "Steel" then 48 else 32
+		local size = g.size
 		local cy = y + g.feet - size / 2
 		local z = depth(nz)
 		local down = Game.downed[plr]
@@ -154,7 +155,7 @@ function World.drawPlayers(l: any, dt: number)
 				l:sprite(core .. "_run", tx, ty + g.feet - size / 2, z - 1, { frame = 2, flip = tr.facing < 0, white = true, tint = Game.color(core), alpha = 0.55 * (1 - t) })
 			end
 		end
-		l:sprite("shadow", x, y + g.feet - 1, 10, { sx = if core == "Steel" then 1.3 else 0.8, alpha = 0.4 })
+		l:sprite("shadow", x, y + g.feet - 1, 10, { sx = if core == "Steel" then 1 else 0.8, alpha = 0.4 })
 		if down then
 			l:sprite(core .. "_down", x, cy, z)
 			if math.floor(now * 3) % 2 == 0 then
@@ -175,26 +176,33 @@ function World.drawPlayers(l: any, dt: number)
 		local hurt = now - a.hurtAt < 0.1
 		local blink = now - a.hurtAt < Game.Tuning.HitInvuln and math.floor(now * 20) % 2 == 0
 		local kick = math.max(0, 1 - (now - a.shotAt) / 0.09) * g.kick
-		local gx, gy = x + math.cos(a.aim) * (g.out - kick), y + g.hand + math.sin(a.aim) * (g.out - kick) * 0.8 - (if core == "Steel" then 6 else 0)
+		-- Lockdown: Tetanus folds into a gun emplacement and the minigun moves on top.
+		local turret = core == "Steel" and a.buff == "lockdown" and now < (a.buffUntil or 0)
+		if turret then
+			local age, left = now - a.buffAt, a.buffUntil - now
+			name = "Steel_turret"
+			frame = if age < 0.08 or left < 0.08 then 4 elseif age < 0.16 or left < 0.16 then 3 else math.floor(now * 6) % 2 + 1
+		end
+		local gx, gy = x + math.cos(a.aim) * (g.out - kick), y + g.hand + math.sin(a.aim) * (g.out - kick) * 0.8 - (if turret then 9 else 0)
 		-- Aiming up tucks the gun behind the body.
-		local gunZ = if math.sin(a.aim) < -0.35 then z - 1 else z + 1
+		local gunZ = if math.sin(a.aim) < -0.35 and not turret then z - 1 else z + 1
 		if not blink then
 			l:sprite(name, x, cy, z, { frame = frame, flip = a.facing < 0 })
-			local spin = if core == "Steel" and now - a.shotAt < 0.25 then math.floor(now * 24) % 3 + 1 else 1
+			local spin = if core ~= "Steel" then math.floor(now * 9) % 4 + 1 elseif now - a.shotAt < 0.25 then math.floor(now * 24) % 3 + 1 else 1
 			-- Mirror instead of turning upside down: flipping horizontally plus 180 degrees keeps the grip below.
-			l:sprite("gun_" .. core, gx, gy, gunZ, { frame = spin, flip = a.facing < 0, rot = math.deg(a.aim) + (if a.facing < 0 then 180 else 0) })
+			l:sprite("gun_" .. core, gx, gy, gunZ, { frame = spin, scale = if turret then 1.25 else 1, flip = a.facing < 0, rot = math.deg(a.aim) + (if a.facing < 0 then 180 else 0) })
 		end
 		if hurt then
 			l:sprite(name, x, cy, z + 2, { frame = frame, flip = a.facing < 0, white = true })
 		end
-		if a.buff and now < a.buffUntil then
+		if a.buff and now < a.buffUntil and not turret then
 			l:sprite("ring", x, y + 4, 9, { sx = 0.6 + 0.05 * math.sin(now * 20), sy = 0.35, tint = Game.color(core), alpha = 0.9 })
 			if math.random() < 0.3 then
 				Fx.bit(nx, nz, Game.color(core), 6, 2, 16)
 			end
 		end
 		if now - a.shotAt < 0.05 then
-			local reach = g.out + (if core == "Steel" then 22 else 16)
+			local reach = g.out + g.reach
 			l:sprite("muzzle", x + math.cos(a.aim) * reach, gy + math.sin(a.aim) * (reach - g.out), 596, { frame = (now - a.shotAt) / 0.017 + 1, tint = Game.color(core):Lerp(WHITE, 0.4) })
 		end
 		if a.drone then

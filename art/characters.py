@@ -67,163 +67,164 @@ def cinder(pose, up=0, sway=0, blink=False):
 
 
 def volt(pose, up=0, sway=0, blink=False):
+    """Slim and hooded, with a tesla coil on the back and a long torn scarf."""
     s = Spr(32)
     b = pose[2] + up
-    D, d, l = "#3c3a56", "#262438", "#5d5a85"
-    P, p, pl = "#a86bff", "#6a35c9", "#e2c8ff"
-    # scarf trailing behind
-    for i in range(4):
-        y = 16 + b + i // 2 + (sway if i > 1 else 0) // 2
-        s.rect(8 - i * 2, y, 3, 3 - i // 2, p if i % 2 else P)
-    legs(s, 15, 24, 29, pose, D, "#1d1b2b")
-    for (dx, lift) in (pose[0],):
-        s.px(17 + dx, 28 - lift, P)
-    # suit
-    s.rect(11, 16 + b, 10, 9, D)
-    s.rect(11, 16 + b, 2, 9, d)
-    s.rect(20, 17 + b, 1, 7, l)
-    s.rect(14, 18 + b, 5, 4, d)
-    s.rect(15, 19 + b, 3, 2, pl if sway % 2 else P)
-    s.line(12, 17 + b, 12, 23 + b, p)
-    s.px(13, 24 + b, p); s.px(19, 23 + b, l)
-    s.rect(10, 15 + b, 12, 2, P)
-    s.rect(10, 16 + b, 12, 1, p)
-    # helmet and mask
-    s.grid(9, 3 + b, [
-        "....llll....",
-        "..lDDDDDDl..",
-        ".lDDDDDDDDD.",
-        ".DDDDDDDDDDd",
-        "dDDddddddddd",
+    D, d, l = "#2d2b45", "#1b1930", "#5a5788"
+    P, p, pl = "#b06bff", "#6a35c9", "#f0e0ff"
+    # scarf: long, split tail
+    for i in range(7):
+        y = 15 + b + (i * (1 + sway % 2)) // 3
+        s.rect(9 - i, y, 2, 3, P if i % 3 else p)
+        if i > 3:
+            s.rect(9 - i, y + 4 - i % 2, 2, 1, p)
+    # coil on the back with a crackling tip
+    s.rect(7, 9 + b, 2, 11, "#8a8f9e"); [s.rect(5, 10 + b + k * 3, 6, 1, "#e0a83a") for k in range(3)]
+    s.oval(7.5, 7 + b, 2, 2, pl if sway % 2 else P)
+    for x, y in (((4, 4), (5, 6), (3, 3)) if sway % 2 else ((10, 3), (9, 5), (4, 7))):
+        s.px(x, y + b, "#ffffff")
+    legs(s, 16, 23, 29, pose, D, d, 2)
+    for dx, lift in pose[:2]:
+        s.rect(16 + dx, 28 - lift, 3, 1, P)
+    # slim armored suit
+    s.rect(12, 16 + b, 8, 8, D); s.rect(12, 16 + b, 2, 8, d); s.rect(19, 17 + b, 1, 6, l)
+    s.grid(14, 17 + b, ["..Z.", ".ZZ.", "ZZZZ", ".ZZ.", ".Z.."], {"Z": pl if sway % 2 else P})
+    s.rect(11, 14 + b, 10, 2, P); s.rect(11, 15 + b, 10, 1, p)
+    # pointed hood and a wide glowing visor
+    s.grid(9, 2 + b, [
+        "..dd........",
+        ".dlDDD......",
+        ".dlDDDDDD...",
+        "ddDDDDDDDD..",
+        "dDDDDDDDDDD.",
+        "dDDdddddddd.",
         "dDdPPPPPPPPP",
-        "dDdVVVVVWWVP",
+        "dDdVVVVVWWVV",
         "dDdPPPPPPPPP",
         "dDDddddddddd",
-        ".dDDlDlDlDd.",
-        ".dDDdDdDdDd.",
-        "..dddddddd..",
-    ], {"l": l, "D": D, "d": d, "P": p, "V": "#ffffff" if blink else pl, "W": "#ffffff"})
-    # antenna
-    s.line(11, 5 + b, 9, 1 + b, l); s.px(9, 1 + b, pl if sway % 2 else P)
+        ".dDdlDlDlDd.",
+        "..ddddddddd.",
+    ], {"l": l, "D": D, "d": d, "P": P, "V": "#ffffff" if blink else pl, "W": "#ffffff"})
     return s.outline()
 
 
 def mortician(pose, up=0, sway=0, blink=False):
-    s = Spr(32)
-    b = pose[2] + up
-    C, c, cl = "#33405e", "#212a42", "#5b7096"
-    I, i2, w = "#8fe6ff", "#4aa8d8", "#e9fbff"
-    K, k = "#cfdcec", "#93a7c4"
-    # coffin-shaped cryo tank on her back
-    s.grid(3, 9 + b, [
-        "..tttt..",
-        ".tTTTTt.",
-        "tTIIIITt",
-        "tTIwIITt",
-        "tTIIIITt",
-        "tTIIwITt",
-        ".tIIIIt.",
-        ".tTIITt.",
-        ".tTIITt.",
-        ".tTTTTt.",
-        "..tttt..",
-    ], {"t": "#4a3a45", "T": "#76606a", "I": i2 if sway % 2 else I, "w": w})
-    # long coat with a swinging hem
-    s.rect(11, 16 + b, 10, 6, C)
-    for j in range(8):
-        half = 5 + j // 3
-        s.rect(16 - half - (sway // 2 if j > 4 else 0), 20 + b + j - (1 if b else 0), half * 2, 1, C if j < 7 else cl)
-    s.rect(11, 16 + b, 2, 11, c)
-    s.rect(16, 17 + b, 1, 10, c)
-    s.rect(14, 16 + b, 5, 3, "#e9edf5")
-    s.px(16, 17 + b, i2); s.px(16, 18 + b, I)
+    """Tall and narrow: stovepipe hat, long coat, silver-blond hair, blank glowing eyes."""
+    s = Spr(32, 36)
+    b = pose[2] + up + 4
+    C, c, cl = "#26314d", "#161d33", "#4d6288"
+    I, i2, w = "#8fe6ff", "#4aa8d8", "#f2fdff"
+    K, k = "#b9cbe0", "#7f94b5"
+    H, h, hh = "#efe5bf", "#cdbd8c", "#fffbe6"
+    # coffin on the back, frost leaking out
+    s.grid(3, 8 + b, [
+        "..tttt..", ".tTTTTt.", "tTTIITTt", "tTTIITTt", "tTIIIITt", "tTIIIITt", ".tTIITt.", ".tTIITt.", ".tTIITt.", ".tTIITt.", ".tTTTTt.", "..tttt..",
+    ], {"t": "#3a2a34", "T": "#6b545f", "I": i2 if sway % 2 else I})
+    s.px(4 + sway, 6 + b, w); s.px(6 - sway, 4 + b, I)
+    # long coat, flared hem
+    s.rect(12, 15 + b, 8, 6, C)
+    for j in range(9):
+        half = 4 + j // 3
+        s.rect(16 - half - (sway // 2 if j > 4 else 0), 19 + b + j - (1 if pose[2] or up else 0), half * 2, 1, C if j < 8 else I)
+    s.rect(12, 15 + b, 2, 12, c); s.rect(16, 17 + b, 1, 10, c); s.rect(19, 16 + b, 1, 8, cl)
+    s.rect(14, 15 + b, 5, 3, "#e9edf5"); s.rect(16, 15 + b, 1, 4, i2)
     s.px(18, 20 + b, w); s.px(18, 23 + b, w)
-    s.rect(20, 17 + b, 1, 8, cl)
     (f, fl), (g, gl) = pose[0], pose[1]
-    s.rect(16 + f // 2, 28 - fl // 2, 4, 2, "#14121c"); s.rect(11 + g // 2, 28 - gl // 2, 4, 2, "#14121c")
-    # white hair and pale face
-    s.grid(9, 7 + b, [
-        "hHHHHHHHHHH.",
-        "hHHKKKKKKKk.",
-        "hHKKEEKKEEk.",
-        "hHKKIEKKIEk.",
-        "hHKKKKKKKKk.",
-        "hHkKKKMMKKk.",
-        "hH.kKKKKKk..",
-        "hH...kkk....",
-        "hH..........",
-        ".h..........",
-    ], {"H": "#f4f8ff", "h": "#a9bbd6", "K": K, "k": k, "E": K if blink else INK, "I": k if blink else i2, "M": "#6c4a66"})
-    # top hat
-    s.rect(11, 1 + b, 9, 5, c)
-    s.rect(18, 1 + b, 1, 4, cl)
-    s.rect(11, 1 + b, 9, 1, C)
-    s.rect(11, 4 + b, 9, 1, I)
-    s.rect(8, 6 + b, 15, 1, c)
-    s.rect(8, 5 + b, 15, 1, C)
+    s.rect(16 + f // 2, 32 - fl // 2, 4, 2, "#0f0e16"); s.rect(11 + g // 2, 32 - gl // 2, 4, 2, "#0f0e16")
+    # long silver-blond hair, blowing back
+    for j in range(13):
+        s.rect(9 - (j // 4) - (sway // 2 if j > 6 else 0), 6 + b + j, 4, 1, H if j % 4 else hh)
+        s.px(9 - (j // 4) - (sway // 2 if j > 6 else 0), 6 + b + j, h)
+    s.grid(10, 6 + b, [
+        "hHHHHHHHHH.",
+        "HHhKKKKKKk.",
+        "HHKkkkKkkk.",
+        "HHKWWWKWWWI",
+        "HHKWWWKWWWI",
+        "HhKKKKKKKk.",
+        "Hh.KKkkkKk.",
+        "Hh..KKKKk..",
+        ".h.........",
+    ], {"H": H, "h": h, "K": K, "k": k, "W": k if blink else "#ffffff", "I": K if blink else I})
+    # stovepipe hat
+    s.rect(11, -3 + b, 9, 8, c); s.rect(11, -3 + b, 9, 1, cl); s.rect(18, -3 + b, 1, 7, cl); s.rect(11, 2 + b, 9, 2, I); s.rect(11, 3 + b, 9, 1, i2)
+    s.rect(8, 5 + b, 15, 1, c); s.rect(8, 4 + b, 15, 1, C)
     return s.outline()
 
 
+RUST, RD, RL = "#c0622a", "#7a3515", "#f0a052"
+MET, MD, ML = "#7d8494", "#474c5c", "#c3cad8"
+
+
 def tetanus(pose, up=0, sway=0, blink=False):
-    s = Spr(48)
+    """Squat rust bucket. 36x36."""
+    s = Spr(36)
     b = pose[2] + up
-    R, r, rl = "#b5622d", "#7a3b1f", "#e09a52"
-    M, m, ml = "#7d8494", "#4d5263", "#b4bccb"
-    # smokestack
-    s.box(12, 5 + b, 5, 11, m)
-    s.rect(11, 4 + b, 7, 2, M)
+    # smokestack puffing
+    s.box(8, 6 + b, 4, 9, MD); s.rect(7, 5 + b, 6, 2, MET)
     if sway:
-        s.rect(11 - sway, 1, 3, 2, "#8a8794"); s.rect(14 - sway, 0, 2, 2, "#a9a6b3")
-    # piston legs with big feet
-    for (dx, lift), dark, hip in ((pose[1], True, 17), (pose[0], False, 28)):
-        c = m if dark else M
-        fx, fy = hip + dx, 44 - lift
-        s.line(hip + 1, 33, fx + 1, fy - 4, c, 4)
-        s.line(hip + 1, 33, fx + 1, fy - 4, ml if not dark else M, 1)
-        s.box(fx - 4, fy - 3, 11, 5, mix(R, INK, .35) if dark else R)
-    # body: big rusty boiler
-    s.box(10, 15 + b, 27, 20, R, rl, r)
-    s.rect(12, 30 + b, 23, 3, r)
-    s.rect(30, 17 + b, 5, 12, rl)
-    s.box(17, 19 + b, 12, 9, m, m, "#2f3240")
-    for i in range(3):
-        s.rect(19, 21 + b + i * 2, 8, 1, "#ff9b3d" if (i + sway) % 3 else "#ffd98a")
-    # rivets, patches, rust holes
-    for x, y in ((12, 17), (34, 17), (12, 27), (34, 31), (23, 17), (12, 32)):
-        s.px(x, y + b, ml); s.px(x, y + 1 + b, r)
-    s.box(31, 24 + b, 5, 5, M)
-    s.px(32, 25 + b, m); s.px(34, 27 + b, m)
-    for x, y in ((14, 24), (15, 25), (14, 26), (27, 31), (28, 30), (21, 31)):
-        s.px(x, y + b, "#4d2615")
-    # shoulder
-    s.ball(11, 19 + b, 5, 5, M)
-    # head: dented dome with one eye
-    s.oval(26, 13 + b, 9, 8, R, lambda x, y: y <= 14 + b)
-    s.oval(24, 10 + b, 5, 4, rl, lambda x, y: y <= 9 + b)
-    s.rect(17, 14 + b, 19, 2, m)
-    s.rect(17, 14 + b, 19, 1, ml)
-    s.box(25, 8 + b, 10, 5, "#231a22", "#3a2c38", "#120e16")
+        s.rect(8 - sway, 2, 3, 2, "#8a8794"); s.rect(10 - sway, 1, 2, 2, "#b7b4c2")
+    for (dx, lift), dark, hip in ((pose[1], True, 12), (pose[0], False, 20)):
+        c = MD if dark else MET
+        fx, fy = hip + dx * 3 // 4, 33 - lift
+        s.line(hip + 1, 26, fx + 1, fy - 3, c, 3)
+        s.box(fx - 3, fy - 2, 8, 4, mix(RUST, INK, .4) if dark else RUST)
+    # boiler body
+    s.box(7, 14 + b, 20, 14, RUST, RL, RD); s.rect(9, 25 + b, 16, 2, RD); s.rect(22, 16 + b, 3, 8, RL)
+    s.box(12, 17 + b, 9, 7, MD, MD, "#2b2e3b")
+    for i in range(2):
+        s.rect(14, 19 + b + i * 2, 5, 1, "#ff9b3d" if (i + sway) % 2 else "#ffe08a")
+    for x, y in ((9, 16), (24, 16), (9, 23), (24, 24)):
+        s.px(x, y + b, ML)
+    for x, y in ((10, 20), (11, 21), (10, 22), (21, 25), (22, 24)):
+        s.px(x, y + b, "#4d2210")
+    s.ball(8, 17 + b, 4, 4, MET)
+    # dome head, one eye, bent antenna
+    s.oval(18.5, 13 + b, 7.5, 7, RUST, lambda x, y: y <= 13 + b); s.oval(17, 9 + b, 4, 2.5, RL, lambda x, y: y <= 9 + b)
+    s.rect(11, 13 + b, 16, 2, MD); s.rect(11, 13 + b, 16, 1, ML)
+    s.box(18, 8 + b, 8, 5, "#1c141a", "#3a2c38", "#0d0a10")
     if not blink:
-        s.rect(29, 9 + b, 4, 3, "#ffb03b"); s.rect(30, 9 + b, 2, 2, "#fff1b8")
-    s.line(20, 6 + b, 18, 1 + b, ml); s.px(18, 1 + b, "#ff3d55")
-    s.px(21, 12 + b, "#4d2615"); s.px(20, 11 + b, "#4d2615")
+        s.rect(21, 9 + b, 4, 3, "#ffb03b"); s.rect(22, 9 + b, 2, 2, "#fff6c8")
+    s.line(14, 7 + b, 12, 3 + b, ML); s.px(12, 3 + b, "#ff3d55")
+    return s.outline()
+
+
+def turret_form(f, drop=0):
+    """Lockdown: legs fold out into anchored claws and the boiler becomes a gun emplacement. 44x36."""
+    s = Spr(44, 36); d = drop
+    for side in (-1, 1):  # claws dug into the floor
+        for k in range(2):
+            x0, x1 = 21.5 + side * 6, 21.5 + side * (13 + k * 5 - d * 3)
+            s.line(x0, 24, x1, 27 + k, MET, 3); s.line(x1, 27 + k, x1 + side * 2, 32, MD, 3); s.rect(x1 + side * 2 - 1, 32, 3, 2, ML)
+    s.box(9 + d, 25 - d * 2, 26 - d * 2, 8 + d * 2, RUST, RL, RD)
+    for k in range(4):  # hazard stripes
+        s.line(12 + k * 6, 31, 15 + k * 6, 27, "#ffc93c", 2)
+    s.box(12, 20 - d * 2, 20, 6, MD, ML)
+    s.oval(21.5, 20 - d * 2, 9, 9, RUST, lambda x, y: y <= 20 - d * 2); s.oval(19, 14 - d * 2, 5, 3, RL, lambda x, y: y <= 14 - d * 2)
+    s.box(19, 13 - d * 2, 11, 5, "#1c141a", "#3a2c38", "#0d0a10"); c = "#ff4a2b" if f % 2 else "#ffb03b"
+    s.rect(24, 14 - d * 2, 4, 3, c); s.rect(25, 14 - d * 2, 2, 2, "#fff6c8")
+    for x in (14, 29):
+        s.px(x, 22 - d * 2, "#ffffff")
+    s.rect(15, 8 - d * 2, 4, 5, MD); s.rect(14, 7 - d * 2, 6, 2, MET); s.rect(16, 4 - d * 2, 2, 2, "#ff3d55" if f % 2 else "#ffc93c")
     return s.outline()
 
 
 def fallen(draw):
     s = draw(STAND, 0, 0, True)
-    im = s.im.rotate(90, resample=0, expand=False)
-    o = Spr(s.w)
-    o.im.paste(im, (0, s.w // 6))
-    o.p = o.im.load()
-    return o
+    n = max(s.w, s.h)
+    o = Spr(n)
+    o.im.paste(s.im, ((n - s.w) // 2, (n - s.h) // 2))
+    r = Spr(n)
+    r.im.paste(o.im.rotate(90), (0, n // 6))
+    r.p = r.im.load()
+    return r
 
 
 for key, draw in (("Fire", cinder), ("Storm", volt), ("Frost", mortician), ("Steel", tetanus)):
-    add(key + "_idle", draw(STAND, 0, 0), draw(STAND, 0, 1), draw(STAND, 1, 2), draw(STAND, 1, 1, True))
-    add(key + "_run", *[draw(p, 0, 1 + i % 3) for i, p in enumerate(RUN)])
-    add(key + "_down", fallen(draw))
+    add(key + "_idle", *[f.thick() for f in (draw(STAND, 0, 0), draw(STAND, 0, 1), draw(STAND, 1, 2), draw(STAND, 1, 1, True))])
+    add(key + "_run", *[draw(p, 0, 1 + i % 3).thick() for i, p in enumerate(RUN)])
+    add(key + "_down", fallen(draw).thick())
+add("Steel_turret", turret_form(0).thick(), turret_form(1).thick(), turret_form(0, 1).thick(), turret_form(1, 2).thick())
 
 if __name__ == "__main__":
-    preview([k + "_" + a for k in ("Fire", "Storm", "Frost") for a in ("idle", "run")] , "/tmp/chars.png", 6, 10)
-    preview(["Steel_idle", "Steel_run"], "/tmp/steel.png", 5, 5)
+    preview([k + "_" + a for k in ("Fire", "Storm", "Frost", "Steel") for a in ("idle", "run")] + ["Steel_turret"], "/tmp/chars.png", 4, 10)

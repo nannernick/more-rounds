@@ -8,6 +8,20 @@ import characters, guns, enemies, icons, coins, world, effects, cabinet
 from kit import SHEET
 
 W, H = 1024, 1024
+
+
+def trim(fs):
+    """Cut empty borders evenly on opposite sides, so a sprite's center (what the game positions) never moves."""
+    w, h = fs[0].size
+    boxes = [b for b in (f.getchannel("A").getbbox() for f in fs) if b]
+    if not boxes: return fs
+    mx = min(min(b[0] for b in boxes), w - max(b[2] for b in boxes))
+    my = min(min(b[1] for b in boxes), h - max(b[3] for b in boxes))
+    return [f.crop((mx, my, w - mx, h - my)) for f in fs]
+
+
+for n in SHEET:
+    SHEET[n] = trim(SHEET[n])
 frames = [(n, i, f) for n, fs in SHEET.items() for i, f in enumerate(fs)]
 frames.sort(key=lambda t: (-t[2].height, -t[2].width, t[0], t[1]))
 sheet, pos, x, y, row, dup = Image.new("RGBA", (W, H)), {}, 1, 1, 0, {}
@@ -26,11 +40,12 @@ px = list(sheet.crop((0, 0, W, used)).getdata())
 px = [p if p[3] else (0, 0, 0, 0) for p in px]
 count = {}
 for p in px: count[p] = count.get(p, 0) + 1
-raw, step, table = len(count), 1, {c: c for c in count}
-while len(set(table.values())) > 255:
-    step += 1; best = {}
-    for c in sorted(count, key=lambda c: -count[c]):
-        q = tuple(v // step for v in c[:3]) + (c[3],); best.setdefault(q, c); table[c] = best[q]
+raw = len(count)
+# The 254 most used colors stay exact; rare ones snap to the closest of those.
+keep = sorted(count, key=lambda c: -count[c])[:254]
+if (0, 0, 0, 0) not in keep: keep.append((0, 0, 0, 0))
+near = lambda c: min((k for k in keep if (k[3] == 0) == (c[3] == 0)), key=lambda k: 2 * (k[0] - c[0]) ** 2 + 4 * (k[1] - c[1]) ** 2 + 3 * (k[2] - c[2]) ** 2 + 6 * (k[3] - c[3]) ** 2)
+kept = set(keep); table = {c: c if c in kept else near(c) for c in count}
 pal = sorted(set(table.values()), key=lambda c: c != (0, 0, 0, 0)); index = {c: i for i, c in enumerate(pal)}
 data = [index[table[p]] for p in px]
 out, i = bytearray(), 0

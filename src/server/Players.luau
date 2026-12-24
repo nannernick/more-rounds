@@ -111,7 +111,8 @@ return function(Sim: any)
 	------------------------------------------------------------ items
 
 	-- kind: "item" (pick 1 of 3), "unique" (pick 1 of your 3), "upgrade" (pick a held item to level up)
-	function Sim:addChoice(p: any, kind: string)
+	-- chest: play the chest opening before showing the cards
+	function Sim:addChoice(p: any, kind: string, chest: boolean?)
 		local items = self.defs.Items
 		local options = {}
 		if kind == "unique" then
@@ -138,7 +139,7 @@ return function(Sim: any)
 			end
 		end
 		if #options > 0 then
-			table.insert(p.choices, { kind = kind, options = options })
+			table.insert(p.choices, { id = self:id(), kind = kind, options = options, chest = chest or false })
 			p.dirty = true
 		end
 	end
@@ -193,7 +194,7 @@ return function(Sim: any)
 				stale = stale or c.kind == "item" and level >= items.MaxLevel or c.kind == "upgrade" and (level == 0 or level >= items.MaxLevel)
 			end
 			if stale then
-				self:addChoice(p, c.kind)
+				self:addChoice(p, c.kind, c.chest)
 			else
 				table.insert(p.choices, c)
 			end
@@ -278,7 +279,7 @@ return function(Sim: any)
 			end
 		elseif self.phase == "clear" and self.room.kind == "item" and not p.looted and p.x ^ 2 + p.z ^ 2 < self.T.InteractRange ^ 2 then
 			p.looted = true
-			self:addChoice(p, "item")
+			self:addChoice(p, "item", true)
 			p.dirty = true
 		end
 	end
@@ -358,8 +359,18 @@ return function(Sim: any)
 				return
 			end
 			p.hp, p.down, p.reviveTime = 0, true, 0
+			self:endLockdown(p)
 			p.reloadAt = nil
 			self.emit("down", { key = p.key })
+		end
+	end
+
+	-- Lockdown stops the moment a fight is over, so nobody is stuck in a cleared room.
+	function Sim:endLockdown(p: any)
+		if self.time < p.lockUntil then
+			p.lockUntil, p.rateUntil = 0, 0
+			p.dirty = true
+			self.emit("buffend", { key = p.key })
 		end
 	end
 

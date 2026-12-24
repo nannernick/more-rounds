@@ -26,11 +26,11 @@ return {
 		ability = { name = "LAST RITES", desc = "Chill nearby, shatter the frozen", cooldown = 10, radius = 16, damage = 40, shatter = 150 },
 	},
 	Steel = {
-		name = "TETANUS", color = "#e0913f", tagline = "Large. Rusty. Do not touch.",
+		name = "TETANUS", color = "#e0913f", tagline = "Rusty. Do not touch.",
 		gun = "BIG REGRET", gunDesc = "Minigun. No reload, but it overheats",
 		hp = 145, walk = 17.5,
 		damage = 10, interval = 0.075, pellets = 1, spread = 0, jitter = 7, range = 48, speed = 120, pierce = 0,
 		heat = 1.6,
-		ability = { name = "LOCKDOWN", desc = "Root in place: huge fire rate, no heat, half damage", cooldown = 13, duration = 4 },
+		ability = { name = "LOCKDOWN", desc = "Become a turret: huge fire rate, no heat, half damage", cooldown = 13, duration = 4 },
 	},
 }

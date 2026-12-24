@@ -153,8 +153,8 @@ def motherboard(i, wind=False):
 
 
 for k, d in (("Chaser", chaser), ("Shooter", shooter), ("Charger", charger), ("Exploder", exploder), ("Warden", warden), ("Grinder", grinder), ("Motherboard", motherboard)):
-    add(k + "_move", *[d(i) for i in range(4)])
-    add(k + "_wind", d(0, True), d(1, True))
+    add(k + "_move", *[d(i).thick() for i in range(4)])
+    add(k + "_wind", d(0, True).thick(), d(1, True).thick())
 
 if __name__ == "__main__":
     preview([k + "_" + a for k in ("Chaser", "Shooter", "Charger", "Exploder") for a in ("move", "wind")], "/tmp/en.png", 5, 6)

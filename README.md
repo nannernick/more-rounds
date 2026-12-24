@@ -32,12 +32,12 @@ To test co-op, use Studio's Test tab with 2-4 players and a local server.
 | **Cinder** | Scorcher, burn shotgun | Flame Ring | Dragon Throat, Phoenix Heart, Falling Star |
 | **Volt** | Arc Rifle, chains every 4th hit | Overcharge | Rail Spine, Tesla Heart, Blink Drive |
 | **Mortician** | Cold Slab, piercing and freezing | Last Rites | Avalanche, Open Casket, Dead Winter |
-| **Tetanus** | Big Regret, minigun that overheats | Lockdown | Second Regret, Meltdown, Red Hot Rounds |
+| **Tetanus** | Big Regret, minigun that overheats | Lockdown (turns into a turret until it runs out or the room is cleared) | Second Regret, Meltdown, Red Hot Rounds |
 
 ## A run
 - Each floor is a random map with combat rooms (one wave each), one item room, one shop and one boss.
 - Hold 5 items and 1 unique. Finding an item you already hold levels it up, to level 3.
-- The first boss gives you a choice of your 3 uniques. Later bosses upgrade an item.
+- The item room's chest offers a pick of 3. The first boss gives you a choice of your 3 uniques. Later bosses upgrade an item.
 - Normal runs end after 3 floors. Endless keeps going and gets harder.
 
 ## Where things are

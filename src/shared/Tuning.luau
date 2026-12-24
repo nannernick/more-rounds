@@ -15,8 +15,8 @@ return {
 	DashRecharge = 2.2,
 
 	-- Timed reload: press again while progress is inside this window.
-	PerfectFrom = 0.5,
-	PerfectTo = 0.68,
+	PerfectFrom = 0.44,
+	PerfectTo = 0.7,
 	PerfectBonus = 1.3,
 
 	HeatCoolDelay = 0.35,

@@ -365,7 +365,7 @@ return function(Sim: any)
 
 	function Sim:ability(key: any)
 		local p = self.players[key]
-		if not self:canAct(p) or self.time < p.abilityAt then
+		if not self:canAct(p) or self.time < p.abilityAt or (p.core == "Steel" and self.phase ~= "combat") then
 			return
 		end
 		local a = self.defs.Cores[p.core].ability

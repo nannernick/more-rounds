@@ -117,6 +117,13 @@ sim:ability(1)
 p.fireTokens = 2
 sim:fire(1, 81, 0, 0, 0)
 check("Lockdown clears heat and roots you", p.heat == 0 and p.shots[81] ~= nil and sim:walkSpeed(p) == 0)
+check("Lockdown is active", p.lockUntil > sim.time)
+sim.pendingSpawns = 0
+sim:step(1 / 30)
+check("Lockdown ends when the room is cleared", sim.phase == "clear" and p.lockUntil < sim.time and sim:walkSpeed(p) > 0)
+p.abilityAt = 0
+sim:ability(1)
+check("no Lockdown in a cleared room", p.lockUntil < sim.time)
 sim, p = setup("Steel", nil, "Meltdown")
 local near = dummy(sim, 8, 0)
 p.heat = 99

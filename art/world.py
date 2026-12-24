@@ -147,6 +147,39 @@ def hatch(i):
     return s.outline()
 
 
+def big_chest(stage):
+    """100x84 chest for the opening animation. 0 closed, 1 straining open, 2 burst open."""
+    s = Spr(100, 84); W1, W2, W3, Y, y, yl = "#a8562c", "#d98a50", "#5e2a16", "#ffc93c", "#b8801a", "#fff3b8"
+    def bands(top, h, c=Y):
+        for x in (14, 78): s.box(x, top, 8, h, c, yl, y); [s.rect(x + 3, top + 4 + k * 10, 2, 2, y) for k in range(max(1, h // 11))]
+    if stage == 2:
+        s.box(10, 2, 80, 20, W3, W1, "#3a170c"); s.rect(14, 5, 72, 13, "#7a3a1e"); bands(2, 20, "#d99a2b")
+        s.rect(12, 22, 76, 26, "#fffbe0"); s.rect(12, 22, 76, 5, Y)
+        for k in range(9): s.ball(17 + k * 8, 44 - (k * 5) % 4, 5, 4, Y)
+        s.box(47, 34, 9, 9, "#4fe0c0", "#ffffff", "#1a7a68"); s.box(28, 36, 7, 7, "#ff5a8a", "#ffd0e0", "#8a1a40"); s.box(68, 36, 7, 7, "#6ab0ff", "#e0f0ff", "#2050a0")
+    else:
+        lift = 5 if stage == 1 else 0
+        if stage == 1: s.rect(12, 34, 76, 14, "#fffbe0")
+        s.oval(49.5, 34 - lift, 40, 24, W1, lambda x, yy: yy <= 38 - lift); s.oval(46, 24 - lift, 32, 11, W2, lambda x, yy: yy <= 22 - lift)
+        for yy in (20, 28): s.rect(14, yy - lift, 72, 1, W3)
+        for x in (14, 78): s.box(x, 19 - lift, 8, 21, Y, yl, y)
+        s.rect(10, 37 - lift, 80, 4, Y); s.rect(10, 37 - lift, 80, 1, yl); s.rect(10, 40 - lift, 80, 1, y)
+    s.box(10, 44, 80, 34, W1, W2, W3); [s.rect(12, yy, 76, 1, W3) for yy in (55, 66)]; [s.rect(12, yy + 1, 76, 1, W2) for yy in (55, 66)]
+    bands(44, 34); s.rect(10, 44, 80, 4, Y); s.rect(10, 44, 80, 1, yl); s.rect(10, 74, 80, 4, y)
+    if stage < 2:
+        s.box(41, 36, 18, 20, Y, yl, y); s.oval(49.5, 43, 3, 3, INK); s.rect(48, 44, 4, 7, INK)
+    else: s.box(41, 46, 18, 12, Y, yl, y); s.oval(49.5, 51, 2, 2, INK)
+    return s.outline().thick()
+
+
+add("bigchest", *[big_chest(i) for i in range(3)])
+# one beam of light, brightest at the bottom center, rotated around that point in code
+s = Spr(48, 200)
+for yy in range(200):
+    half = 1 + (199 - yy) * 22 / 199
+    for x in range(48):
+        if abs(x - 23.5) <= half: s.p[x, yy] = (255, 255, 255, int(255 * (yy / 199) ** 1.3) // 32 * 32)
+add("ray", s)
 add("chest", chest(False), chest(True)); add("keeper", keeper(0), keeper(1)); add("hatch", hatch(0), hatch(1))
 
 if __name__ == "__main__":

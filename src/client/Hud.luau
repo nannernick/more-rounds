@@ -81,7 +81,7 @@ local function drawGun(l: any, alpha: number)
 	local s, now = Game.state, os.clock()
 	local core = Game.Cores[s.core]
 	local color = Game.color(s.core)
-	local w, h = 108, 72
+	local w, h = 112, 78
 	local x, y = Draw.width - w - 6, Draw.height - h - 6
 	l:panel(x, y, w, h, 10, color, hex("#1d182a"), alpha)
 	for i = 0, 5 do -- faint grid behind the gun
@@ -91,11 +91,11 @@ local function drawGun(l: any, alpha: number)
 	end
 	l:text(core.gun, x + 6, y + 4, 24, color, { alpha = alpha })
 	local since = now - Gun.lastShot
-	local gx, gy = x + w / 2, y + 32
+	local gx, gy = x + w / 2, y + 35
 	local progress = Gun.progress()
 	local frame, tilt = 1, 0
 	if s.stats.heat then
-		gy -= 3
+		gy -= 2
 		local hot = now < Gun.overheatUntil
 		if hot then
 			frame = 7
@@ -109,17 +109,22 @@ local function drawGun(l: any, alpha: number)
 			end
 		end
 	elseif progress then
-		frame = if progress < 0.3 then 4 elseif progress < 0.72 then 5 else 6
+		frame = if progress < 0.25 then 3 elseif progress < 0.65 then 4 elseif progress < 0.9 then 5 else 1
 		tilt = -10 * math.sin(math.min(1, progress * 1.15) * math.pi)
 	else
-		frame = if since < 0.05 then 2 elseif since < 0.11 then 3 else 1
+		frame = if since < 0.05 then 2 else 1
 		tilt = -7 * math.max(0, 1 - since / 0.12)
+		gx -= 5 * math.max(0, 1 - since / 0.1)
 		gy += math.sin(now * 2.4) * 1
 	end
 	if now - Gun.perfectAt < 0.18 then
 		l:sprite("hud_" .. s.core, gx, gy, 21, { frame = frame, rot = tilt, white = true, alpha = alpha })
 	end
-	l:sprite("hud_" .. s.core, gx, gy, 20, { frame = frame, rot = tilt, alpha = alpha })
+	l:sprite("hud_" .. s.core, gx, gy, 19, { frame = frame, rot = tilt, alpha = alpha })
+	-- The energy core burns, sparks or freezes on its own. Tetanus's gauge follows the heat instead.
+	local coreFrame = if not s.stats.heat then math.floor(now * (if s.core == "Frost" then 5 else 11)) % 4 + 1
+		elseif now < Gun.overheatUntil then 7 else math.floor(math.clamp(Gun.heat / 100, 0, 1) * 6 + (if since < 0.1 then math.random() * 0.8 else 0)) + 1
+	l:sprite("core_" .. s.core, gx, gy, 20, { frame = math.min(7, coreFrame), rot = tilt, alpha = alpha })
 
 	local by = y + h - 17
 	if s.stats.heat then
@@ -135,10 +140,10 @@ local function drawGun(l: any, alpha: number)
 	elseif progress then
 		-- Timed reload: hit R while the marker is inside the bright window.
 		local T, bw = Game.Tuning, w - 14
-		bar(l, x + 7, by + 7, bw, 6, 0, TEXT, 22, alpha)
-		l:rect(x + 7 + bw * T.PerfectFrom, by + 6, bw * (T.PerfectTo - T.PerfectFrom), 8, if Gun.jammed then DIM else GOLD, 25, alpha)
-		l:rect(x + 6 + bw * progress, by + 4, 3, 12, if Gun.jammed then BAD else Color3.new(1, 1, 1), 27, alpha)
-		l:text(if Gun.jammed then "JAMMED!" else "RELOADING", x + 7, by - 4, 22, if Gun.jammed then BAD else TEXT, { alpha = alpha })
+		bar(l, x + 7, by + 5, bw, 9, 0, TEXT, 22, alpha)
+		l:rect(x + 7 + bw * T.PerfectFrom, by + 5, bw * (T.PerfectTo - T.PerfectFrom), 9, if Gun.jammed then DIM else GOLD, 25, alpha)
+		l:rect(x + 6 + bw * progress, by + 3, 3, 13, if Gun.jammed then BAD else Color3.new(1, 1, 1), 27, alpha)
+		l:text(if Gun.jammed then "JAMMED!" else "RELOADING", x + 7, by - 6, 22, if Gun.jammed then BAD else TEXT, { alpha = alpha })
 	else
 		local mag = s.stats.mag
 		local bw = w - 14
@@ -309,15 +314,33 @@ function Hud.draw(l: any)
 	end
 
 	if Input.mode == "keyboard" and not Game.menuOpen then
-		local spread = math.max(0, 1 - (now - Gun.lastShot) / 0.12) * 0.35
-		l:sprite("cross", Input.pointer.X, Input.pointer.Y, 90, { tint = Game.color(s.core):Lerp(Color3.new(1, 1, 1), 0.35), scale = 1 + spread })
-		local at = Gun.progress()
-		if at then -- small reload bar where you are already looking
-			local x, y = Input.pointer.X - 12, Input.pointer.Y + 12
-			local T = Game.Tuning
-			l:rect(x - 1, y - 1, 26, 5, INK, 88)
-			l:rect(x + 24 * T.PerfectFrom, y, 24 * (T.PerfectTo - T.PerfectFrom), 3, if Gun.jammed then DIM else GOLD, 89)
-			l:rect(x + 24 * at - 1, y - 1, 2, 5, if Gun.jammed then BAD else TEXT, 90)
+		l:sprite("cross", Input.pointer.X, Input.pointer.Y, 90)
+		-- Ammo right where you are looking: rounds left, the reload window, or heat.
+		local bw = 34
+		local x, y = math.floor(Input.pointer.X - bw / 2), math.floor(Input.pointer.Y + 11)
+		local T, at, tint = Game.Tuning, Gun.progress(), Game.color(s.core)
+		local bh = if at then 8 else 4 -- taller while there is something to hit
+		l:rect(x - 1, y - 1, bw + 2, bh + 2, Color3.new(0, 0, 0), 86)
+		l:rect(x, y, bw, bh, hex("#332b42"), 87)
+		if s.stats.heat then
+			local hot = now < Gun.overheatUntil
+			local frac = if hot then (Gun.overheatUntil - now) / T.OverheatTime else math.clamp(Gun.heat / 100, 0, 1)
+			l:rect(x, y, bw * frac, 4, if hot then (if math.floor(now * 10) % 2 == 0 then BAD else TEXT) else GOLD:Lerp(BAD, frac), 88)
+		elseif at then
+			l:rect(x + bw * T.PerfectFrom, y, bw * (T.PerfectTo - T.PerfectFrom), bh, if Gun.jammed then DIM else GOLD, 88)
+			l:rect(x + bw * at - 2, y - 3, 4, bh + 6, Color3.new(0, 0, 0), 89)
+			l:rect(x + bw * at - 1, y - 2, 2, bh + 4, if Gun.jammed then BAD else Color3.new(1, 1, 1), 90)
+		else
+			local mag = s.stats.mag
+			local low = Gun.ammo <= mag * 0.25
+			local fill = if low and math.floor(now * 6) % 2 == 0 then BAD elseif Gun.power then GOLD else tint
+			l:rect(x, y, math.max(if Gun.ammo > 0 then 1 else 0, bw * Gun.ammo / mag), 4, fill, 88)
+			l:rect(x, y, bw * Gun.ammo / mag, 1, fill:Lerp(Color3.new(1, 1, 1), 0.5), 89)
+			if mag <= 12 then
+				for i = 1, mag - 1 do
+					l:rect(x + math.floor(bw * i / mag), y, 1, 4, Color3.new(0, 0, 0), 90)
+				end
+			end
 		end
 	end
 end

@@ -300,12 +300,13 @@ function Sim:roomCleared()
 		if p.down then
 			self:revive(p)
 		end
+		self:endLockdown(p)
 		if p.core then
 			self:heal(p, p.maxHp * run.ClearHeal)
 			if boss then
 				-- First boss: your unique. Later bosses: upgrade something.
 				if not p.unique then
-					self:addChoice(p, "unique")
+					self:addChoice(p, "unique", true)
 				else
 					self:addChoice(p, "upgrade")
 				end

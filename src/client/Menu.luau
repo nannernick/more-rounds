@@ -14,6 +14,8 @@ local focus = 1 -- gamepad selection
 local buttons: { any } = {}
 local lastButtons: { any } = {}
 local screen, screenAt = "", 0
+local introAt, INTRO = -9, 1.55 -- chest opening: when it started and how long until the cards land
+local sentId: number? = nil -- the choice we already answered
 
 ---------------------------------------------------------------- buttons
 
@@ -88,7 +90,7 @@ local function drawCoin(l: any, core: string, x: number, y: number, z: number, s
 	local c = math.cos(spin)
 	local thin = math.max(0.1, math.abs(c))
 	-- A stack of darker copies gives the coin an edge while it turns.
-	local edge = Game.color(core):Lerp(INK, 0.45)
+	local edge = Game.color(core):Lerp(INK, 0.55)
 	local side = math.sin(spin) * 4 * scale
 	for i = 1, 3 do
 		l:sprite("coin_" .. core, x + side * i / 3, y, z - i, { frame = 2, sx = thin * scale, sy = scale, white = true, tint = edge })
@@ -160,7 +162,7 @@ local function arcade(l: any)
 	elseif pickId then
 		local c, color = Game.Cores[pickId], Game.color(pickId)
 		l:rect(sx, sy, 38, sh, color:Lerp(INK, 0.72), 16)
-		l:sprite(pickId .. "_run", sx + (if pickId == "Steel" then 18 else 19), sy + (if pickId == "Steel" then 32 else 34), 20, { frame = math.floor(now * 11) % 6 + 1 })
+		l:sprite(pickId .. "_run", sx + 19, sy + 34, 20, { frame = math.floor(now * 11) % 6 + 1 })
 		local y = sy + 3
 		local function lines(text: string, tint: Color3)
 			for _, line in Draw.wrap(text, 114) do
@@ -183,7 +185,7 @@ local function arcade(l: any)
 				l:sprite(name, sx + x, sy + 49 - tall / 2, 20, { frame = frame })
 			end
 		end
-		runner(hero .. "_run", at + 70, math.floor(now * 12) % 6 + 1, if hero == "Steel" then 46 else 30)
+		runner(hero .. "_run", at + 70, math.floor(now * 12) % 6 + 1, if hero == "Steel" then 35 elseif hero == "Frost" then 33 else 30)
 		runner("Chaser_move", at + 26, math.floor(now * 12) % 4 + 1, 26)
 		runner("Exploder_move", at + 2, math.floor(now * 9) % 4 + 1, 28)
 		runner("Chaser_move", at - 22, math.floor(now * 12 + 2) % 4 + 1, 26)
@@ -216,7 +218,7 @@ local function arcade(l: any)
 	end
 
 	-- the coins
-	local spread = math.min(178, w / 2 - 36)
+	local spread = math.min(180, w / 2 - 42)
 	for i, id in Game.Cores.Order do
 		local spot = SPOTS[i]
 		local x, y = cx + (if spot[1] < 0 then -spread else spread), top + spot[2]
@@ -228,7 +230,7 @@ local function arcade(l: any)
 				local k = ease(t / 0.8)
 				local px, py = x + (slotX - x) * k, y + (slotY - y) * k - math.sin(k * math.pi) * 90
 				local spin = if t < 0.8 then t / 0.8 * math.pi * 6.5 else math.pi * 6.5
-				local scale = 1 - 0.5 * k
+				local scale = 1 - 0.6 * k
 				if t > 0.8 then -- slide in
 					scale *= 1 - (t - 0.8) / 0.25
 					px, py = slotX, slotY
@@ -247,20 +249,20 @@ local function arcade(l: any)
 		else
 			local over, click = false, false
 			if not inserted then
-				over, click = button("coin" .. id, x - 32, y - 34, 64, 84)
+				over, click = button("coin" .. id, x - 38, y - 38, 76, 94)
 			end
 			coinHeld[id] = (coinHeld[id] or 0) + ((if over then 1 else 0) - (coinHeld[id] or 0)) * 0.2
 			local held = coinHeld[id]
 			local fade = if inserted then math.max(0, 1 - since * 3) else 1
 			if fade > 0 then
 				local bob = math.sin(now * 2.2 + i * 1.7) * 3 - held * 5
-				l:sprite("disc", x, y + 36, 24, { sx = 0.7 - held * 0.12, sy = 0.14, tint = Color3.new(0, 0, 0), alpha = 0.5 * fade })
-				l:sprite("disc", x, y + bob, 25, { scale = 1.05 + 0.15 * held + 0.03 * math.sin(now * 4), tint = color, alpha = (0.1 + 0.16 * held) * fade })
+				l:sprite("disc", x, y + 41, 24, { sx = 0.85 - held * 0.12, sy = 0.14, tint = Color3.new(0, 0, 0), alpha = 0.5 * fade })
+				l:sprite("disc", x, y + bob, 25, { scale = 1.25 + 0.15 * held + 0.03 * math.sin(now * 4), tint = color, alpha = (0.1 + 0.16 * held) * fade })
 				-- Mostly face-on with a slow turn; hovering stops it facing you.
 				local spin = if held > 0.5 then math.sin(now * 5) * 0.35 else math.sin(now * 1.3 + i) * 0.6
 				if fade == 1 then
 					drawCoin(l, id, x, y + bob, 30, spin, 1 + held * 0.12)
-					l:text(Game.Cores[id].name, x, y + 42, 31, color:Lerp(WHITE, held * 0.6), { align = "c" })
+					l:text(Game.Cores[id].name, x, y + 45, 31, color:Lerp(WHITE, held * 0.6), { align = "c" })
 				end
 			end
 			if click then
@@ -283,21 +285,120 @@ local function title(l: any, text: string, sub: string, color: Color3)
 	l:text(sub, Draw.width / 2, 47, 130, DIM, { align = "c", alpha = t })
 end
 
-local function card(l: any, id: string, x: number, y: number, w: number, h: number, edge: Color3, delay: number): (boolean, boolean, number)
+local function card(l: any, id: string, x: number, y: number, w: number, h: number, edge: Color3, delay: number): (boolean, boolean, number, number)
 	local over, click = button(id, x, y, w, h)
 	local t = math.clamp((os.clock() - screenAt - delay) / 0.16, 0, 1)
-	y += (1 - t) * 40 - (if over then 3 else 0)
+	-- Cards out of a chest fly up from it; everything else slides in.
+	if os.clock() - introAt < INTRO + 0.6 then
+		x += (Draw.width / 2 - w / 2 - x) * (1 - t)
+		y += (1 - t) * 70
+	else
+		y += (1 - t) * 40
+	end
+	y -= if over then 3 else 0
 	l:panel(x, y, w, h, 110, if over then edge:Lerp(WHITE, 0.5) else edge, if over then hex("#2c2440") else hex("#1d182a"), t)
-	return over, click, y
+	return over, click, y, x
+end
+
+-- The chest rises, strains, then bursts open with beams of light. `t` is seconds since it started.
+local function chestIntro(l: any, t: number, color: Color3)
+	local cx, cy = Draw.width / 2, Draw.height / 2 + 26
+	local rise = 1 - (1 - math.clamp(t / 0.38, 0, 1)) ^ 3
+	local strain = math.clamp((t - 0.42) / 0.58, 0, 1)
+	local burst = t - 1.02
+	local x, y = cx, cy + (1 - rise) * 190
+	-- After the burst the chest drops away and lets the cards take over.
+	local fade = math.clamp(1 - (burst - 0.55) / 0.35, 0, 1)
+	if burst > 0.5 then
+		y += (burst - 0.5) ^ 2 * 500
+	end
+	if burst < 0 then
+		local s = strain * strain * 4
+		x += (math.random() - 0.5) * 2 * s
+		y += (math.random() - 0.5) * s - math.abs(math.sin(t * 24)) * strain * 3
+	end
+	-- light: thin leaks while straining, then a full fan
+	local beams = if burst < 0 then math.floor(strain * 5) else 12
+	for i = 1, beams do
+		local spread = if burst < 0 then (i - 3) * 26 else (i - 6.5) * 26 + math.sin(t * 1.4 + i) * 9
+		local long = if burst < 0 then 0.25 + strain * 0.3 + math.random() * 0.1 else math.min(1.5, 0.5 + burst * 6)
+		local a = math.rad(spread - 90)
+		local len = 200 * long
+		local ox, oy = x, y - 4
+		l:sprite("ray", ox + math.cos(a) * len / 2, oy + math.sin(a) * len / 2, 112, {
+			rot = spread, sx = (if i % 2 == 0 then 1 else 0.55) * (if burst < 0 then 0.4 else 1), sy = long,
+			tint = if i % 3 == 0 then WHITE else color, alpha = (if burst < 0 then 0.45 * strain else 0.5) * fade,
+		})
+	end
+	if burst > 0 then
+		l:sprite("disc", x, y - 6, 113, { sx = 2.4, sy = 1.5, tint = color, alpha = 0.35 * fade })
+		if burst < 0.5 then -- shockwave
+			l:sprite("ring", x, y, 118, { scale = 0.5 + burst * 14, tint = WHITE, alpha = 1 - burst * 2 })
+		end
+	end
+	local squash = if burst > 0 and burst < 0.25 then math.sin(burst / 0.25 * math.pi) * 0.18 else (if burst < 0 then math.sin(t * 48) * 0.03 * strain else 0)
+	local frame = if burst >= 0 then 3 elseif strain > 0.35 and math.floor(t * 18) % 2 == 0 then 2 else 1
+	l:sprite("bigchest", x, y - squash * 30, 115, { frame = frame, sx = 1 - squash * 0.7, sy = 1 + squash, alpha = if fade > 0 then 1 else 0 })
+	-- sparks and coins thrown out on the burst
+	if burst > 0 then
+		for i = 1, 34 do
+			local r1, r2, r3 = math.sin(i * 12.99) * 43758 % 1, math.sin(i * 78.23) * 24634 % 1, math.sin(i * 39.43) * 53758 % 1
+			local a = -math.pi / 2 + (r1 - 0.5) * 2.7
+			local v = 130 + r2 * 220
+			local px, py = x + math.cos(a) * v * burst, cy - 6 + math.sin(a) * v * burst + 330 * burst * burst
+			if py < Draw.height + 6 then
+				if i % 4 == 0 then
+					l:sprite("scrap", px, py, 121, { rot = burst * 900 * (r3 + 0.3), tint = hex("#ffe27a") })
+				else
+					local size = 2 + math.floor(r3 * 3)
+					l:rect(px, py, size, size, if i % 3 == 0 then WHITE elseif i % 3 == 1 then color else GOLD, 121, math.clamp(1.6 - burst * 1.4, 0, 1))
+				end
+			end
+		end
+	end
+	-- blinding flash
+	if burst > -0.03 and burst < 0.22 then
+		l:rect(0, 0, Draw.width, Draw.height, hex("#fffbe0"), 140, 0.8 * math.clamp(1 - burst / 0.22, 0, 1))
+	end
 end
 
 local replacing: number? = nil -- option index waiting for "which item do you throw away?"
 
+local lastTick, burstPlayed = 0, false
 local function choice(l: any)
 	local s = Game.state
 	local c = s.choice
 	local items = Game.Items
 	local cx = Draw.width / 2
+	local now = os.clock()
+	if sentId == c.id then
+		l:rect(0, 0, Draw.width, Draw.height, INK, 100, 0.72) -- answered, waiting for the server
+		return
+	end
+	local intro = now - introAt
+	if c.chest and intro < INTRO + 0.6 and not replacing then
+		if intro < INTRO - 0.2 and (Input.click or Input.accept) and intro > 0.15 then
+			introAt = now - INTRO -- click to skip
+			screenAt = now
+			intro = INTRO
+		end
+		if intro < INTRO then
+			l:rect(0, 0, Draw.width, Draw.height, INK, 100, math.min(0.72, intro * 3))
+			if intro < 1.02 and intro > 0.42 and now - lastTick > 0.1 then
+				lastTick = now
+				Sfx.play("reload")
+			elseif intro >= 1.02 and not burstPlayed then
+				burstPlayed = true
+				Sfx.play("boom")
+				Sfx.play("item")
+			end
+		end
+		chestIntro(l, intro, if c.kind == "unique" then Game.color(s.core) else GOLD)
+		if intro < INTRO then
+			screenAt = now
+			return
+		end
+	end
 	if replacing then
 		local new = items[c.options[replacing]]
 		title(l, "BAG FULL", `THROW AWAY WHICH ITEM FOR {new.name}?`, GOLD)
@@ -311,6 +412,7 @@ local function choice(l: any)
 			l:text(`LV {it.level}`, x + 39, y + 82, 120, GOLD, { align = "c" })
 			if click then
 				Menu.send("pick", replacing, i)
+				sentId = c.id
 				replacing = nil
 				return
 			end
@@ -342,8 +444,8 @@ local function choice(l: any)
 			end
 		end
 		local edge = if unique then Game.color(s.core) elseif level > 0 then GOOD else hex("#8a80a8")
-		local x = cx - (n * (w + 6) - 6) / 2 + (i - 1) * (w + 6)
-		local over, click, y = card(l, "card" .. i, x, 66, w, 140, edge, i * 0.05)
+		local x0 = cx - (n * (w + 6) - 6) / 2 + (i - 1) * (w + 6)
+		local over, click, y, x = card(l, "card" .. i, x0, 66, w, 140, edge, i * 0.05)
 		l:sprite("disc", x + w / 2, y + 32, 118, { scale = 0.8, tint = edge, alpha = if over then 0.3 else 0.14 })
 		l:sprite("icon_" .. id, x + w / 2, y + 32 + (if over then math.sin(os.clock() * 6) * 2 else 0), 120, { scale = 2 })
 		local ny = y + 58
@@ -367,7 +469,7 @@ local function choice(l: any)
 			else
 				Menu.send("pick", i)
 				Sfx.play("item")
-				screen = "" -- wait for the server before showing another
+				sentId = c.id
 			end
 			return
 		end
@@ -377,7 +479,7 @@ local function choice(l: any)
 		l:text(`SKIP FOR {Game.Run.SkipScrap} SCRAP`, cx, y + 6, 120, DIM, { align = "c" })
 		if skip then
 			Menu.send("pick", 0)
-			screen = ""
+			sentId = c.id
 		end
 	end
 end
@@ -448,7 +550,7 @@ function Menu.current(): string
 		return if Menu.results then "results" else ""
 	elseif not s or not s.core or phase == "lobby" or (inserted and os.clock() - insertedAt < 2.1) then
 		return "arcade"
-	elseif phase == "clear" and s.choice and not s.down and os.clock() - Game.phaseAt > 0.7 then
+	elseif phase == "clear" and s.choice and not s.down and os.clock() - Game.phaseAt > (if Game.phase.kind == "boss" then 1.6 else 0.7) then
 		return "choice"
 	elseif phase == "clear" and Game.phase.kind == "shop" and Game.shopOpen then
 		return "shop"
@@ -461,10 +563,15 @@ function Menu.draw(l: any)
 	-- A new offer counts as a new screen, so it animates in and ignores leftover clicks.
 	local key = now
 	if now == "choice" then
-		key = "choice:" .. Game.state.choice.kind .. table.concat(Game.state.choice.options, ",")
+		key = "choice:" .. Game.state.choice.id
 	end
 	if key ~= screen then
 		screen, screenAt = key, os.clock()
+		if now == "choice" and Game.state.choice.chest then
+			introAt, burstPlayed = screenAt, false
+		else
+			introAt = -9
+		end
 		replacing, focus, hovered = nil, 1, ""
 	end
 	Game.menuOpen = now ~= ""
@@ -487,6 +594,10 @@ function Menu.draw(l: any)
 	if now ~= "" and Input.mode == "keyboard" then
 		l:sprite("pointer", Input.pointer.X + 5, Input.pointer.Y + 7, 200)
 	end
+end
+
+function Menu.introStart(): number
+	return introAt
 end
 
 function Menu.press(i: number)

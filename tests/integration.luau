@@ -450,6 +450,12 @@ while runs < 5 and frames < 60 * 60 * 60 do
 			end
 		elseif screen ~= lastScreen then
 			lastScreen, lastClick = screen, clock
+		elseif screen == "choice" and s.choice.chest and clock - Menu.introStart() < 2.1 then
+			local t = clock - Menu.introStart()
+			for i, at in { 0.2, 0.8, 1.06, 1.2, 1.45, 1.62 } do
+				once("chest_" .. i, t > at)
+			end
+			lastClick = clock
 		elseif since > 0.75 then
 			lastClick = clock
 			if screen == "results" then
@@ -513,6 +519,7 @@ while runs < 5 and frames < 60 * 60 * 60 do
 				count += 1
 			end
 			once(`fight_{core}`, count >= 7 and clock - Game.phaseAt > 2.4 and s.core == core)
+			once("turret", core == "Steel" and Game.left(s.lock) > 2 and Game.left(s.lock) < 3.4)
 			once(`floor{info.floor}`, count >= 6 and clock - Game.phaseAt > 2.2)
 			if World.boss then
 				once("boss_" .. info.boss, clock - Game.phaseAt > 7)

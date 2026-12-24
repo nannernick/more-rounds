@@ -310,10 +310,20 @@ end
 
 function on.buff(d: any)
 	local a = World.actor(d.key)
-	a.buff, a.buffUntil = d.kind, os.clock() + d.time
+	a.buff, a.buffAt, a.buffUntil = d.kind, os.clock(), os.clock() + d.time
+	if d.kind == "lockdown" then
+		View.addShake(0.8)
+		for _ = 1, 6 do
+			Fx.puff(a.x + math.random(-3, 3), a.z + 2, nil, 1)
+		end
+	end
 	if d.key == me then
 		Hud.say(string.upper(d.kind), 0.9, Game.color(Game.state.core))
 	end
+end
+
+function on.buffend(d: any)
+	World.actor(d.key).buffUntil = 0
 end
 
 function on.drone(d: any)

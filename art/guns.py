@@ -1,46 +1,76 @@
-"""World guns (small, pointing right, rotate around the grip) and the big animated HUD guns."""
+"""World guns (rotate around the grip) and the big HUD guns. The energy core is a separate animated layer:
+core_Fire = furnace window, core_Storm = battery, core_Frost = ice, core_Steel = heat gauge (frame = heat)."""
 from kit import *
 
 SKIN = "#e8a878"
+MET, MD, ML = "#7d8494", "#474c5c", "#d3d9e6"
+FLAME = (((0, 5), (1, 3), (2, 6), (3, 4), (4, 7), (5, 3), (6, 5)), ((0, 3), (1, 6), (2, 4), (3, 7), (4, 4), (5, 6), (6, 3)),
+         ((0, 6), (1, 4), (2, 7), (3, 3), (4, 5), (5, 7), (6, 4)), ((0, 4), (1, 7), (2, 3), (3, 6), (4, 3), (5, 5), (6, 6)))
 
 
-def small(key):
-    s = Spr(34, 16)
-    if key == "Fire":
-        s.box(6, 6, 9, 5, "#7a3b1f"); s.rect(3, 8, 4, 4, "#5a4332")
-        s.box(14, 5, 13, 3, "#8a8f9e"); s.box(14, 8, 13, 3, "#6d7280")
-        s.rect(27, 5, 1, 6, "#ff8a1f"); s.ball(12, 8, 3, 3, "#ff7a2b"); s.rect(16, 11, 5, 1, SKIN)
-        s.rect(6, 11, 3, 3, SKIN)
-    elif key == "Storm":
-        s.box(4, 6, 14, 5, "#3c3a56"); s.box(18, 6, 12, 2, "#5d5a85"); s.box(18, 9, 12, 2, "#5d5a85")
-        s.rect(19, 8, 10, 1, "#e2c8ff"); s.ball(12, 8, 3, 3, "#a86bff"); s.rect(8, 11, 3, 4, "#262438")
-        s.rect(15, 11, 3, 3, "#5d5a85"); s.rect(29, 6, 1, 5, "#a86bff")
-    elif key == "Frost":
-        s.box(4, 5, 11, 6, "#4a3a45"); s.box(15, 5, 15, 5, "#5b7096"); s.rect(17, 7, 12, 1, "#8fe6ff")
-        s.ball(12, 8, 3, 3, "#67d8ff"); s.rect(5, 11, 3, 3, "#cfdcec"); s.rect(18, 10, 3, 2, "#cfdcec")
-        for x in (19, 23, 27):
-            s.px(x, 10, "#e9fbff"); s.px(x, 11, "#8fe6ff")
-    return s.outline()
+def fire_fill(s, x, y, w, h, f, bg="#5a1408"):
+    """Burning inside a box: three stacked flame tones."""
+    s.rect(x, y, w, h, bg)
+    for i in range(w):
+        t = FLAME[f % 4][i % 7][1] / 7
+        n = max(2, int(h * (.35 + .65 * t)))
+        s.rect(i + x, y + h - n, 1, n, "#ff5a1c")
+        s.rect(i + x, y + h - n * 2 // 3, 1, n * 2 // 3, "#ffa52b")
+        s.rect(i + x, y + h - n // 3, 1, max(1, n // 3), "#fff0a0")
 
 
-def minigun(spin):
-    s = Spr(44, 20)
-    s.box(4, 5, 14, 10, "#7a3b1f", "#e09a52"); s.box(17, 4, 5, 12, "#4d5263")
+# ---------------------------------------------------------------- in the room
+def fire(f):  # fat perforated flamethrower with a tank
+    s = Spr(36, 20)
+    s.rect(1, 8, 4, 5, "#6b3a20"); s.box(4, 5, 12, 9, "#5a4a50"); fire_fill(s, 7, 7, 6, 5, f)
+    s.box(16, 5, 14, 7, MET, ML, MD)
+    for x in range(18, 29, 4):
+        s.rect(x, 6, 2, 2, "#ff8a2b"); s.rect(x, 9, 2, 2, "#ff5a1c")
+    s.box(30, 4, 4, 9, MD); s.rect(33, 6, 1, 5, "#ffb03b"); s.box(17, 13, 10, 4, "#d23b2e", "#ff8a7a", "#7a1a18"); s.rect(6, 14, 3, 3, SKIN)
+    return s
+
+
+def storm(f):  # long two-pronged rail with a battery on top
+    s = Spr(42, 20)
+    s.rect(1, 10, 5, 3, "#1b1930"); s.box(5, 8, 13, 6, "#2d2b45", "#5a5788")
+    s.box(6, 2, 11, 6, "#ffd23c", "#fff3b0", "#b07a10"); s.rect(6, 2, 4, 6, "#1b1930"); s.rect(17, 4, 2, 2, ML)
+    s.box(18, 6, 21, 3, "#5a5788", "#b9b4e8"); s.box(18, 13, 21, 3, "#5a5788", "#b9b4e8")
+    for x in range(19, 38):
+        s.px(x, 10 + ((x * 3 + f * 5) % 7) // 3, "#ffffff" if (x + f) % 3 else "#c79bff")
+    s.rect(8, 14, 3, 4, "#1b1930")
+    if f % 2: s.px(4, 1, "#ffffff"); s.px(19, 1, "#e2c8ff"); s.px(20, 2, "#ffffff")
+    return s
+
+
+def frost(f):  # slim long steel rifle with a frosted core
+    s = Spr(44, 18)
+    s.line(1, 11, 9, 8, "#5c6577", 4); s.line(1, 9, 9, 6, "#c3cad8"); s.box(8, 5, 14, 7, "#8791a5", "#e6ebf5", "#474c5c"); s.box(22, 6, 14, 4, "#6f798d", "#d3d9e6", "#3a3f4e"); s.rect(36, 7, 4, 2, "#474c5c")
+    s.box(20, 1, 9, 3, "#474c5c", "#c3cad8"); s.rect(23, 4, 2, 2, "#474c5c"); s.rect(7, 12, 3, 3, "#b9cbe0"); s.rect(26, 11, 11, 1, "#d3d9e6"); s.rect(26, 12, 8, 1, "#8791a5")
+    s.grid(9, 3, ["...w.w...", ".wIIIIw..", "wIIiiIIw.", ".Iiwwiiw.", "wIiwwiIIw", ".wIiiIIw.", "..wIIw...", "...w.w..."], {"w": "#ffffff", "I": "#a5ecff", "i": "#2f86b8"})
+    s.px(12 + f % 2, 6 + f // 2, "#ffffff"); s.px(12, 12, "#c8f4ff"); s.px(15, 12, "#ffffff")
+    return s
+
+
+def steel(f):  # stubby minigun with a dial on the side
+    s = Spr(34, 18)
+    s.box(2, 4, 12, 10, "#c0622a", "#f0a052", "#7a3515"); s.oval(8, 9, 3.6, 3.6, INK); s.oval(8, 9, 2.7, 2.7, "#f4ecd6"); s.line(8, 9, 9, 7, "#ff3d55")
+    s.box(14, 3, 3, 12, MD, ML)
     for i in range(4):
-        y = 5 + (i * 3 + spin) % 11
-        s.rect(22, y, 18, 2, "#9aa2b3" if (i + spin) % 2 else "#6d7486"); s.rect(22, y, 18, 1, "#c8cfdd")
-    s.box(37, 4, 3, 12, "#4d5263"); s.ball(11, 10, 4, 4, "#e0913f")
-    s.rect(8, 2, 7, 3, "#4d5263")
-    return s.outline()
+        y = 4 + (i * 3 + f) % 10
+        s.rect(17, y, 13, 2, "#9aa2b3" if (i + f) % 2 else "#6d7486"); s.rect(17, y, 13, 1, "#d5dae6")
+    s.box(28, 3, 3, 12, MD, ML); s.rect(5, 1, 6, 2, MD)
+    return s
 
 
-for k in ("Fire", "Storm", "Frost"):
-    add("gun_" + k, small(k))
-add("gun_Steel", minigun(0), minigun(1), minigun(2))
+for k, d in (("Fire", fire), ("Storm", storm), ("Frost", frost), ("Steel", steel)):
+    add("gun_" + k, *[d(i).outline().thick() for i in range(4 if k != "Steel" else 3)])
 
 
-# ---------------------------------------------------------------- HUD guns, 96x48
-# frames: 0 idle, 1-2 recoil, 3 open, 4 magazine out, 5 magazine in
+# ---------------------------------------------------------------- HUD guns, 98x48
+# frames: 0 idle, 1 muzzle flash, 2 fuel/magazine coming out, 3 gone, 4 going in
+W, H = 98, 48
+
+
 def flash(s, x, y, c, r):
     for a in range(8):
         k = r if a % 2 == 0 else r * .55
@@ -48,117 +78,153 @@ def flash(s, x, y, c, r):
     s.oval(x, y, r * .5, r * .5, "#fff6d0")
 
 
-def core(s, x, y, c, r=7, lit=False):
-    s.oval(x, y, r + 2, r + 2, "#231f30"); s.oval(x, y, r + 1, r + 1, "#6d7280")
-    s.ball(x, y, r, r, mix(c, "#ffffff", .35) if lit else c)
-    s.rect(x - 3, y - 4, 2, 2, "#ffffff")
-
-
 def hud_fire(f):
-    s = Spr(96, 48); r = {1: 5, 2: 2}.get(f, 0)
-    o = s if f in (0, 1, 2) else s
-    drop = 9 if f in (3, 4, 5) else 0
-    # stock and grip
-    s.grid(0, 0, [], {})
-    for i in range(16):
-        s.rect(2 + r + i, 26 - i // 4, 1, 11 - i // 3, "#7a3b1f"); s.px(2 + r + i, 26 - i // 4, "#c97a42")
-    s.line(24 + r, 30, 20 + r, 42, "#5a2c18", 7); s.line(24 + r, 30, 21 + r, 40, "#8f4a26", 3)
-    # barrels tip down when the shotgun breaks open
-    for j, (c, y) in enumerate((("#8a8f9e", 16), ("#6d7280", 23))):
-        for x in range(46):
-            dy = int(x * drop / 46)
-            s.rect(44 + r + x, y + dy, 1, 7, c)
-            s.px(44 + r + x, y + dy, "#d5dae6"); s.px(44 + r + x, y + 6 + dy, "#3e4250")
-    s.rect(88 + r, 15 + drop, 3, 16, "#ff8a1f"); s.rect(88 + r, 15 + drop, 3, 2, "#ffd08a")
-    s.box(48 + r, 29 + drop // 5, 20, 6, "#8f4a26", "#c97a42"); [s.rect(51 + r + i * 4, 30 + drop // 5, 1, 4, "#5a2c18") for i in range(4)]
-    s.box(17 + r, 15, 29, 17, "#4a4353"); s.rect(19 + r, 17, 25, 2, "#6d6478")
-    core(s, 32 + r, 23, "#ff7a2b", 7, f == 1)
-    if f in (3, 4, 5):
-        s.rect(42, 14, 5, 3, INK)
-        for k in range(2):
-            x, y = {3: (36, 6), 4: (28, 3), 5: (43, 8)}[f]
-            s.box(x + k * 2, y + k * 6 - 2, 9, 4, "#d23b2e" if f != 3 else "#7a2f2a"); s.rect(x + k * 2, y + k * 6 - 2, 2, 4, "#ffc14d")
-    # hand
-    s.box(50 + r, 32 + drop // 5, 12, 6, SKIN, "#ffcf9e", "#b8704f"); s.box(19 + r, 30, 9, 8, SKIN, "#ffcf9e", "#b8704f")
-    if f == 1:
-        flash(s, 90, 22, "#ffb03b", 9)
+    s = Spr(W, H)
+    for i in range(13): s.rect(1 + i, 20 - i // 5, 1, 12 - i // 4, "#6b3a20"); s.px(1 + i, 20 - i // 5, "#b0683a")
+    s.box(13, 9, 32, 21, "#5a4a50", "#94808a", "#2f2529"); s.box(16, 5, 14, 4, "#3a2f34"); [s.rect(18 + k * 3, 3, 2, 3, "#8a2a18") for k in range(4)]
+    # slotted barrel shroud
+    s.box(45, 10, 38, 18, MET, ML, MD)
+    for x in range(49, 80, 6):
+        for y in (13, 19): s.rect(x, y, 4, 4, INK); s.rect(x, y + 1, 4, 3, "#ff6a1c"); s.rect(x, y + 3, 4, 1, "#ffc93c")
+        s.rect(x - 1, 25, 1, 2, INK)
+    # flared nozzle and pilot light
+    s.box(83, 7, 5, 24, MD, ML); s.box(88, 5, 6, 28, "#3a2f34", "#94808a"); s.rect(92, 9, 2, 20, "#ff8a2b")
+    s.line(66, 30, 86, 34, MD, 2); s.rect(86, 32, 4, 3, "#4aa8ff"); s.rect(88, 31, 3, 2, "#c8ecff")
+    if f in (0, 1, 2, 4):  # fuel canister
+        y = 30 + {2: 7, 4: 4}.get(f, 0)
+        s.box(47, y, 24, 10, "#d23b2e", "#ff9a8a", "#7a1a18"); s.rect(53, y, 2, 10, "#ffc93c"); s.rect(64, y, 2, 10, "#ffc93c"); s.rect(71, y + 3, 3, 4, MET); s.grid(57, y + 2, ["..Y..", ".YY..", ".YYY.", "YYYYY", ".YYY."], {"Y": "#ffe27a"})
+    s.line(24, 31, 20, 43, "#6b3a20", 7); s.line(23, 31, 21, 40, "#a05a30", 3); s.box(18, 31, 9, 8, SKIN, "#ffcf9e", "#b8704f")
+    if f == 1: flash(s, 92, 19, "#ffb03b", 9)
     return s.outline()
+
+
+def core_fire(f):  # furnace window
+    s = Spr(W, H); s.box(20, 11, 19, 17, "#2a1d20", "#c0a0a0", "#140c0e"); fire_fill(s, 22, 13, 15, 13, f)
+    s.rect(29, 13, 1, 13, "#2a1d20"); s.rect(22, 19, 15, 1, "#2a1d20"); s.line(23, 17, 26, 14, "#fff6d0")
+    for x, y in ((20, 11), (38, 11), (20, 27), (38, 27)): s.px(x, y, "#ffe0b0")
+    for k, (x, y) in enumerate(((19, 1), (23, 0), (27, 2))): s.rect(x + f % 2, y + (f + k) % 3, 1, 2, "#ff9a2b")
+    return s
 
 
 def hud_storm(f):
-    s = Spr(96, 48); r = {1: 3, 2: 1}.get(f, 0)
-    s.box(2 + r, 20, 18, 9, "#262438"); s.rect(4 + r, 22, 12, 1, "#5d5a85"); s.box(2 + r, 18, 5, 16, "#3c3a56")
-    s.box(16 + r, 14, 36, 17, "#3c3a56"); s.rect(18 + r, 16, 32, 2, "#5d5a85"); s.rect(18 + r, 27, 32, 2, "#262438")
-    s.box(52 + r, 14, 36, 5, "#5d5a85"); s.box(52 + r, 25, 36, 5, "#5d5a85")
-    for x in range(34):
-        y = 21 + (2 if (x + f * 3) % 8 < 4 else -1) + ((x + f) % 2)
-        s.rect(53 + r + x, y, 1, 2, "#e2c8ff" if f != 1 else "#ffffff")
-    s.rect(86 + r, 12, 4, 20, "#a86bff"); s.rect(86 + r, 12, 4, 2, "#e2c8ff")
-    s.box(26 + r, 8, 20, 5, "#262438"); s.rect(28 + r, 10, 16, 1, "#a86bff")
-    s.line(24 + r, 31, 21 + r, 42, "#262438", 7); s.line(24 + r, 31, 22 + r, 40, "#3c3a56", 3)
-    if f != 4:
-        y = {3: 36, 5: 33}.get(f, 30)
-        s.box(38 + r, y, 10, 13, "#6a35c9", "#e2c8ff"); [s.rect(40 + r, y + 3 + i * 3, 6, 1, "#e2c8ff") for i in range(3)]
-    core(s, 34 + r, 22, "#a86bff", 6, f == 1)
-    s.box(20 + r, 30, 8, 8, "#262438", "#5d5a85"); s.box(56 + r, 29, 10, 6, "#262438", "#5d5a85")
-    if f == 1:
-        flash(s, 90, 22, "#c79bff", 7)
+    s = Spr(W, H)
+    s.box(1, 22, 15, 6, "#1b1930", "#5a5788"); s.box(1, 18, 4, 16, "#2d2b45", "#5a5788")
+    s.box(15, 20, 34, 13, "#2d2b45", "#8a86c0", "#14122a"); s.rect(18, 29, 26, 1, "#b06bff"); s.box(17, 5, 32, 16, "#14122a", "#5a5788")  # battery cradle
+    s.line(48, 13, 56, 13, "#e0a83a", 2); s.line(56, 13, 56, 18, "#e0a83a", 2)
+    for y in (14, 29):  # two long prongs
+        s.box(49, y, 44, 5, "#5a5788", "#c4c0f0", "#2d2b45"); [s.rect(x, y, 2, 5, "#e0a83a") for x in (56, 66, 76)]
+    s.box(91, 12, 4, 9, "#b06bff", "#f0e0ff"); s.box(91, 27, 4, 9, "#b06bff", "#f0e0ff")
+    s.line(22, 33, 18, 44, "#1b1930", 7); s.line(22, 33, 19, 42, "#3c3a56", 3)
+    if f != 3:
+        y = {2: 40, 4: 36}.get(f, 33)
+        s.box(35, y, 9, 12, "#6a35c9", "#f0e0ff"); [s.rect(37, y + 3 + i * 3, 5, 1, "#f0e0ff") for i in range(3)]
+    s.box(17, 33, 8, 7, "#1b1930", "#8a86c0")
+    if f == 1: flash(s, 92, 24, "#c79bff", 8)
     return s.outline()
+
+
+def core_storm(f):  # a big battery that won't stop arcing
+    s = Spr(W, H)
+    s.box(20, 7, 25, 12, "#ffd23c", "#fff3b0", "#b07a10"); s.rect(20, 7, 8, 12, "#1d1a30"); s.rect(20, 7, 8, 1, "#5a5788"); s.rect(45, 10, 3, 6, ML)
+    s.rect(22, 12, 4, 1, "#ffffff"); s.rect(39, 12, 4, 1, INK); s.rect(40.5, 10, 1, 5, INK)
+    s.grid(31, 8, ["...BB", "..BB.", ".BB..", "BBBBB", "..BB.", ".BB..", ".B..."], {"B": "#ffffff" if f % 2 else "#6a35c9"})
+    zaps = (((19, 8), (15, 4), (18, 1), (13, 0)), ((47, 9), (51, 5), (48, 3), (54, 1)), ((30, 6), (33, 2), (37, 4), (40, 0)), ((19, 17), (13, 15), (11, 18), (7, 14)))[f]
+    for a, b in zip(zaps, zaps[1:]): s.line(*a, *b, "#c79bff", 2); s.line(*a, *b, "#ffffff")
+    # arcs between the prongs
+    y = 23
+    for x in range(52, 91):
+        ny = 24 + ((x * 7 + f * 11) % 9) - 4 if x % 4 == 0 else y
+        s.line(x, y, x, ny, "#ffffff"); s.px(x, min(27, ny + 1), "#c79bff"); y = max(20, min(27, ny))
+    return s
 
 
 def hud_frost(f):
-    s = Spr(96, 48); r = {1: 6, 2: 3}.get(f, 0)
-    for i in range(18):
-        s.rect(1 + r + i, 24 - i // 5, 1, 12 - i // 4, "#4a3a45"); s.px(1 + r + i, 24 - i // 5, "#8a6f78")
-    s.box(18 + r, 13, 30, 19, "#4a3a45"); s.rect(20 + r, 15, 26, 2, "#76606a")
-    s.box(46 + r, 14, 44 - r // 2, 15, "#5b7096"); s.rect(48 + r, 16, 38, 2, "#a9bbd6")
-    s.box(50 + r, 20, 34, 4, "#212a42"); s.rect(51 + r, 21, 32 if f != 1 else 10, 2, "#8fe6ff")
-    for i, x in enumerate(range(52, 86, 6)):
-        h = 3 + (i * 5) % 4
-        for k in range(h):
-            s.rect(x + r + k // 2, 29 + k, max(1, 3 - k), 1, "#e9fbff" if k == 0 else "#8fe6ff")
-    s.rect(87 + r // 2, 12, 4, 19, "#33405e"); s.rect(87 + r // 2, 12, 4, 2, "#a9bbd6")
-    if f in (3, 4, 5):  # little coffin cartridge drops in from above
-        y = {3: -1, 4: 3, 5: 8}[f]
-        s.rect(26, 9, 16, 6, INK); s.box(28, y, 12, 9, "#8a6f78" if f != 3 else "#4a3a45"); s.rect(31, y + 3, 6, 3, "#8fe6ff" if f != 3 else "#33405e")
-    else:
-        s.box(27 + r, 9, 14, 5, "#76606a")
-    core(s, 33 + r, 23, "#67d8ff", 6, f == 1)
-    s.line(23 + r, 32, 20 + r, 42, "#4a3a45", 7)
-    s.box(18 + r, 31, 9, 8, "#cfdcec", "#ffffff", "#93a7c4"); s.box(52 + r, 30, 11, 6, "#cfdcec", "#ffffff", "#93a7c4")
-    if f == 1:
-        flash(s, 89, 21, "#8fe6ff", 9)
+    s = Spr(W, H); A, L, K = "#8791a5", "#eef2fa", "#474c5c"
+    # skeleton stock
+    s.box(1, 18, 4, 17, K, "#c3cad8"); s.line(4, 20, 20, 17, A, 3); s.line(4, 33, 20, 27, A, 3); s.line(4, 19, 20, 16, L)
+    # brushed steel receiver with panel lines and bolts
+    s.box(18, 11, 34, 21, A, L, K); s.rect(20, 13, 30, 2, "#b4bccb"); s.rect(20, 29, 30, 1, "#5c6577")
+    for x, y in ((20, 13), (49, 13), (20, 28), (49, 28)): s.rect(x, y, 2, 2, K); s.px(x, y, L)
+    # long barrel, shroud and muzzle brake
+    s.box(52, 15, 32, 10, "#6f798d", "#d3d9e6", "#3a3f4e"); s.rect(53, 17, 30, 1, "#a9b2c4")
+    for x in range(56, 82, 6): s.rect(x, 20, 4, 2, "#23262f")
+    s.box(84, 13, 10, 14, K, "#c3cad8", "#23262f"); s.rect(87, 16, 2, 8, "#23262f"); s.rect(91, 16, 2, 8, "#23262f")
+    # scope
+    s.box(50, 5, 24, 6, K, "#c3cad8", "#23262f"); s.rect(72, 6, 2, 4, "#8fe6ff"); s.rect(56, 11, 2, 4, "#5c6577"); s.rect(67, 11, 2, 4, "#5c6577")
+    # steel bayonet
+    for k in range(22): s.rect(62 + k, 27, 1, max(1, 5 - k // 5), "#c3cad8"); s.px(62 + k, 27, "#ffffff")
+    s.rect(58, 26, 4, 6, K)
+    if f in (2, 3, 4):
+        s.rect(22, 8, 11, 4, INK)
+        if f != 3: y = 0 if f == 2 else 4; s.box(22, y, 11, 9, "#5b7096", "#c3cad8"); s.rect(26, y + 2, 3, 5, "#8fe6ff")
+    s.line(24, 32, 20, 43, "#3a3f4e", 7); s.line(23, 32, 21, 41, "#5c6577", 3); s.box(18, 32, 9, 8, "#b9cbe0", "#ffffff", "#7f94b5")
+    if f == 1: flash(s, 92, 20, "#8fe6ff", 9)
     return s.outline()
+
+
+def core_frost(f):  # glowing core in a steel socket, frost spreading out over the metal around it
+    s = Spr(W, H); cx, cy = 36, 21; I, w, d, e = "#a5e6fa", "#ffffff", "#3f93c4", "#d4f6ff"
+    # frost patch: feathery, only on the receiver
+    for y in range(12, 32):
+        for x in range(20, 52):
+            r = math.hypot((x - cx) / 1.25, y - cy); a = math.atan2(y - cy, x - cx)
+            reach = 9.2 + 2.4 * math.sin(a * 6 + 1) + 1.6 * math.sin(a * 11)
+            if r < reach: s.px(x, y, w if r > reach - 1.3 else e if (x * 3 + y * 5) % 7 < 3 else I)
+    # a few crystals on the top edge and icicles underneath
+    for x, h in ((29, 4), (34, 6), (39, 5), (44, 3)):
+        for k in range(h): s.rect(x + k // 3, 11 - k, max(1, 3 - k // 2), 1, w if k == h - 1 else I)
+    for x, h in ((30, 5), (35, 8), (40, 6), (45, 3)):
+        for k in range(h): s.rect(x + k // 4, 32 + k, max(1, 3 - k // 2), 1, w if k < 2 else I)
+    # socket and core
+    s.oval(cx, cy, 8, 8, "#23262f"); s.oval(cx, cy, 7.2, 7.2, "#c3cad8"); s.oval(cx, cy, 6, 6, "#17456a")
+    r = (3.2, 3.9, 4.5, 3.9)[f]; s.oval(cx, cy, r + 1, r + 1, "#5fd4ff"); s.oval(cx, cy, r, r, e); s.oval(cx - 1, cy - 1, 1.6, 1.6, w)
+    for a in range(4): t = a * math.pi / 2 + .78; s.px(cx + math.cos(t) * 7 + .5, cy + math.sin(t) * 7 + .5, "#5c6577")
+    # cold mist and a moving glint
+    for k in range(4): s.px(26 + k * 6 + f, 3 + (k * 5 + f * 2) % 7, w)
+    x, y = ((26, 16), (46, 17), (27, 27), (45, 27))[f]; s.line(x - 2, y, x + 2, y, w); s.line(x, y - 2, x, y + 2, w)
+    return s
 
 
 # frames: 0-2 spin, 3-5 spin + flash, 6 overheated
 def hud_steel(f):
-    s = Spr(96, 48); spin = f % 3; hot = f == 6; r = 2 if f in (3, 5) else 0
-    s.box(2 + r, 12, 32, 24, "#b5622d", "#e09a52", "#7a3b1f"); s.rect(4 + r, 31, 28, 3, "#7a3b1f")
-    for x, y in ((5, 15), (30, 15), (5, 28), (30, 28)):
-        s.px(x + r, y, "#b4bccb")
-    s.box(8 + r, 5, 20, 7, "#4d5263"); s.rect(12 + r, 7, 12, 2, INK)
-    s.box(33 + r, 9, 9, 30, "#4d5263", "#b4bccb")
+    s = Spr(W, H); spin = f % 3; hot = f == 6
+    s.box(2, 9, 36, 28, "#c0622a", "#f0a052", "#7a3515"); s.rect(4, 32, 32, 3, "#7a3515")
+    for x, y in ((4, 11), (34, 11), (4, 29), (34, 29)): s.rect(x, y, 2, 2, ML)
+    for x, y in ((31, 18), (32, 19), (31, 20), (6, 25), (7, 26)): s.px(x, y, "#4d2210")
+    s.box(10, 2, 20, 7, MD, ML); s.rect(14, 4, 12, 3, INK)
+    s.box(37, 7, 8, 32, MD, ML)
     for i in range(5):
-        y = 11 + int((i * 5.4 + spin * 1.8) % 25)
-        c = "#ff6a2b" if hot else "#8a92a5"
-        s.rect(42 + r, y, 46, 4, c); s.rect(42 + r, y, 46, 1, "#ffd08a" if hot else "#d5dae6"); s.rect(42 + r, y + 3, 46, 1, "#a33a10" if hot else "#4d5263")
-    s.box(60 + r, 9, 4, 30, "#4d5263", "#b4bccb"); s.box(84 + r, 9, 5, 30, "#4d5263", "#b4bccb")
-    # ammo belt
-    for i in range(6):
-        s.rect(10 + r + i * 3, 36 + (i + spin) % 2 + i // 2, 2, 7, "#e0b03f"); s.px(10 + r + i * 3, 36 + (i + spin) % 2 + i // 2, "#fff1b8")
-    core(s, 18 + r, 22, "#ff5a2b" if hot else "#e0913f", 7, f in (3, 4, 5))
-    if f in (3, 4, 5):
-        flash(s, 89, 15 + spin * 8, "#ffd23c", 7)
-    if hot:
-        for x, y in ((52, 4), (56, 1), (70, 5), (74, 2), (80, 6)):
-            s.rect(x, y, 3, 3, "#cfd3dc")
+        y = 9 + int((i * 5.6 + spin * 1.9) % 26); c = "#ff6a2b" if hot else "#8a92a5"
+        s.rect(45, y, 45, 4, c); s.rect(45, y, 45, 1, "#ffe08a" if hot else "#e6ebf5"); s.rect(45, y + 3, 45, 1, "#a33a10" if hot else MD)
+    s.box(62, 7, 4, 32, MD, ML); s.box(85, 7, 6, 32, MD, ML)
+    for i in range(7):  # belt
+        y = 37 + (i + spin) % 2; s.rect(8 + i * 4, y, 3, 7, "#e8b53a"); s.rect(8 + i * 4, y, 3, 2, "#c56a3a"); s.px(8 + i * 4, y + 3, "#fff1b8")
+    if f in (3, 4, 5): flash(s, 91, 13 + spin * 9, "#ffd23c", 7)
+    if hot: [s.rect(x, y, 3, 3, "#dfe3ea") for x, y in ((50, 3), (54, 0), (69, 4), (73, 1), (80, 4))]
     return s.outline()
 
 
-for k, d, n in (("Fire", hud_fire, 6), ("Storm", hud_storm, 6), ("Frost", hud_frost, 6), ("Steel", hud_steel, 7)):
-    add("hud_" + k, *[d(i) for i in range(n)])
+def core_steel(f):  # pressure gauge, needle from cold to redline
+    s = Spr(W, H); s.oval(20, 21, 10.5, 10.5, INK); s.oval(20, 21, 9.6, 9.6, ML); s.oval(20, 21, 8.2, 8.2, "#f4ecd6")
+    for k in range(9):
+        a = math.radians(150 + k * 30); s.rect(20 + math.cos(a) * 6.6 - .5, 21 + math.sin(a) * 6.6 - .5, 2, 2, "#4fb05a" if k < 4 else "#ffb02b" if k < 6 else "#ff3d40")
+    a = math.radians(150 + f / 6 * 240); s.line(20, 21, 20 + math.cos(a) * 6.5, 21 + math.sin(a) * 6.5, "#c4122a", 2); s.oval(20, 21, 1.7, 1.7, INK)
+    if f == 6: s.rect(15, 26, 11, 2, "#ff3d40")
+    s.line(14, 17, 17, 14, "#ffffff")
+    return s
+
+
+for k, d, n in (("Fire", hud_fire, 5), ("Storm", hud_storm, 5), ("Frost", hud_frost, 5), ("Steel", hud_steel, 7)): add("hud_" + k, *[d(i).thick() for i in range(n)])
+for k, d, n in (("Fire", core_fire, 4), ("Storm", core_storm, 4), ("Frost", core_frost, 4), ("Steel", core_steel, 7)):
+    fr = []
+    for i in range(n):
+        t = Spr(W + 4, H + 4); t.paste(d(i), 2, 2); fr.append(t)
+    add("core_" + k, *fr)
 
 if __name__ == "__main__":
-    preview(["gun_Fire", "gun_Storm", "gun_Frost", "gun_Steel"], "/tmp/guns.png", 5, 6)
-    preview(["hud_Fire", "hud_Storm", "hud_Frost", "hud_Steel"], "/tmp/hud.png", 3, 6)
+    preview(["gun_Fire", "gun_Storm", "gun_Frost", "gun_Steel"], "/tmp/guns.png", 5, 8)
+    for k in ("Fire", "Storm", "Frost", "Steel"):
+        SHEET["both_" + k] = []
+        for i, b in enumerate(SHEET["hud_" + k]):
+            c = b.copy(); c.alpha_composite(SHEET["core_" + k][i % len(SHEET["core_" + k])]); SHEET["both_" + k].append(c)
+    preview(["both_Fire", "both_Storm", "both_Frost", "both_Steel"], "/tmp/hud.png", 4, 5)
