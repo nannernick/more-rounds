@@ -28,7 +28,7 @@ def sheet(kind):
         SHEETS[kind] = Image.new("RGBA", src.size); SHEETS[kind].putdata([seen[c] for c in px])
     return SHEETS[kind]
 out = sys.argv[1]; os.makedirs(out, exist_ok=True)
-for path in sorted(glob.glob("/tmp/shots/*.txt")):
+for path in sorted(glob.glob(os.environ.get("SHOTS", "/tmp/shots") + "/*.txt")):
     name = os.path.basename(path)[:-4]
     if len(sys.argv) > 2 and not any(name.startswith(n) for n in sys.argv[2:]): continue
     im = Image.new("RGBA", (1440, 810), (255, 0, 255, 255))

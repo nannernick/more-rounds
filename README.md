@@ -151,5 +151,6 @@ lune run tests/rules.luau          # cheating is rejected; reload, heat, items, 
 lune run tests/save.luau           # nothing is lost or counted twice when saving fails
 lune run tests/run.luau 30         # bots play full runs and print win rates
 lune run tests/integration.luau    # real client + server scripts through 12 shortened runs covering every chapter (about 6 minutes), saves frames
+lune run tests/integration.luau Fire 3   # one character in one chapter, 20 seconds
 python3 tests/shots.py shots       # turns those frames into PNG screenshots
 ```

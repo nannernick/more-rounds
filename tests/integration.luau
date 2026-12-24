@@ -1,7 +1,11 @@
 -- Runs the real server and client scripts together against Roblox's class database (through Lune), with a
 -- simple auto-player. Catches wrong property names, bad types, remote mix-ups and runtime errors.
---   lune run tests/integration.luau
+--   lune run tests/integration.luau            everything
+--   lune run tests/integration.luau Fire 3     only one run: that character, that chapter
+-- Screenshots go to /tmp/shots, or to the folder in the SHOTS environment variable.
 local fs, luau, roblox = require("@lune/fs"), require("@lune/luau"), require("@lune/roblox")
+local process = require("@lune/process")
+local SHOTS = process.env.SHOTS or "/tmp/shots"
 local Instance, Enum = roblox.Instance :: any, roblox.Enum :: any
 local Vector3, CFrame, Vector2 = roblox.Vector3 :: any, roblox.CFrame :: any, roblox.Vector2 :: any
 
@@ -22,8 +26,8 @@ local CFrameEnv = setmetatable({
 
 local clock = 100
 local sheets = 0
-if not fs.isDir("/tmp/shots") then
-	fs.writeDir("/tmp/shots")
+if not fs.isDir(SHOTS) then
+	fs.writeDir(SHOTS)
 end
 local DEBUG = false
 local VIEW = Vector2.new(1440, 810)
@@ -186,7 +190,7 @@ method("AssetService", "CreateEditableImage", function(_, o)
 	return { WritePixelsBuffer = function(self, _, size, pixels)
 		assert(buffer.len(pixels) == size.X * size.Y * 4)
 		sheets = sheets + 1
-		fs.writeFile(`/tmp/shots/sheet{sheets}.bin`, pixels)
+		fs.writeFile(`{SHOTS}/sheet{sheets}.bin`, pixels)
 	end }
 end)
 method("Camera", "ViewportPointToRay", function(o, x, y)
@@ -367,7 +371,7 @@ local function shot(name: string)
 			end
 		end
 	end
-	fs.writeFile(`/tmp/shots/{name}.txt`, table.concat(out, "\n"))
+	fs.writeFile(`{SHOTS}/{name}.txt`, table.concat(out, "\n"))
 end
 
 local Sim = load("src/server/Sim")
@@ -433,6 +437,10 @@ local labels = 0
 -- Runs 1-4 exercise the menus, then one run per later chapter. The last one is allowed to die.
 local CORES = { "Fire", "Storm", "Frost", "Steel", "Blood", "Blood", "Fire", "Frost", "Storm", "Blood", "Steel", "Fire" }
 local CHAPTER = { 1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 8 }
+local ONE = process.args[1] ~= nil
+if ONE then
+	CORES, CHAPTER = { process.args[1] }, { tonumber(process.args[2]) or 1 }
+end
 local RUNS = #CORES
 local SPOT = { Fire = { -178, 88 }, Storm = { 178, 88 }, Frost = { -178, 192 }, Steel = { 178, 192 }, Blood = { 0, 192 } }
 local arcadeAt = clock
@@ -926,7 +934,7 @@ for _, data in saved do
 	for _ in data.progress.parts do
 		count += 1
 	end
-	assert(count >= 9 and data.progress.loadout.Frost.core == "Casket", "parts were not saved")
+	assert(ONE or count >= 9 and data.progress.loadout.Frost.core == "Casket", "parts were not saved")
 	print(`saved: Cinder XP {data.progress.xp.Fire}, {count} parts, sound {data.settings and data.settings.sound}`)
 end
 local effects, silent = load("src/shared/Sounds").Effects, {}
