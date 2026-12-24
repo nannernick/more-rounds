@@ -28,20 +28,22 @@ local STAND_IN: { [string]: { any } } = {
 	shield_up = { "heal", 0.7, 0.8 }, shield_down = { "ice", 0.45, 1.5 }, bomber = { "fuse", 1, 0.9 }, thud = { "door", 0.6, 1.6 }, slam = { "boom", 0.9, 0.8 },
 	boss_wind = { "charge", 1, 0.85 }, boss_strike = { "kill_big", 1, 0.85 }, worm_dig = { "burn", 1.6, 0.5 }, worm_rise = { "boom", 1.1, 0.75 }, worm_leap = { "charge", 1.2, 0.6 }, quicksand = { "charge", 1, 0.5 },
 	reels = { "rattle", 1, 1.3 }, reel_stop = { "loaded", 1.2, 1.2 }, jackpot = { "coin", 1.2, 1 },
+	slash_1 = { "dash", 0.5, 1.35 }, slash_2 = { "dash", 0.5, 1.55 }, slash_3 = { "dash", 0.8, 1 }, slash_hit = { "kill", 0.65, 1.35 }, deflect = { "shield", 1.1, 1.3 },
+	rage_up = { "ui", 0.7, 1.2 }, rage_full = { "level", 0.9, 0.8 }, super_start = { "kill_big", 1.1, 0.8 }, super_cut = { "dash", 0.8, 1.9 }, super_end = { "insert", 1, 1.1 }, taunt_Samurai = { "taunt_Frost", 1, 1.5 },
 }
 -- Seconds before the same sound may play again. Busy fights would turn into noise without this.
 local GAP: { [string]: number } = {
 	hit = 0.05, crit = 0.06, kill = 0.045, boom = 0.08, zap = 0.07, scrap = 0.04, enemy_shot = 0.07, spawn = 0.07, warn = 0.12, fuse = 0.15, hover = 0.04, burn = 0.3, ice = 0.1, rain = 0.06,
 	barrel_boom = 0.07, vent = 0.1, vent_frost = 0.1, beam_up = 0.2, beam = 0.12, scrap_slide = 0.09, turret_shot = 0.1, skitter = 0.12, needles = 0.07, venom = 0.07, splat = 0.07, card = 0.06, saw = 0.08,
-	shield_up = 0.15, shield_down = 0.1, bomber = 0.2, thud = 0.09, slam = 0.12, boss_wind = 0.25, boss_strike = 0.2, shot_Steel = 0.05,
+	shield_up = 0.15, shield_down = 0.1, bomber = 0.2, thud = 0.09, slam = 0.12, boss_wind = 0.25, boss_strike = 0.2, shot_Steel = 0.05, rage_up = 0.05,
 }
 -- Who gets a voice when there are too many: 3 always does and cuts through the noise, 2 warns you, 0 is background. The rest is 1.
 local RANK: { [string]: number } = {}
 for rank, names in {
 	[0] = "hit kill spawn enemy_shot burn rain scrap scrap_slide turret_shot card needles thud splat zap hover shot_Storm shot_Steel",
-	[2] = "crit boom warn fuse charge skitter venom beam_up beam bomber barrel_lit barrel_boom shield shield_up shield_down slam boss_wind boss_strike worm_dig worm_rise worm_leap quicksand reels reel_stop dash reload loaded wave teleport",
+	[2] = "crit boom warn fuse charge skitter venom beam_up beam bomber barrel_lit barrel_boom shield shield_up shield_down slam boss_wind boss_strike worm_dig worm_rise worm_leap quicksand reels reel_stop dash reload loaded wave teleport deflect super_cut",
 	[3] = "hurt down revive perfect jam overheat heal lockdown overcharge boss_in boss_phase boss_die jackpot twist blackout bounty warp weapon weapon_drop lesson clear door ladder nightmare win lose level start item snap "
-		.. "drop_common drop_rare drop_epic drop_legendary ui switch deny buy coin flip clink insert rattle burst tick",
+		.. "drop_common drop_rare drop_epic drop_legendary ui switch deny buy coin flip clink insert rattle burst tick rage_full super_start super_end",
 } do
 	for name in names:gmatch("%S+") do
 		RANK[name] = rank
@@ -52,9 +54,10 @@ local STEADY: { [string]: boolean } = {
 	clear = true, item = true, win = true, lose = true, level = true, perfect = true, start = true, coin = true, flip = true, burst = true, revive = true, heal = true, ladder = true,
 	drop_common = true, drop_rare = true, drop_epic = true, drop_legendary = true, boss_in = true, boss_die = true, nightmare = true,
 	bounty = true, lesson = true, jackpot = true, warp = true, weapon = true, twist = true, blackout = true, wave = true, beam_up = true, reels = true, reel_stop = true, bomber = true,
+	rage_up = true, rage_full = true, super_start = true, super_end = true, taunt_Samurai = true,
 }
 -- Big moments: background sounds step back for this many seconds.
-local BIG: { [string]: number } = { boss_in = 1.2, boss_die = 2.2, boss_phase = 1, worm_rise = 0.5, barrel_boom = 0.3, slam = 0.25, hurt = 0.25, drop_epic = 1, drop_legendary = 1.5, nightmare = 1.4, win = 2, lose = 1.5 }
+local BIG: { [string]: number } = { boss_in = 1.2, boss_die = 2.2, boss_phase = 1, worm_rise = 0.5, barrel_boom = 0.3, slam = 0.25, hurt = 0.25, super_start = 1.2, drop_epic = 1, drop_legendary = 1.5, nightmare = 1.4, win = 2, lose = 1.5 }
 
 local Sfx = {}
 local function group(name: string): SoundGroup

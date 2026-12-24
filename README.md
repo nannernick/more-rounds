@@ -17,12 +17,12 @@ To test co-op, use Studio's Test tab with 2-4 players and a local server.
 ## Sound and music
 Roblox only plays audio you have uploaded, so this is a one-time job:
 1. Go to create.roblox.com > Creations > Development Items > Audio > Upload Asset.
-2. Upload the 12 `.ogg` files from `audio/`.
+2. Upload the 13 `.ogg` files from `audio/`.
 3. Copy each asset id into `src/shared/AudioIds.luau`.
 
 Upload from the same account or group that owns the game, or the sounds will not be allowed to play in it. Until then effects use Roblox's built-in sounds and there is no music.
 
-`effects.ogg` holds every effect. Each song file holds a calm and a combat version of the same loop, which the game fades between. To change them, edit `audio/sfx.py` or `audio/music.py` and run `python3 audio/build.py` (needs numpy and ffmpeg), then upload the changed file again.
+`effects.ogg` and `effects2.ogg` hold every effect; until the second one is uploaded, older sounds stand in for the ones in it. Each song file holds a calm and a combat version of the same loop, which the game fades between. To add an effect or change a song, edit `audio/sfx2.py` or `audio/music.py` and run `cd audio && python3 build.py` (needs numpy and ffmpeg). It leaves files that already have an id alone. To change one of those, run `python3 build.py <name> --again`, upload the new file and replace its id.
 
 ## Controls
 | Action | Keyboard | Gamepad | Touch |

@@ -3,12 +3,12 @@ Sfx.luau says which older sound stands in for each of these until this file is u
 from sfx import *
 
 N = {}  # name -> (samples, volume)
-def aweight(f): f = np.maximum(f, 1) ** 2; return 15357 ** 2 * f ** 2 / ((f + 20.6 ** 2) * np.sqrt((f + 107.7 ** 2) * (f + 737.9 ** 2)) * (f + 12194 ** 2))
+def aweight(f): f = np.maximum(f, 1) ** 2; return 13682 ** 2 * f ** 2 / ((f + 20.6 ** 2) * np.sqrt((f + 107.7 ** 2) * (f + 737.9 ** 2)) * (f + 12194 ** 2))
 def loudness(x):  # the loudest 50 ms the way ears weigh it, in dB
     n = len(x) + 4410; y = np.fft.irfft(np.fft.rfft(x, n) * aweight(np.fft.rfftfreq(n, 1 / SR)), n); return 10 * np.log10(np.convolve(y ** 2, np.ones(2205) / 2205).max())
 def new(name, x, loud, cut=8500):  # loud: how loud it ends up in the game. A hit is -27, a kill -20, an explosion -15.
     x = fade(filt(np.concatenate([np.asarray(x, float), np.zeros(secs(.03))]), 35, cut, 2), .001, .012); x = x / np.abs(x).max()
-    N[name] = (x, round(min(1, 10 ** ((loud - loudness(x * .85)) / 20)), 2))
+    N[name] = (x, round(min(1.3, 10 ** ((loud - loudness(x * .85)) / 20)), 2))
 def swell(t, up=.3): k = np.linspace(0, 1, secs(t)); return np.minimum(k / up, 1) * np.minimum((1 - k) / (1 - up), 1)
 def grit(t, lo, hi, hold=4): n = secs(t); return filt(noise(n, hold), lo, hi, 2)
 def grains(t, count, lo, hi, seed=5):  # sand, gravel, coins: many tiny clicks at random moments
@@ -67,6 +67,29 @@ new("quicksand", (filt(noise(n, 4), 140, 1500, 2) * churn * .9 + sine(58 + 14 * 
 new("reels", crush(seq(*[(j * .04, thump(560 + 40 * (j % 3), 320, .025, 80) + hiss(.02, 1200, 5000, 150) * .6) for j in range(20)]) , 5, 2) * .8 + slide(210, 330, .8, .5, 0)[:secs(.785)] * .06, -21.5)
 new("reel_stop", crush(thump(280, 95, .12, 26) + ping(72, .12) * .6 + hiss(.03, 1200, 6000, 90) * .6, 5, 2) + bell(84, .2, 14) * .35, -18.5)
 new("jackpot", seq(*[(j * .06, bell((79, 83, 86, 91)[j % 4], .3, 10) * .5) for j in range(12)], *[(t, note(m, .5, .25, 6) * .55) for t, m in ((0, 67), (.12, 71), (.24, 74), (.36, 79))], (0, crush(clang(60), 5, 2) * .4)), -15.5)
+# ---- the samurai: swings are air, not steel, because they repeat fast
+def swish(t, lo, mid, up=.35):  # a band of noise that sweeps up and down as the blade passes
+    n = secs(t); x = noise(n, 2); out = np.zeros(n); k = np.linspace(0, 1, n); c = np.where(k < up, lo + (mid - lo) * k / up, mid + (lo - mid) * (k - up) / (1 - up))
+    for f in np.geomspace(lo, mid, 6): out += filt(x, f * .75, f * 1.35, 2) * np.exp(-(np.log2(c / f) * 1.8) ** 2)
+    return out * np.minimum(k / up, 1) ** 1.5 * np.minimum((1 - k) / (1 - up), 1) ** 1.3
+swish = sig(swish)
+def steel(m, t, rate=9): return sum(fm(hz(m) * r, secs(t), 1.41, .8, 20) * decay(secs(t), rate + i * 4) / (i + 1.3) for i, r in enumerate((1, 1.503, 2.76)))
+steel = sig(steel)
+new("slash_1", crush(swish(.15, 420, 1900), 6, 2) + thump(300, 140, .09, 34) * .35, -24.5, 5000)
+new("slash_2", crush(swish(.15, 520, 2300, .3), 6, 2) + thump(360, 170, .09, 34) * .35, -24.5, 5000)
+new("slash_3", crush(swish(.25, 260, 1700, .4), 5, 2) * 1.1 + seq((.05, thump(230, 60, .2, 17) * .75)), -21.5, 4800)
+new("slash_hit", crush(hiss(.1, 500, 4200, 42, 3) * 1.1 + thump(380, 85, .12, 28) * 1.1, 4, 2) + seq((.012, steel(76, .09, 30) * .22)), -23.5, 6000)
+new("deflect", crush(steel(86, .4, 11) + hiss(.03, 2000, 7000, 110) * .9, 6, 2) + thump(520, 220, .07, 50) * .7 + seq((.03, steel(93, .3, 14) * .35)), -18.5)
+new("rage_up", crush(note(69, .06, .25, 34) + thump(420, 260, .04, 70) * .5, 5, 2), -27, 5000)
+new("rage_full", seq((0, thump(120, 48, .35, 11) * 1.1), (0, crush(growl(90, 190, .22), 5, 2) * .3), (.1, steel(74, .5, 6) * .45), *[(.1 + j * .06, note(m, .45, .25, 6) * .6) for j, m in enumerate((62, 63, 69, 74))]), -17)
+# the burst lands 0.62 seconds in
+new("super_start", seq((0, crush(hiss(.17, 1200, 5200, 9, 2) * 1.5 * np.linspace(.4, 1, secs(.17)), 6, 2)), (.17, crush(ping(74, .1) * .9 + thump(240, 110, .07, 40) * 1.4, 5, 2)), (.27, grit(.34, 350, 1500, 2) * swell(.34, .75) * 1.1), (.62, crush(hiss(.7, 90, 3600, 7, 6) * 1.1 + thump(220, 34, .7, 6, 12) * 1.5, 4, 3)), (.62, steel(69, .7, 5) * .5), (.62, note(50, .6, .5, 5) * .5)), -15.5)
+new("super_cut", crush(swish(.09, 800, 3200, .25) * 1.2 + thump(700, 180, .06, 55) * .6, 5, 2) + seq((.015, steel(83, .12, 26) * .3)), -21, 6500)
+# slides home, then the click everyone waits for, 0.3 seconds in
+new("super_end", seq((0, crush(hiss(.28, 900, 4200, 2, 2) * swell(.28, .8) * 1, 6, 2)), (.3, crush(ping(69, .12) * .8 + thump(260, 80, .13, 24) * 1.2 + hiss(.03, 1200, 6000, 90) * .7, 5, 2)), (.31, steel(81, .7, 5) * .28)), -18)
+def pluck(m, t): n = secs(t); return (saw(hz(m) * (1 + .03 * decay(n, 40)), n) * .4 + fm(hz(m), n, 2, 2.4, 24) * .6) * decay(n, 8)
+pluck = sig(pluck)
+new("taunt_Samurai", seq((0, crush(swish(.16, 500, 2200), 6, 2) * .5), *[(.14 + a, pluck(m, .45) * g) for a, m, g in ((0, 74, 1), (.13, 75, .7), (.2, 74, .8), (.36, 69, 1), (.5, 62, 1))], (.5, crush(ping(66, .12), 5, 2) * .4)), -18.5)
 
 
 def pack(write=True):
@@ -76,4 +99,4 @@ def pack(write=True):
     if write: save("effects2.ogg", np.concatenate(chunks), 6)
     return out
 if __name__ == "__main__":
-    for name, (x, v) in N.items(): print(f"{name:14s}{len(x) / SR:5.2f}s volume {v:.2f}" + ("  CANNOT GET LOUD ENOUGH" if v >= 1 else ""))
+    for name, (x, v) in N.items(): print(f"{name:14s}{len(x) / SR:5.2f}s volume {v:.2f}" + ("  CANNOT GET LOUD ENOUGH" if v >= 1.3 else ""))
