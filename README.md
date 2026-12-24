@@ -150,7 +150,6 @@ src/client/
   Gun, GunArt   Ammo, reload and heat prediction; drawing guns with their parts
   Music, Sfx    Song choice and mixing, sound effects
   Tip           Description cards
-  Hud, Menu     HUD, arcade menu, item cards, shop, results, pause, settings, gun parts, skins
   Book          The collection
   Input, Game, Settings, Clock (game time, stops while paused; enemies have their own, which a Modified Watch stops)
   Lessons       What the training floor and the first floor say on screen
