@@ -22,7 +22,7 @@ env:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
@@ -52,12 +52,18 @@ jobs:
             echo "::error::There is no ROBLOX_API_KEY secret yet. Add it under Settings > Secrets and variables > Actions."
             exit 1
           fi
-          code=$(curl -sS -o answer.json -w "%{http_code}" -X POST \
-            "https://apis.roblox.com/universes/v1/$UNIVERSE_ID/places/$PLACE_ID/versions?versionType=Published" \
-            -H "x-api-key: $KEY" -H "Content-Type: application/octet-stream" --data-binary @build.rbxl)
-          cat answer.json; echo
-          if [ "$code" != 200 ]; then
-            echo "::error::Roblox answered $code: $(head -c 300 answer.json)"
-            exit 1
-          fi
-          echo "::notice::Published $(cat answer.json)"
+          # Roblox refuses with "server is busy" while somebody has the place open in Studio, so keep trying for a while.
+          for try in $(seq 1 20); do
+            code=$(curl -sS -o answer.json -w "%{http_code}" -X POST \
+              "https://apis.roblox.com/universes/v1/$UNIVERSE_ID/places/$PLACE_ID/versions?versionType=Published" \
+              -H "x-api-key: $KEY" -H "Content-Type: application/octet-stream" --data-binary @build.rbxl) || code=0
+            echo "try $try: $code $(head -c 300 answer.json)"
+            if [ "$code" = 200 ]; then
+              echo "::notice::Published $(cat answer.json)"
+              exit 0
+            fi
+            grep -qi "busy" answer.json || break
+            sleep 60
+          done
+          echo "::error::Roblox answered $code: $(head -c 300 answer.json)"
+          exit 1
