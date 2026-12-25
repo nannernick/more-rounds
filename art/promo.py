@@ -62,14 +62,13 @@ def shells(canvas, n, box, scale, seed):
 
 
 def icon():
-    c = burst((512, 512), (330, 250), (255, 150, 50), (74, 16, 60), (255, 230, 120), 12, 8)
-    for n, x, y, f in (("Exploder_move", 424, 116, 2), ("Chaser_move", 440, 446, 1)):
-        put(c, sprite(n, f, 3, x > 330), x, y, 6)
-    glow(c, 450, 336, 110, (255, 220, 110), 210)
-    put(c, sprite("Fire_run", 3, 6.4), 196, 262, 12)
-    put(c, gun("Fire", 3.2, rot=9), 268, 372, 12)
-    put(c, sprite("muz_Fire", 2, 5, rot=9), 452, 340)
-    shells(c, 9, (20, 420, 300, 492), 6, 3)
+    """Cinder up close, gun over the shoulder, with Motherboard's eye on him."""
+    c = burst((512, 512), (300, 200), (34, 104, 140), (6, 8, 26), (90, 200, 220), 16, 8)
+    glow(c, 330, 170, 200, (60, 230, 210), 120)
+    put(c, sprite("Motherboard_wind", 1, 3.7, rot=6), 300, 192, 8)
+    glow(c, 210, 380, 170, (255, 140, 50), 150)
+    put(c, gun("Fire", 3.1, rot=62), 392, 330, 8)
+    put(c, sprite("Fire_run", 3, 6), 222, 352, 10)
     return c
 
 
@@ -120,8 +119,9 @@ def hero(canvas, core, x, y, scale, rot, weapon, wx, wy, muzzle=None, wrot=0):
     put(canvas, lay.rotate(rot, Image.NEAREST, True), x, y, 14)
 
 
-def thumb():
-    """Everybody dives at Motherboard at once. A dark, cold wall makes the warm colors jump out."""
+def thumb(calm=False):
+    """calm: nobody aims at anybody and nothing is being hit, which is what Roblox asks of thumbnails.
+    Everybody dives at Motherboard at once. A dark, cold wall makes the warm colors jump out."""
     aim = (1500, 470)
     c = burst((1920, 1080), aim, (30, 92, 128), (5, 7, 22), (80, 190, 215), 26, 12)
     circuits(c, (90, 220, 230), 4)
@@ -130,29 +130,37 @@ def thumb():
     # what is about to be hit
     put(c, sprite("Motherboard_wind", 3, 5.6, rot=-9), 1500, 450, 20)
     put(c, sprite("Charger_hit", 1, 4.8, True, 14), 1290, 960, 12)
-    put(c, sprite("Shooter_wind", 2, 5, True, -24), 1560, 940, 12)
+    put(c, sprite("Exploder_wind" if calm else "Shooter_wind", 2, 5, True, -24), 1560, 940, 12)  # no cannon in the calm one
     put(c, sprite("Icebox_wind", 2, 5, True, -14), 1800, 880, 12)
-    # hits landing on her
-    glow(c, 1215, 395, 130, (255, 90, 110), 200); put(c, sprite("boom_Blood", 1, 6, rot=12), 1235, 410)
-    glow(c, 1290, 680, 190, (255, 190, 90), 220); put(c, sprite("boom_Fire", 1, 9, rot=-10), 1300, 650)
-    bolt(c, [(640, 955), (900, 1035), (1190, 950)], (183, 139, 255), 18, 3)
-    put(c, sprite("hit_Storm", 1, 6), 1200, 925)
-    # the five of them, all about the same size
-    hero(c, "Storm", 320, 890, 5, -7, gun("Storm", 2.1), 165, 70, (1, 4.5, 330, 66))
-    hero(c, "Frost", 235, 575, 4.5, 20, gun("Frost", 2.1), 150, 50, (1, 5, 315, 48))
-    put(c, sprite("shot_Frost", 1, 6, rot=14), 690, 440); put(c, sprite("shot_Frost", 2, 6, rot=6), 940, 440)
-    hero(c, "Blood", 850, 300, 5, -8, gun("Blood", 2.1), 150, 60, (1, 5, 300, 52))
-    put(c, sprite("shot_Blood", 1, 6, rot=-10), 1150, 392)
-    glow(c, 1130, 690, 120, (255, 220, 120), 190)
-    hero(c, "Fire", 700, 700, 5.2, 4, gun("Fire", 2.5), 175, 70, (1, 5.5, 372, 62))
-    glow(c, 1130, 850, 210, (90, 240, 150), 130)
-    put(c, sprite("Samurai_wave", 1, 6.5, rot=8), 1215, 790)
-    hero(c, "Samurai", 850, 900, 5, 10, sprite("Samurai_blade", 4, 3.6), 300, 24, None, 8)
-    streaks(c, aim, (255, 255, 255), 14, 21, 560, 1500, 5, 110)
+    if calm:
+        up = dict(wrot=48)
+        for core, x, y, size, tilt, g, wx, wy, spin in (("Storm", 320, 890, 5, -4, 2.1, 120, 10, 42), ("Frost", 235, 580, 4.5, 12, 2.1, 110, 0, 44), ("Blood", 850, 310, 5, -6, 2.1, 110, 20, 48), ("Fire", 700, 690, 5.2, 5, 2.5, 150, 0, 46)):
+            glow(c, x + 40, y, 190, dict(Storm=(150, 90, 255), Frost=(90, 210, 255), Blood=(255, 60, 90), Fire=(255, 140, 50))[core], 90)
+            hero(c, core, x, y, size, tilt, gun(core, g, rot=spin), wx, wy)
+        glow(c, 900, 900, 200, (90, 240, 150), 110)
+        hero(c, "Samurai", 870, 905, 5, 8, sprite("Samurai_blade", 4, 3.4, rot=62), 175, -110)
+    else:
+        # hits landing on her
+        glow(c, 1215, 395, 130, (255, 90, 110), 200); put(c, sprite("boom_Blood", 1, 6, rot=12), 1235, 410)
+        glow(c, 1290, 680, 190, (255, 190, 90), 220); put(c, sprite("boom_Fire", 1, 9, rot=-10), 1300, 650)
+        bolt(c, [(640, 955), (900, 1035), (1190, 950)], (183, 139, 255), 18, 3)
+        put(c, sprite("hit_Storm", 1, 6), 1200, 925)
+        # the five of them, all about the same size
+        hero(c, "Storm", 320, 890, 5, -7, gun("Storm", 2.1), 165, 70, (1, 4.5, 330, 66))
+        hero(c, "Frost", 235, 575, 4.5, 20, gun("Frost", 2.1), 150, 50, (1, 5, 315, 48))
+        put(c, sprite("shot_Frost", 1, 6, rot=14), 690, 440); put(c, sprite("shot_Frost", 2, 6, rot=6), 940, 440)
+        hero(c, "Blood", 850, 300, 5, -8, gun("Blood", 2.1), 150, 60, (1, 5, 300, 52))
+        put(c, sprite("shot_Blood", 1, 6, rot=-10), 1150, 392)
+        glow(c, 1130, 690, 120, (255, 220, 120), 190)
+        hero(c, "Fire", 700, 700, 5.2, 4, gun("Fire", 2.5), 175, 70, (1, 5.5, 372, 62))
+        glow(c, 1130, 850, 210, (90, 240, 150), 130)
+        put(c, sprite("Samurai_wave", 1, 6.5, rot=8), 1215, 790)
+        hero(c, "Samurai", 850, 900, 5, 10, sprite("Samurai_blade", 4, 3.6), 300, 24, None, 8)
+        streaks(c, aim, (255, 255, 255), 14, 21, 560, 1500, 5, 110)
     put(c, sprite("logo", 1, 4.2), 370, 210, 16)
-    shells(c, 16, (560, 380, 1150, 560), 6, 9); shells(c, 12, (420, 760, 760, 860), 6, 12)
+    shells(c, 16, (560, 380, 1150, 560), 6, 9) if not calm else None; shells(c, 12, (420, 760, 760, 860), 6, 12)
     return c
 
 
 if __name__ == "__main__":
-    icon().convert("RGB").save(os.path.join(OUT, "icon.png")); thumb().convert("RGB").save(os.path.join(OUT, "thumbnail1.png"))
+    icon().convert("RGB").save(os.path.join(OUT, "icon.png")); thumb().convert("RGB").save(os.path.join(OUT, "thumbnail1.png")); thumb(True).convert("RGB").save(os.path.join(OUT, "thumbnail1_calm.png"))

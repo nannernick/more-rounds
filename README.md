@@ -10,7 +10,8 @@ Pixel-art top-down roguelite shooter for Roblox, 1-4 players. Insert a character
 **Publishing**
 1. The account that owns the game has to be **ID verified**, or the art does not load in a published game. Then turn on **Allow Mesh / Image APIs** (Studio: File > Game Settings > Security; newer versions call it Experience Settings). Without either, upload the `art/sheet*.png` images and list their ids in `src/client/Sheet.luau` instead.
 2. Set max players per server to **4**.
-3. Icon and thumbnails are in `promo/`. `python3 art/promo.py` redraws the icon and the first thumbnail from the current sprites.
+3. Icon and thumbnails are in `promo/`. `python3 art/promo.py` redraws the icon and both banners from the current sprites. Roblox does not want guns aimed at anybody, crosshairs or hits in icons and thumbnails: `thumbnail1_calm.png` is the banner that follows that, `thumbnail1.png` the louder one.
+   The trailer and the other pictures are filmed from the real game without Studio: `python3 promo/record.py /tmp/film`, then `python3 promo/trailer.py /tmp/film` and `python3 promo/stills.py /tmp/film` (needs lune, ffmpeg, numpy and Pillow). `trailer.mp4` is not in the repo, it is 40 MB.
 4. Play it on roblox.com while it is still private before making it public.
 
 **Updates publish themselves.** Every push to `main` that changes the game is tested, built and published by `.github/workflows/publish.yml`. It needs a repository secret called `ROBLOX_API_KEY`: a key from create.roblox.com for this game only, with `universe-places` write. The universe and place ids are in the workflow. Close the place in Studio first: Roblox answers "server is busy" while it is open, and the workflow retries for 20 minutes. Running servers keep the old version until they empty. To publish by hand, use Run workflow on the Actions tab.
