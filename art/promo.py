@@ -73,21 +73,39 @@ def icon():
     return c
 
 
+def circuits(canvas, color, seed, px=6):
+    """Faint traces on the wall, bending at right angles, with a pad at each end."""
+    random.seed(seed); lay = Image.new("RGBA", canvas.size); d = ImageDraw.Draw(lay)
+    for _ in range(34):
+        x, y = random.randrange(0, canvas.width, 48), random.randrange(0, 860, 48)
+        d.rectangle((x - px, y - px, x + px * 2, y + px * 2), fill=color + (90,))
+        for k in range(random.randint(2, 4)):
+            n = random.choice((-1, 1)) * random.randrange(96, 288, 48)
+            x2, y2 = (x + n, y) if k % 2 == 0 else (x, y + n)
+            d.rectangle((min(x, x2), min(y, y2), max(x, x2) + px, max(y, y2) + px), fill=color + (52,)); x, y = x2, y2
+        d.rectangle((x - px, y - px, x + px * 2, y + px * 2), fill=color + (90,))
+    canvas.alpha_composite(lay)
+
+
 def thumb():
-    c = burst((1920, 1080), (960, 560), (255, 128, 60), (34, 12, 48), (255, 214, 110), 18, 12)
+    """Everybody against Motherboard, in front of a dark, cold wall so the warm colors jump out."""
+    c = burst((1920, 1080), (1200, 470), (26, 74, 110), (7, 10, 28), (70, 170, 200), 20, 12)
+    circuits(c, (90, 220, 230), 4)
     d = ImageDraw.Draw(c)
     for y in range(880, 1080, 12):  # floor
-        d.rectangle((0, y, 1920, y + 12), fill=(38 - (y - 880) // 14, 22 - (y - 880) // 24, 48 - (y - 880) // 14))
-    put(c, sprite("Grinder_wind", 2, 4.6), 1560, 700, 16); put(c, sprite("SandWorm_wind", 2, 5.4, True), 360, 620, 16)
-    glow(c, 960, 700, 300, (255, 190, 90), 150)
-    for n, x, y, f, flip in (("Chaser_wind", 190, 948, 1, False), ("Exploder_move", 440, 985, 2, False), ("Buzzer_move", 90, 640, 1, False), ("Charger_wind", 1690, 960, 1, True), ("Shooter_move", 1450, 990, 2, True), ("Drifter_move", 1830, 610, 1, True)):
+        k = (y - 880) / 200; d.rectangle((0, y, 1920, y + 12), fill=(int(16 - 8 * k), int(24 - 12 * k), int(48 - 22 * k)))
+    d.rectangle((0, 880, 1920, 885), fill=(52, 120, 150))
+    glow(c, 1440, 460, 420, (60, 230, 210), 130)
+    put(c, sprite("Motherboard_wind", 1, 5.8), 1440, 480, 18)
+    for n, x, y, f, flip in (("Icebox_move", 1800, 930, 1, True), ("Shooter_move", 1590, 975, 2, True), ("Exploder_move", 1370, 990, 2, True)):
         put(c, sprite(n, f, 5, flip), x, y, 10)
-    put(c, sprite("Storm_run", 3, 6, True), 640, 800, 12); put(c, gun("Storm", 2.9, True, -8), 560, 860, 10)
-    put(c, sprite("Frost_run", 3, 6), 1280, 790, 12); put(c, gun("Frost", 2.9, False, 8), 1370, 860, 10)
-    put(c, sprite("Fire_run", 3, 8), 930, 790, 14)
-    put(c, gun("Fire", 4.2, rot=5), 1040, 910, 14); glow(c, 1290, 890, 90, (255, 230, 140), 200); put(c, sprite("muz_Fire", 2, 5, rot=5), 1330, 884)
-    put(c, sprite("logo", 1, 5), 940, 250, 18)
-    shells(c, 26, (300, 1000, 1600, 1060), 6, 5)
+    glow(c, 640, 820, 380, (255, 140, 60), 70)
+    put(c, sprite("Storm_run", 3, 6), 150, 780, 12); put(c, gun("Storm", 2.6, False, 6), 230, 865, 10)
+    put(c, sprite("Frost_run", 3, 6), 415, 770, 12); put(c, gun("Frost", 2.6, False, 10), 490, 850, 10)
+    put(c, sprite("Fire_run", 3, 8), 830, 770, 14)
+    put(c, gun("Fire", 4, rot=14), 940, 890, 14); glow(c, 1180, 800, 100, (255, 230, 140), 210); put(c, sprite("muz_Fire", 2, 6, rot=14), 1210, 806)
+    put(c, sprite("logo", 1, 5), 480, 260, 18)
+    shells(c, 26, (150, 1010, 1200, 1060), 6, 5)
     return c
 
 
