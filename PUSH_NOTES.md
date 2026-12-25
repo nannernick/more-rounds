@@ -3,7 +3,7 @@
 **Latest: ready to publish**
 
 - Cinder no longer has a lit match in his mouth, Nocturne drinks from a juice box instead of a glass, and the skin Absinthe is now called Nightshade. Roblox does not allow anything that looks like tobacco or alcohol
-- Icon and three thumbnails in `promo/`. The first one shows the Motherboard fight on a dark blue wall
+- Icon and three thumbnails in `promo/`. The first one shows the Motherboard fight on a dark blue wall, with Ronin and Nocturne in it
 - Publishing steps in the README
 - Pushes to `main` now publish to Roblox by themselves, once the `ROBLOX_API_KEY` secret is set
 
