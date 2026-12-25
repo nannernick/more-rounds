@@ -103,8 +103,6 @@ def cinder(p):
         for x, ww in ((1, 4), (8, 3)): s.rect(hx + x, hy, ww, 4, "#ffffff"); s.rect(hx + x + ww - 2 + min(0, ex), hy, 2, 4, "#7a1f10"); s.px(hx + x + ww - 2, hy, "#ffb03b"); s.line(hx + x, hy + 4, hx + x + ww - 1, hy + 4, sh[1])
         s.line(hx, hy - 3, hx + 5, hy - 1, "#6b2a14", 2); s.line(hx + 7, hy - 1, hx + 11, hy - 3, "#6b2a14", 2)
     s.rect(hx + 4, hy + 7, 6, 2, "#6b1f1c"); s.rect(hx + 5, hy + 7, 4, 1, "#ffffff"); s.px(hx - 1, hy + 5, "#c25a40"); s.px(hx, hy + 6, "#c25a40"); s.rect(hx - 3, hy + 1, 2, 4, sh[1])
-    if p["blink"] != "blow":  # match between his teeth
-        s.line(hx + 10, hy + 7, hx + 15, hy + 5, "#e8dcc0"); s.rect(hx + 15, hy + 3, 3, 3, "#ff6a2b"); s.rect(hx + 16, hy + 1 + (int(t * 12) % 2), 2, 3, "#ffd76a"); s.px(hx + 16, hy + 3, "#ffffff")
     if p["arm"]: arm(s, (bx + 9, 34 + by), *p["arm"][0], 4.2, SK, SK, 3.6)
     if p["arm"] and "ball" in p: x, y, r = p["ball"]; s.blob(x, y, r, r, "#ff6a1c", .3); s.blob(x, y - r * .2, r * .62, r * .7, "#ffc63c", .4); s.blob(x, y, r * .3, r * .35, "#fff6d0", .5); [s.rect(x + math.cos(a + t * 9) * r * 1.2, y + math.sin(a + t * 9) * r * 1.2 - 2, 2, 2, "#ffb03b") for a in (0, 2, 4)]
     return s
@@ -250,7 +248,7 @@ def nocturne(p):
     if p["arm"]: arm(s, (bx + 8, 35 + by), *p["arm"][0], 3, COAT, SKIN, 2.6)
     if "gun" in p:  # twirling a revolver on one finger
         x, y, a = p["gun"]; c, n = math.cos(a), math.sin(a); s.limb(x, y, x + c * 11, y + n * 11, 1.8, 1.6, "#c3cad8"); s.limb(x, y, x - n * 6 - c * 2, y + c * 6 - n * 2, 2, 2.4, "#7a4a2a"); s.blob(x + c * 3, y + n * 3, 3, 3, "#8c94a8")
-    if "glass" in p: x, y = p["glass"]; s.poly("#ffd8e0", (x - 4, y - 7), (x + 5, y - 7), (x + 3, y), (x - 2, y)); s.poly("#c0102e", (x - 3, y - 5), (x + 4, y - 5), (x + 3, y), (x - 2, y)); s.rect(x, y, 1, 6, "#ffd8e0"); s.rect(x - 2, y + 6, 6, 1, "#ffd8e0")
+    if "glass" in p: x, y = p["glass"]; s.rect(x - 4, y - 5, 9, 11, "#c0102e"); s.rect(x - 4, y - 5, 9, 2, "#ff5a6e"); s.rect(x + 3, y - 3, 2, 9, "#8a0a20"); s.rect(x - 3, y - 1, 5, 4, "#ffe8ec"); s.rect(x - 1, y, 2, 2, "#c0102e"); s.line(x, y - 6, x - 1, y - 10, "#ffffff"); s.line(x - 1, y - 10, x - 4, y - 11, "#ffffff")
     return s
 W0 = "#ffffff"
 
@@ -369,7 +367,7 @@ def anims(key):
         idle = frames(6, lambda t: pose(t=t, y=round(S(t * TAU) * .8 + .8), legs=((6, 0), (-5, 0)), blink=t > .8))
         run = frames(8, lambda t: pose(t=t, y=round(1.5 - abs(S(t * TAU)) * 2.5), lean=5, x=1, fx=12, legs=(stride(t, 13, 8), stride(t + .5, 13, 8))))  # long low stalk
         dash = [pose(t=k * .4, y=-4, lean=9, x=5, fx=25, legs=((9, 10), (-10, 8))) for k in range(2)]  # the coat opens into wings
-        # quirk: a small glass of something red
+        # quirk: a juice box
         quirk = frames(8, lambda t: (lambda k: pose(t=t, legs=((6, 0), (-5, 0)), blink=k > .7, arm=(((55, 41), (59 - 2 * k, 38 - 8 * k)), ((34, 43), (36, 47))), glass=(60 - 2 * k, 36 - 8 * k)))(S(t * math.pi)))
         # taunt: spins a revolver on one finger
         taunt = frames(8, lambda t: pose(t=t, y=1, lean=1, legs=((8, 0), (-6, 0)), arm=(((56, 38), (62, 31)), ((33, 42), (34, 47))), gun=(62, 28, t * TAU * 2)))

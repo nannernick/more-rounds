@@ -55,13 +55,12 @@ def blank():
     return Relief().disc(34, 200).disc(31.5, 40)
 
 
-def cinder(r):  # profile facing left, mane blown back, fuse lit
+def cinder(r):  # profile facing left, mane blown back
     for k, (y, x) in enumerate(((17, 60), (24, 65), (31, 66), (38, 64), (45, 61), (51, 56))): r.poly(150 - k % 2 * 35, (34, 14 + k * 4), (x, y), (x - 6, y + 6), (38, 34 + k * 4))
     r.oval(165, 38, 24, 13, 11)
     r.poly(120, (27, 24), (25, 32), (20, 37), (24, 39), (23, 42), (25, 43), (24, 46), (28, 51), (36, 50), (37, 58), (48, 58), (47, 26))
     r.poly(170, (24, 27), (27, 16), (40, 14), (50, 24), (48, 42), (42, 36), (41, 28), (33, 25)); [r.line(110, 30 + k * 5, 17, 40 + k * 5, 33 + k * 3) for k in range(4)]
     r.line(70, 27, 32, 32, 31, w=2); r.oval(60, 29, 35, 2, 1); r.line(70, 24, 44, 30, 44); r.oval(150, 44, 41, 2, 3)
-    r.line(170, 24, 44, 16, 41, w=1); r.oval(230, 15, 38, 2, 3)
 
 
 def volt(r):  # hood, visor, breather

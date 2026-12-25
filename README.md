@@ -7,10 +7,15 @@ Pixel-art top-down roguelite shooter for Roblox, 1-4 players. Insert a character
 
 **Developer way:** install [Rojo](https://rojo.space) and its Studio plugin, run `rojo serve`, then connect from the plugin. Rebuild the place file with `rojo build -o MoreRounds.rbxl`.
 
-**Before publishing**
-- Turn on **Allow Mesh / Image APIs** (Studio: Experience Settings > Security). The art is built from code, and without this setting published games show an error screen instead. To avoid the setting, upload the `art/sheet*.png` images and list their ids in `src/client/Sheet.luau`.
-- Set max players per server to **4**.
-- Saves use DataStores, which only work once the game is published. To test them in Studio, also turn on **Enable Studio Access to API Services**. Without it everything works but resets each time.
+**Publishing**
+1. The account that owns the game has to be **ID verified**, or the art does not load in a published game. Then turn on **Allow Mesh / Image APIs** (Studio: File > Game Settings > Security; newer versions call it Experience Settings). Without either, upload the `art/sheet*.png` images and list their ids in `src/client/Sheet.luau` instead.
+2. Set max players per server to **4**.
+3. Icon and thumbnails are in `promo/`. `python3 art/promo.py` redraws the icon and the first thumbnail from the current sprites.
+4. Play it on roblox.com while it is still private before making it public.
+
+Saves use DataStores, which only work once the game is published. To test them in Studio, also turn on **Enable Studio Access to API Services**. Without it everything works but resets each time.
+
+For the content questionnaire: cartoon violence against monsters and robots, small unrealistic red splashes, and a casino-themed zone and boss that nobody can bet in. Skin crates are earned by playing and cannot be bought.
 
 To test co-op, use Studio's Test tab with 2-4 players and a local server.
 
@@ -139,6 +144,7 @@ On the main menu and the pause menu: every enemy, boss, item, secondary and gun 
 ## Where things are
 ```
 art/            Python scripts that draw every sprite. Run `python3 art/build.py` after editing (needs Pillow).
+promo/          Icon and thumbnails for the store page.
 audio/          Python scripts that write every sound and song, and the finished .ogg files.
 src/shared/     Game data. Most balance changes and new content happen here.
   Tuning, Cores (characters), Items, Secondaries, Enemies (and bosses), Rooms, Run (floors, spawns, shop), Parts (gun parts, rarities, drop odds), Progress (XP and saved gear), Zones (chapters), Skins, Options (settings), Geo (math),

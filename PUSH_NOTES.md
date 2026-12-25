@@ -1,6 +1,12 @@
 # Push notes
 
-**Latest: characters to find**
+**Latest: ready to publish**
+
+- Cinder no longer has a lit match in his mouth, Nocturne drinks from a juice box instead of a glass, and the skin Absinthe is now called Nightshade. Roblox does not allow anything that looks like tobacco or alcohol
+- Icon and three thumbnails in `promo/`
+- Publishing steps in the README
+
+**Characters to find**
 
 - Tetanus, Ronin and Nocturne are locked at the start. Their coins are dark silhouettes with a clue. Cinder, Volt and Mortician are open
 - Tetanus: find a Car Battery on his Foundry floor and hook it up to him

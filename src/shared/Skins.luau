@@ -35,7 +35,7 @@ local Skins = {
 
 		{ id = "BlueBlood", core = "Blood", name = "BLUE BLOOD", rarity = 1, swap = { { 335, 360, 212, 1, 1.1, 0.4 }, { 0, 8, 212, 1, 1.1, 0.4 } } },
 		{ id = "Daywalker", core = "Blood", name = "DAYWALKER", rarity = 1, swap = { { 255, 330, 32, 1.1, 1.9 }, { 335, 360, 24, 0.95, 1, 0.4 } } },
-		{ id = "Absinthe", core = "Blood", name = "ABSINTHE", rarity = 2, swap = { { 335, 360, 96, 0.95, 1.1, 0.4 }, { 0, 8, 96, 0.95, 1.1, 0.4 }, { 255, 330, 160, 1.1, 1 } }, aura = "#b4ff4a" },
+		{ id = "Absinthe", core = "Blood", name = "NIGHTSHADE", rarity = 2, swap = { { 335, 360, 96, 0.95, 1.1, 0.4 }, { 0, 8, 96, 0.95, 1.1, 0.4 }, { 255, 330, 160, 1.1, 1 } }, aura = "#b4ff4a" },
 		{ id = "BloodMoon", core = "Blood", name = "BLOOD MOON", rarity = 3, all = { 352, 0.86, 1.15 }, aura = "#ff2a4a" },
 
 		{ id = "Sakura", core = "Samurai", name = "SAKURA", rarity = 1, swap = { { 120, 175, 335, 0.8, 1.15 }, { 340, 360, 200, 0.7, 1 }, { 0, 12, 200, 0.7, 1 } } },
