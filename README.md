@@ -13,6 +13,8 @@ Pixel-art top-down roguelite shooter for Roblox, 1-4 players. Insert a character
 3. Icon and thumbnails are in `promo/`. `python3 art/promo.py` redraws the icon and the first thumbnail from the current sprites.
 4. Play it on roblox.com while it is still private before making it public.
 
+**Updates publish themselves.** Every push to `main` that changes the game is tested, built and published by `.github/workflows/publish.yml`. It needs a repository secret called `ROBLOX_API_KEY`: a key from create.roblox.com for this game only, with `universe-places` write. The universe and place ids are in the workflow. Running servers keep the old version until they empty. To publish by hand, use Run workflow on the Actions tab.
+
 Saves use DataStores, which only work once the game is published. To test them in Studio, also turn on **Enable Studio Access to API Services**. Without it everything works but resets each time.
 
 For the content questionnaire: cartoon violence against monsters and robots, small unrealistic red splashes, and a casino-themed zone and boss that nobody can bet in. Skin crates are earned by playing and cannot be bought.
