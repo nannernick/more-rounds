@@ -1,6 +1,6 @@
 -- Permanent progress: XP per character, owned gun parts and loadouts, chapters beaten, tickets, crates and skins.
 -- Levels unlock part slots and make better drops slightly more likely. See Parts.luau.
-local Parts: any, Skins: any, Finds: any = nil, nil, nil -- set with Progress.use, so the tests and the game can both load this file
+local Parts: any, Skins: any, Finds: any, Cores: any = nil, nil, nil, {} -- set with Progress.use, so the tests and the game can both load this file
 
 local Progress = {
 	MaxLevel = 30,
@@ -18,9 +18,15 @@ local Progress = {
 	TrainingTickets = 5, -- once, for finishing the training floor (`trained` is 1 from then on)
 }
 
+-- Can they play this character? Most have to be found first: see `unlock` in Cores.luau.
+function Progress.has(data: any, core: string): boolean
+	return not Cores[core] or not Cores[core].unlock or data ~= nil and data.cores[core] == true
+end
+
 -- finds: { Enemies, Items, Secondaries }, everything that can be discovered besides gun parts.
 function Progress.use(parts: any, skins: any, finds: any): any
 	Parts, Skins, Finds = parts, skins, finds or Finds
+	Cores = Finds and Finds.Cores or Cores
 	return Progress
 end
 
@@ -50,7 +56,7 @@ function Progress.kind(id: any): string?
 		return nil
 	end
 	local enemy = Finds.Enemies[id]
-	if type(enemy) == "table" and enemy.ai and enemy.ai ~= "dummy" then
+	if type(enemy) == "table" and enemy.ai and enemy.ai ~= "dummy" and enemy.ai ~= "duel" then
 		return if enemy.boss then "boss" else "enemy"
 	end
 	return if table.find(Finds.Items.Order, id) then "item" elseif table.find(Finds.Secondaries.Order, id) then "secondary" else nil
@@ -63,7 +69,7 @@ end
 
 -- Makes loaded data safe: known characters and parts only, real rarities, and only parts you own in slots you have.
 function Progress.clean(data: any, cores: { string }): any
-	local out: any = { xp = {}, parts = {}, loadout = {}, skins = {}, wearing = {}, seen = {} }
+	local out: any = { xp = {}, parts = {}, loadout = {}, skins = {}, wearing = {}, seen = {}, cores = {} }
 	data = if type(data) == "table" then data else {}
 	for _, name in Progress.Counters do
 		local n = data[name]
@@ -73,6 +79,11 @@ function Progress.clean(data: any, cores: { string }): any
 	for id in if type(data.skins) == "table" then data.skins else {} do
 		if Skins.get(id) then
 			out.skins[id] = true
+		end
+	end
+	for id, has in if type(data.cores) == "table" then data.cores else {} do
+		if has == true and Cores[id] and Cores[id].unlock then
+			out.cores[id] = true
 		end
 	end
 	for id in if type(data.seen) == "table" then data.seen else {} do

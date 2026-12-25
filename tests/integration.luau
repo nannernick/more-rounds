@@ -401,7 +401,7 @@ load = function(path: string)
 	end
 	local source = files[file]
 	if file:find("shared/Run.luau") then
-		source = source:gsub("Stages = 5", "Stages = 3") -- shorter chapters keep this test quick
+		source = if process.env.HUNT then source else source:gsub("Stages = 5", "Stages = 3") -- shorter chapters keep this test quick
 	end
 	if file:find("AudioIds") then
 		source = source:gsub("= 0,", "= 1,") -- pretend everything is uploaded
@@ -547,6 +547,9 @@ local LEARN = if process.args[2] == "train" then { "keyboard", "gamepad", "touch
 if process.args[2] == "train" then
 	RUNS = 0
 end
+-- HUNT=1 lune run tests/integration.luau Fire <1|2|3>: nobody has been found yet, and the player goes after whoever is in that chapter.
+local HUNT = process.env.HUNT ~= nil
+local toured, tourAt, joins = 0, 0, 0
 local learned, learnAt, spots = 0, 0, {} :: any
 local PAD = { dash = "ButtonA", ability = "ButtonL1", secondary = "ButtonR1", reload = "ButtonB", interact = "ButtonX" }
 local KEY = { dash = "Space", ability = "Q", secondary = "E", reload = "R", interact = "F" }
@@ -785,6 +788,10 @@ local function learn(screen: string, s: any, info: any): (number, number)
 	end
 	return 0, 0
 end
+local nearFor = 0
+local function quietFor(t: number): boolean
+	return clock - Game.phaseAt > t
+end
 local GIVE = process.args[3] -- a secondary to carry all the time
 local SPOT = { Fire = { -178, 88 }, Storm = { 178, 88 }, Frost = { -178, 192 }, Steel = { 178, 192 }, Blood = { 0, 192 } }
 local arcadeAt = clock
@@ -886,6 +893,22 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 			clickMouse(true)
 			lastClick = clock
 		end
+	elseif screen == "milestone" and Game.opened[1].who then
+		if screen ~= lastScreen then
+			lastScreen, lastClick = screen, clock
+		end
+		local since = clock - lastClick
+		once("joined_a_" .. Game.opened[1].core, since > 0.8)
+		once("joined_b_" .. Game.opened[1].core, since > 1.3)
+		once("joined_c_" .. Game.opened[1].core, since > 3)
+		if since > 3.2 then
+			assert(Server.players[me].progress.cores[Game.opened[1].core], "announced somebody who did not join")
+			point(Draw.width / 2, 245)
+			clickMouse(true)
+			lastScreen = ""
+			joins += 1
+			runs = RUNS -- that is all we came for
+		end
 	elseif screen == "milestone" then
 		if screen ~= lastScreen then
 			lastScreen, lastClick = screen, clock
@@ -928,7 +951,29 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 			clickMouse(false)
 		end
 		local since = clock - lastClick
-		if screen == "arcade" then
+		if screen == "arcade" and not HUNT and Game.progress and not Game.has("Steel") then
+			for _, data in { Server.players[me].progress, Game.progress } do
+				data.cores = { Steel = true, Blood = true, Samurai = true }
+			end
+		end
+		if screen == "arcade" and HUNT and toured < 7 and not Menu.coinBusy() then
+			-- Past everybody, trying the coins of those who are not here yet.
+			local id = Menu.selected()
+			local t = clock - tourAt
+			point(Draw.width / 2, Draw.height - 64)
+			if t > 1.2 and Game.progress then
+				once("who_" .. id, true)
+				if not Game.has(id) and t < 1.2 + DT * 1.5 then
+					clickMouse(true)
+				elseif t > 1.5 then
+					once("who_no_" .. id, not Game.has(id))
+					assert(not Menu.coinBusy(), "started a run with somebody who is not here yet")
+					press("D")
+					toured += 1
+					tourAt = clock
+				end
+			end
+		elseif screen == "arcade" then
 			if not Menu.coinBusy() then
 				if arcadeAt == 0 then
 					arcadeAt = clock
@@ -1199,7 +1244,7 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 		if pauseFrames == 0 and info.floor == 2 and clock - Game.phaseAt > -1e9 and #s.items > 0 then
 			press("P")
 		end
-		mortal = runs >= RUNS - 1 or info.floor >= 5
+		mortal = not HUNT and (runs >= RUNS - 1 or info.floor >= 5)
 		local owner = Server.players[me]
 		if #gearItems > 0 and not owner.levels[gearItems[1].id] then
 			owner.items = copy(gearItems)
@@ -1228,6 +1273,20 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 			once("gear_skates", a.skates ~= nil and a.speed > 20)
 			once("gear_magnet", load("src/client/Bullets").look.Magnet ~= nil and clock - Game.phaseAt > 3 and C.now() - a.shotAt > 0.05 and C.now() - a.shotAt < 0.12)
 			once("gear_ball", sent.ball ~= nil and clock - Game.phaseAt > 2.5)
+		end
+		if HUNT and info.guest then
+			local g, t = info.guest, clock - Game.phaseAt
+			once("guest_fight_" .. g.id, t > 5)
+			if g.id == "Samurai" then
+				Server.players[me].safeUntil = Server.time + 1 -- a very careful player
+			end
+			local b = World.boss
+			for i = 1, 6 do
+				once("duel_" .. i, b ~= nil and t > 1 + i * 2.1)
+			end
+			once("duel_dash", b ~= nil and b.flags // 32 % 2 == 1)
+			once("duel_beam", (sent.line or 0) > 0)
+			once("duel_late", b ~= nil and b.hp < 0.4)
 		end
 		local best, bestD = nil, 1e9
 		for _, e in World.enemies do
@@ -1376,10 +1435,30 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 			goal = { x = 0, z = 3 }
 			once("shop_room", clock - Game.phaseAt > 1)
 		end
+		local g = HUNT and info.guest
+		if g then
+			local t = load("src/client/Clock").now() - (g.at or -99)
+			once(`guest_{g.id}`, g.state == "waiting" and quiet > 1.2)
+			for i, at in { 0.5, 1.15, 1.6, 2.2 } do
+				once(`guest_{g.state}{i}`, t > at and t < at + 0.2)
+			end
+			if g.state == "waiting" and (g.id == "Blood" or s.secondary == "Battery" or g.id == "Steel" and not taken.guest_near) then
+				goal = { x = g.x, z = g.z + 4 }
+				if (goal.x - pos.X) ^ 2 + (goal.z - pos.Z) ^ 2 < 9 then
+					once("guest_near", true)
+					once(`guest_ask_{g.id}`, g.id == "Blood" or s.secondary == "Battery")
+					nearFor += 1
+					if nearFor > 30 then
+						press("F")
+					end
+				end
+			end
+		end
 		for _, pk in Game.pickups do
-			if not s.secondary then
+			if not s.secondary or HUNT and pk.kind == "Battery" then
 				goal = pk
 			end
+			once("guest_battery", pk.kind == "Battery" and (pk.x - pos.X) ^ 2 + (pk.z - pos.Z) ^ 2 < 25)
 			once(if s.secondary then "offer_swap" else "offer", (pk.x - pos.X) ^ 2 + (pk.z - pos.Z) ^ 2 < 25)
 		end
 		for _, pile in Game.scrap do
@@ -1410,6 +1489,9 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 			end
 			error(`stuck in {info.kind} {info.x},{info.y} at {pos} going to {goal.x},{goal.z} by {gx},{gz}; route {route()}, menu "{screen}", warping {warping ~= nil}, piles {#Game.scrap}, rooms {table.concat(rooms, "; ")}`)
 		end
+	end
+	if HUNT and s and s.secondary == "Battery" and info.phase == "clear" and info.kind ~= "start" and quietFor(1.5) then
+		Server:warp(me, 0, 0)
 	end
 	if resting == clock then
 		gx, gz = 0, 0
@@ -1459,7 +1541,7 @@ while (runs < RUNS or learned < #LEARN) and frames < 60 * 60 * 200 do
 	end
 end
 assert(learned == #LEARN, "training did not finish")
-assert(not cheatedToo or offers >= 3, "not every part was offered")
+assert(HUNT or not cheatedToo or offers >= 3, "not every part was offered")
 assert(runs >= RUNS, `only finished {runs} runs, stuck in {Menu.current()} {Game.phase.phase}/{Game.phase.kind} floor {Game.phase.floor}`)
 local names = {}
 for k, n in sent do
@@ -1471,6 +1553,7 @@ print(`training finished {learned} times, {offers} parts offered`)
 cost.frames = math.max(1, cost.frames)
 print(`fights: {cost.labels // cost.frames} labels and {cost.writes // cost.frames} property writes a frame, at most {cost.most} and {cost.mostWrites}; {string.format("%.1f", cost.seconds / cost.frames * 1000)} ms in this simulator`)
 print(`{sheets} images made, never more than {math.floor(mostEditable / 1e6)} MB of them editable`)
+assert(not HUNT or joins == 1, "nobody joined")
 assert(next(saved), "nothing was saved")
 for _, data in saved do
 	assert(RUNS == 0 or next(data.progress.seen), "the collection was not saved")

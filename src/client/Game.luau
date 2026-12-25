@@ -14,7 +14,7 @@ local Game = {
 	Parts = require(Shared:WaitForChild("Parts")) :: any,
 	Skins = require(Shared:WaitForChild("Skins")) :: any,
 	Zones = require(Shared:WaitForChild("Zones")) :: any,
-	Progress = (require(Shared:WaitForChild("Progress")) :: any).use(require(Shared:WaitForChild("Parts")), require(Shared:WaitForChild("Skins")), { Enemies = require(Shared:WaitForChild("Enemies")), Items = require(Shared:WaitForChild("Items")), Secondaries = require(Shared:WaitForChild("Secondaries")) }),
+	Progress = (require(Shared:WaitForChild("Progress")) :: any).use(require(Shared:WaitForChild("Parts")), require(Shared:WaitForChild("Skins")), { Enemies = require(Shared:WaitForChild("Enemies")), Items = require(Shared:WaitForChild("Items")), Secondaries = require(Shared:WaitForChild("Secondaries")), Cores = require(Shared:WaitForChild("Cores")) }),
 
 	state = nil :: any, -- private player state (see Sim:playerState)
 	stateAt = 0,
@@ -62,6 +62,11 @@ function Game.rarity(id: string): number
 	return Game.progress and Game.progress.parts[id] or 0
 end
 
+-- Whether you can play this character. Anybody you still have to find may only be shown as a silhouette with a clue.
+function Game.has(core: string): boolean
+	return Game.Progress.has(Game.progress, core)
+end
+
 -- Whether you have discovered this enemy, item, secondary or part. Anything you have not may only be shown as a silhouette and "???".
 function Game.known(id: string): boolean
 	return Game.progress ~= nil and Game.Progress.known(Game.progress, id)
@@ -90,6 +95,10 @@ function Game.itemColor(id: string): Color3
 end
 
 function Game.setPhase(info: any)
+	local old = Game.phase
+	if info.guest and old.guest and old.floor == info.floor and old.x == info.x and old.y == info.y and old.guest.state == info.guest.state then
+		info.guest.at = old.guest.at
+	end
 	Game.phase, Game.phaseAt = info, Clock.now()
 	Game.exitUntil = nil
 	Game.boxes = Game.Rooms.boxes(info.kind, info.layout or 0)

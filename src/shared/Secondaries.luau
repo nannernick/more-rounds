@@ -2,6 +2,8 @@
 -- stats: card text, keep it in step with the numbers. All damage grows with floors, and with Fidget Spinner.
 return {
 	Order = { "Grenade", "Blast", "Turret", "Wall", "Guitar", "Gloves", "Watch", "Saw", "Mines" },
+	-- Not one of the regular ones: it turns up in the Foundry while somebody still has to find Tetanus. See server/Guests.luau.
+	Battery = { name = "CAR BATTERY", desc = "Heavy, and fully charged. Somebody could use this", stats = { "60 DAMAGE TO EVERYONE AROUND YOU", "!SHORT RANGE" }, cooldown = 5, damage = 60, radius = 13 },
 	Grenade = { name = "GRENADE LAUNCHER", desc = "Lobs a bomb where you aim. Flies over cover", stats = { "130 DAMAGE TO EVERYONE IN THE BLAST", "LONG RANGE", "!HALF A SECOND TO LAND" }, cooldown = 7, damage = 130, radius = 12, range = 42, delay = 0.55 },
 	Blast = { name = "SHOTGUN BLAST", desc = "Hits everything in front of you and shoves it away", stats = { "120 DAMAGE IN A WIDE CONE", "KNOCKS ENEMIES BACK", "!SHORT RANGE" }, cooldown = 5.5, damage = 120, range = 20, arc = 75, knock = 12 },
 	Turret = { name = "DEPLOYABLE TURRET", desc = "Stands where you put it and shoots the nearest enemy", stats = { "16 DAMAGE, 4 SHOTS PER SECOND", "LASTS 10 SECONDS", "!NEEDS A CLEAR LINE" }, cooldown = 16, damage = 16, interval = 0.25, range = 36, duration = 10 },

@@ -22,7 +22,7 @@ Roblox only plays audio you have uploaded, so this is a one-time job:
 
 Upload from the same account or group that owns the game, or the sounds will not be allowed to play in it. Until then effects use Roblox's built-in sounds and there is no music.
 
-`effects.ogg` and `effects2.ogg` hold every effect; until the second one is uploaded, older sounds stand in for the ones in it. Each song file holds a calm and a combat version of the same loop, which the game fades between. To add an effect or change a song, edit `audio/sfx2.py` or `audio/music.py` and run `cd audio && python3 build.py` (needs numpy and ffmpeg). It leaves files that already have an id alone. To change one of those, run `python3 build.py <name> --again`, upload the new file and replace its id.
+`effects.ogg` and `effects2.ogg` hold every effect; if the second one has no id, older sounds stand in for the ones in it. Each song file holds a calm and a combat version of the same loop, which the game fades between. To add an effect or change a song, edit `audio/sfx2.py` or `audio/music.py` and run `cd audio && python3 build.py` (needs numpy and ffmpeg). It leaves files that already have an id alone. To change one of those, run `python3 build.py <name> --again`, upload the new file and replace its id.
 
 ## Controls
 | Action | Keyboard | Gamepad | Touch |
@@ -57,6 +57,14 @@ Playing alone, pausing freezes the game. In co-op the menu opens but the fight g
 | **Tetanus** | Big Regret, minigun that overheats | Lockdown (turns into a turret until it runs out or the room is cleared) | Second Regret, Meltdown, Red Hot Rounds |
 | **Nocturne** | Dead Ringers, twin revolvers | Last Call, drains everyone nearby | Open Vein, Bat Colony, High Noon |
 | **Ronin** | Last Warning, a sword | Last Step, crosses the room and cuts everyone on the way | Half Moon, Oni Mask, Mirror Edge |
+
+Cinder, Volt and Mortician are there from the start. The other three have to be found. Until then their coin is a dark silhouette with a clue:
+
+- **Tetanus, restore his power:** he sits in the first room of a Foundry floor with a flat battery, from floor 2. A Car Battery lies in another room of that floor once you clear it. It takes your secondary slot until you hook it up
+- **Ronin, earn his respect:** he watches one fight per floor in the Sewer, floors 3 and 4. Clear that room without being hit. Get hit and he leaves until the next one
+- **Nocturne, best him in a duel:** he stands in the first room of a Desert floor, from floor 2. Press F to fight him. Losing ends the run
+
+In co-op everyone in the run gets Tetanus and Nocturne, but only players who were not hit get Ronin. Where, from which floor and the clue are in `unlock` in `Cores.luau`, what they do is in `Guests.luau`. Found characters are saved in `cores`.
 
 **Ronin** has no ammo. Hits, kills and cut bullets fill a rage bar that makes him faster, and it drains when he stops. When it is full the super starts by itself: faster, longer cuts that fly off the blade and heal him. Every third cut is a heavy one, and his cuts destroy enemy bullets.
 
@@ -118,7 +126,7 @@ On the main screen, click the gun to edit it. Each character's gun has four slot
 
 - **OP** is a fifth rarity that exists in the data but never drops. `Sim:givePart(player, id, 5)` hands one out, which is where a game pass would plug in.
 
-To try every part in Studio, set `TestParts = true` in `Tuning.luau`. It only works in Studio and nothing is saved while it is on.
+To try every part and character in Studio, set `TestParts = true` in `Tuning.luau`. It only works in Studio and nothing is saved while it is on.
 
 ## Collection
 On the main menu and the pause menu: every enemy, boss, item, secondary and gun part you have come across, and how much of it that is. Whatever you have not is a black shape and "???", on this page and everywhere else.
@@ -143,6 +151,7 @@ src/server/
   Enemies       Pathfinding, AI, enemy bullets, bosses
   Save          Saved settings and progress
   Training      The training floor: its rooms and steps
+  Guests        Characters waiting to be found, and how you win them over
   Arena         Invisible walls
 src/client/
   Main.client   Frame loop, aiming, server events
@@ -179,10 +188,12 @@ lune run tests/rules.luau          # cheating is rejected; reload, heat, items, 
 lune run tests/save.luau           # nothing is lost or counted twice when saving fails
 lune run tests/run.luau 30         # bots play full runs and print win rates
 lune run tests/run.luau 12 7       # every character in one chapter
+lune run tests/run.luau 10 hunt    # bots go after the characters that have to be found
 lune run tests/audit.luau 7 5      # damage of every item, part, secondary and ability in chapter 7, floor 5. Run it after changing numbers
 lune run tests/integration.luau    # real client + server scripts through 12 shortened runs covering every chapter (about 6 minutes), saves frames
 lune run tests/integration.luau Fire 3   # one character in one chapter, 20 seconds
 GEAR=Ball,Skates,Watch lune run tests/integration.luau Fire 1   # the same, with these items and secondaries handed to you
+HUNT=1 lune run tests/integration.luau Fire 1   # nobody found yet, and the player finds whoever is in chapter 1, 2 or 3
 lune run tests/integration.luau Fire train   # only the training floor, with keyboard, gamepad and touch
 python3 tests/shots.py shots       # turns those frames into PNG screenshots
 ```

@@ -1,7 +1,7 @@
 -- Runs the real Save.luau against a pretend DataStore that is slow, fails and loses answers.  lune run tests/save.luau
 local fs, luau, task = require("@lune/fs"), require("@lune/luau"), require("@lune/task")
 local Parts, Skins, Cores, Options = require("../src/shared/Parts") :: any, require("../src/shared/Skins") :: any, require("../src/shared/Cores") :: any, require("../src/shared/Options") :: any
-local finds = { Enemies = require("../src/shared/Enemies") :: any, Items = require("../src/shared/Items") :: any, Secondaries = require("../src/shared/Secondaries") :: any }
+local finds = { Enemies = require("../src/shared/Enemies") :: any, Items = require("../src/shared/Items") :: any, Secondaries = require("../src/shared/Secondaries") :: any, Cores = Cores }
 local Progress = (require("../src/shared/Progress") :: any).use(Parts, Skins, finds)
 local passed = 0
 local function check(name: string, ok: any)
@@ -279,4 +279,6 @@ A.forget(onA)
 -- Studio without API access
 A, fake.failGet = server(true), 1e9
 check("Studio without saves still lets you play and spend", A.load(player(3)) ~= nil and A.ready(player(3)))
+local both = server().merge({ cores = { Steel = true, Later = true } }, { cores = { Blood = true } }, Progress.clean(nil, Cores.Order), true)
+check("characters found on two servers are both kept", both.cores.Steel and both.cores.Blood and both.cores.Later)
 print(`{passed} save checks passed`)

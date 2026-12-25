@@ -572,6 +572,9 @@ function on.die(d: any)
 	local e = World.enemies[d.id]
 	World.remove(d.id, d.x, d.z)
 	if e and e.def.boss then
+		if e.def.ai == "duel" then
+			Fx.ring({ x = d.x, z = d.z, r = 12, style = "shock" })
+		end
 		Sfx.play("boss_die")
 		Music.dip(2.4)
 	else
@@ -969,6 +972,47 @@ function on.slot(d: any)
 	end
 end
 
+-- Somebody who waits in this room did something: server/Guests.luau.
+function on.guest(d: any)
+	local g = Game.phase.guest
+	if not g then
+		return
+	end
+	g.state, g.x, g.z, g.at = d.state, d.x, d.z, Clock.now()
+	if d.state == "power" then
+		Sfx.play("overcharge", nil, nil, g.x, g.z)
+		later(1.1, nil, function()
+			Fx.ring({ x = g.x, z = g.z, r = 14, style = "shock" })
+			View.addShake(0.6)
+			Sfx.play("boom", 0.8, nil, g.x, g.z)
+			Sfx.play("taunt_Steel", nil, nil, g.x, g.z)
+		end)
+	elseif d.state == "duel" then
+		Game.bossPhase = 1
+		Sfx.play("taunt_Blood", nil, nil, g.x, g.z)
+		Sfx.play("boss_in")
+		Music.dip(1.2)
+		Hud.say("DRAW", 1.4, hex("#ff3a5a"))
+	elseif d.state == "bow" then
+		Sfx.play("taunt_Samurai", nil, nil, g.x, g.z)
+		Hud.say("HE NODS", 1.8, hex("#58e08a"))
+	elseif d.state == "gone" then
+		Fx.puff(g.x, g.z, hex("#c8d0e0"), 1.4)
+		Hud.say("HE HAS SEEN ENOUGH", 1.6, hex("#c8d0e0"), "ONE HIT IS ONE TOO MANY")
+	elseif d.state == "beaten" then
+		Sfx.play("taunt_Blood", nil, nil, g.x, g.z)
+	end
+end
+
+-- A character is yours for good. The fanfare waits until they are done with their part.
+function on.unlocked(d: any)
+	task.delay(d.wait, function() -- not `later`: walking out of the room must not lose it
+		if Game.state and Game.state.core then
+			table.insert(Game.opened, { core = d.core, who = true })
+		end
+	end)
+end
+
 -- The training floor.
 function on.lesson(d: any)
 	Lessons.event(d)
@@ -1185,6 +1229,10 @@ end
 local SHOT: { [string]: string } = { needle = "needles", card = "card", chip = "card" }
 function on.bullets(list: { any })
 	Bullets.enemy(list)
+	local boss = World.boss
+	if boss and boss.def.ai == "duel" then -- his guns take turns
+		boss.shotAt, boss.hand = Clock.foe(), -(boss.hand or 1)
+	end
 	local heard: { [string]: boolean } = {}
 	for _, b in list do
 		local sound = if b[7] > 1.5 then "saw" else SHOT[b[8]] or "enemy_shot"
@@ -1344,7 +1392,7 @@ local function stepMusic(dt: number)
 	local song, heat, muffled = "menu", 0, if Clock.paused then 1 else 0
 	if s and s.core and p.floor > 0 and p.phase ~= "results" and Menu.current() ~= "arcade" then
 		local fighting = p.phase == "combat"
-		if p.kind == "boss" and fighting then
+		if fighting and (p.kind == "boss" or p.kind == "start" and p.guest) then
 			song, heat = "boss", if (Game.bossPhase or 1) >= 2 or p.floor == p.floors then 1 else 0
 		else
 			song = if p.kind == "shop" then "shop" else Game.zone().song

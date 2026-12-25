@@ -254,13 +254,25 @@ local function ease(t: number): number
 	return t * t * (3 - 2 * t)
 end
 
+-- Somebody you have not found yet is a coin so dark that you can only just make out a head on it. No name on the rim.
+local denied = -9 -- when somebody last tried a coin like that
+local SHAPE = hex("#0c0a12")
 local function drawCoin(l: any, core: string, x: number, y: number, z: number, spin: number, scale: number, tall: number?)
 	local high = tall or scale
 	local c = math.cos(spin)
 	local thin = math.max(0.1, math.abs(c))
 	-- A stack of darker copies gives the coin an edge while it turns.
-	local edge = Game.color(core):Lerp(INK, 0.55)
 	local side = math.sin(spin) * 4 * scale
+	if not Game.has(core) then
+		for i = 1, 3 do
+			l:sprite("coin_Fire", x + side * i / 3, y, z - i, { frame = 2, sx = thin * scale, sy = high, white = true, tint = hex("#121017") })
+		end
+		l:sprite("coin_Fire", x, y, z, { frame = 2, sx = thin * scale, sy = high, white = true, tint = hex("#3d3947") })
+		l:sprite("coin_Fire", x, y, z + 1, { frame = 2, sx = thin * scale * 0.92, sy = high * 0.92, white = true, tint = hex("#2a2732") })
+		l:sprite("face_" .. core, x, y + 1.5 * high, z + 1, { sx = thin * scale * 1.7 * (if c < 0 then -1 else 1), sy = high * 1.7, white = true, tint = hex("#17141d") })
+		return
+	end
+	local edge = Game.color(core):Lerp(INK, 0.55)
 	for i = 1, 3 do
 		l:sprite("coin_" .. core, x + side * i / 3, y, z - i, { frame = 2, sx = thin * scale, sy = high, white = true, tint = edge })
 	end
@@ -309,9 +321,10 @@ local function arcade(l: any)
 			end
 		end
 	else
-		local c, color = Game.Cores[pickId], Game.color(pickId)
+		local met = Game.has(pickId)
+		local c, color = Game.Cores[pickId], if met then Game.color(pickId) else SLATE
 		l:rect(sx, sy, 38, sh, color:Lerp(INK, 0.72), 16)
-		l:sprite(pickId .. "_run", sx + 19, sy + 34, 20, { frame = math.floor(now * 13) % 8 + 1, skin = Game.skin(pickId) })
+		l:sprite(pickId .. (if met then "_run" else "_idle"), sx + 19, sy + 34, 20, { frame = if met then math.floor(now * 13) % 8 + 1 else math.floor(now * 6) % 6 + 1, skin = Game.skin(pickId), white = not met or nil, tint = if met then nil else SHAPE })
 		local y = sy + 3
 		local function lines(text: string, tint: Color3)
 			for _, line in Draw.wrap(text, 114) do
@@ -319,11 +332,16 @@ local function arcade(l: any)
 				y += 9
 			end
 		end
-		lines(c.name, color)
-		lines(c.tagline, DIM)
-		y += 2
-		lines(c.gun, TEXT)
-		lines(c.gunDesc, DIM)
+		if met then
+			lines(c.name, color)
+			lines(c.tagline, DIM)
+			y += 2
+			lines(c.gun, TEXT)
+			lines(c.gunDesc, DIM)
+		else
+			lines("???", TEXT)
+			lines(if now % 1.2 < 0.8 then "NO SIGNAL" else "", DIM)
+		end
 		-- static burst when you switch characters
 		local fizz = 1 - (now - switchedAt) / 0.18
 		if fizz > 0 then
@@ -418,17 +436,39 @@ local function arcade(l: any)
 			Menu.open("book")
 		elseif press(l, "training", "TRAINING", w - 78, 54, 70, 20, if newcomer and now % 1 < 0.5 then GOLD else SLATE, 60) then
 			asked = true
-			insertCoin(Menu.selected(), true)
+			insertCoin(if Game.has(Menu.selected()) then Menu.selected() else Game.Cores.Order[1], true)
 		end
 	end
 
 	-- the chosen character and their gun, on either side of the machine
 	local id = inserted or Menu.selected()
-	local color = Game.color(id)
+	local met = Game.has(id)
+	local color = if met then Game.color(id) else SLATE
 	local side = math.min(172, w / 2 - 62)
 	local slide = (1 - math.clamp((now - switchedAt) / 0.22, 0, 1)) ^ 2
 	local away = if inserted then ease(since / 0.5) * 160 else 0
-	do
+	if not met then
+		-- A shape in the dark, and a gun rack with nothing on it.
+		local x, floorY = cx - side - slide * 60, top + 236
+		local size = if id == "Fire" or id == "Storm" then 78 else 84
+		if Settings.fancy == 1 then
+			l:sprite("glow", x, floorY - 46, 26, { sx = 2.4, sy = 2.8, tint = hex("#6a6480"), alpha = 0.3 + 0.08 * math.sin(now * 2) })
+		end
+		l:sprite("disc", x, floorY + 3, 26, { sx = 1.5, sy = 0.3, tint = Color3.new(0, 0, 0), alpha = 0.55 })
+		l:sprite(id .. "_idle", x, floorY - size / 2 + 6, 28, { frame = math.floor(now * 4) % 6 + 1, scale = 2.4, alpha = 1 - slide, white = true, tint = SHAPE })
+		l:rect(x - 32, floorY + 3, 64, 16, INK, 30, 0.78 * (1 - slide))
+		l:text("???", x, floorY + 7, 31, DIM, { align = "c", alpha = 1 - slide })
+		local shake = math.max(0, 1 - (now - denied) / 0.35) -- somebody tried the coin
+		local gx, gy = cx + side + slide * 60 + math.floor(math.sin(now * 70) * 4 * shake + 0.5), top + 120
+		local text = Draw.wrap(Game.Cores[id].unlock.clue, 112)
+		l:rect(gx - 62, gy, 124, 34 + #text * 10, INK, 30, 0.72 * (1 - slide))
+		l:rect(gx - 62, gy, 124, 1, GOLD, 31, 1 - slide)
+		l:sprite("lock", gx, gy + 1, 33, { scale = 1.6, alpha = 1 - slide })
+		l:text(Game.Cores[id].unlock.how, gx, gy + 14, 31, GOLD, { align = "c", alpha = 1 - slide })
+		for i, line in text do
+			l:text(line, gx, gy + 18 + i * 10, 31, TEXT, { align = "c", alpha = 1 - slide })
+		end
+	else
 		local x, floorY = cx - side - slide * 60 - away, top + 236
 		if Settings.fancy == 1 then
 			l:sprite("glow", x, floorY - 50, 26, { sx = 2.6, sy = 3, tint = color, alpha = 0.4 })
@@ -622,20 +662,23 @@ local function arcade(l: any)
 			end
 		end
 		-- what to do, in case the giant spinning coin was not enough
-		local how = if Input.mode == "gamepad" then "PRESS A TO PLAY" else `{verb()} THE COIN TO PLAY`
+		local how = if not met then "NOT YOURS YET" elseif Input.mode == "gamepad" then "PRESS A TO PLAY" else `{verb()} THE COIN TO PLAY`
 		local first = Game.progress and Game.progress.best == 0
 		l:rect(cx - 74, h - 17, 148, 15, INK, 58)
 		l:rect(cx - 73, h - 16, 146, 13, if over then hex("#5a4410") else hex("#2a200c"), 59)
 		bulbs(l, cx - 71, cx - 71, h - 11, 60, GOLD)
 		bulbs(l, cx + 68, cx + 68, h - 11, 60, GOLD)
-		l:text(if first or over or math.floor(now / 1.4) % 2 == 1 then how else "INSERT COIN", cx, h - 13, 62, if over or math.floor(now * 3) % 2 == 0 then hex("#fff0b0") else GOLD, { align = "c" })
+		l:text(if first or over or not met or math.floor(now / 1.4) % 2 == 1 then how else "INSERT COIN", cx, h - 13, 62, if over or math.floor(now * 3) % 2 == 0 then hex("#fff0b0") else GOLD, { align = "c" })
 		-- arrow keys, A and D, d-pad or bumpers cycle; Enter, Space or A starts
 		if turned ~= 0 then
 			cycle(turned)
 		elseif Input.nav and Input.nav.X ~= 0 and (Input.mode ~= "gamepad" or focus == "coin") then
 			cycle(Input.nav.X)
 		elseif click or (Input.mode == "keyboard" and Input.accept and os.clock() - screenAt > 0.3) then
-			if Game.progress and Game.Progress.isNew(Game.progress) and not asked then
+			if not met then
+				denied = now
+				Sfx.play("deny")
+			elseif Game.progress and Game.Progress.isNew(Game.progress) and not asked then
 				Menu.open("first")
 			else
 				insertCoin(Menu.selected(), false)
@@ -1450,6 +1493,66 @@ local function offer(l: any)
 	end
 end
 
+-- Somebody joins you: the shape from the main menu steps into the light.
+local met = false
+local function joined(l: any)
+	local core, now = Game.opened[1].core, os.clock()
+	local t = now - screenAt
+	local c, cx, color = Game.Cores[core], Draw.width / 2, Game.color(core)
+	local k = t - BREAK
+	if t < 0.05 then
+		met = false
+	end
+	l:rect(0, 0, Draw.width, Draw.height, INK, 100, math.min(0.94, 0.5 + t * 3))
+	heading(l, if k > 0 then `{c.name} JOINS YOU` else "SOMEBODY NEW", 10, 128, if k > 0 then color:Lerp(WHITE, 0.2) else TEXT)
+	local x, floorY = cx - 92, 206
+	local size = if core == "Fire" or core == "Storm" then 78 else 84
+	for i = 1, if k > 0 then 12 else 0 do
+		local a = i * 30 + now * 16
+		local far = 66 * math.min(1, k * 6)
+		l:sprite("ray", x + math.cos(math.rad(a - 90)) * far, 130 + math.sin(math.rad(a - 90)) * far, 104, { rot = a, sy = 0.6 * math.min(1, k * 6), sx = 0.9, tint = if i % 2 == 0 then color else GOLD, alpha = 0.32 })
+	end
+	l:sprite("glow", x, 130, 105, { sx = 3.4, sy = 3.4, tint = if k > 0 then color else SLATE, alpha = 0.55 })
+	l:sprite("disc", x, floorY + 3, 106, { sx = 1.7, sy = 0.3, tint = Color3.new(0, 0, 0), alpha = 0.6 })
+	if k <= 0 then
+		l:sprite(core .. "_idle", x + (if t > 0.5 then math.random(-1, 1) else 0), floorY - size / 2 - 2, 112, { frame = math.floor(now * 6) % 6 + 1, scale = 2.8, white = true, tint = SHAPE })
+		return
+	end
+	if not met then
+		met = true
+		Sfx.play("burst")
+		Sfx.play("taunt_" .. core)
+	end
+	World.body(l, core, if k < 1.6 then "taunt" else "idle", if k < 1.6 then math.floor(k * 10) % 8 + 1 else math.floor(now * 6) % 6 + 1, nil, x, floorY - size / 2 - 2, 112, { scale = 2.8, flash = math.max(0, 1 - k * 4), tint = WHITE })
+	if k < 0.4 then
+		l:sprite("ring", x, 130, 125, { scale = 0.5 + k * 9, tint = WHITE, alpha = 1 - k / 0.4 })
+	end
+	if k < 0.18 then
+		l:rect(0, 0, Draw.width, Draw.height, hex("#fffbe0"), 140, (if Settings.flash == 1 then 0.7 else 0.12) * (1 - k / 0.18))
+	end
+	-- who they are and what they fight with
+	local on, rx = enter(BREAK + 0.15), cx + 92
+	l:text(c.tagline, rx, 44, 130, DIM, { align = "c", alpha = on })
+	GunArt.draw(l, core, {}, rx, 86 + math.sin(now * 2) * 2, 112, { scale = 1.2, alpha = on })
+	l:text(c.gun, rx, 118, 130, color, { align = "c", alpha = on })
+	local y = 130
+	for _, line in Draw.wrap(c.gunDesc, 170) do
+		l:text(line, rx, y, 130, TEXT, { align = "c", alpha = on })
+		y += 10
+	end
+	y += 8
+	l:text(c.ability.name, rx, y, 130, GOLD, { align = "c", alpha = on })
+	for _, line in Draw.wrap(c.ability.desc, 170) do
+		y += 10
+		l:text(line, rx, y + 1, 130, TEXT, { align = "c", alpha = on })
+	end
+	if k > 0.5 and press(l, "nice", "WELCOME ABOARD", cx - 73, 232, 146, 28, GOLD, 110, true) then
+		table.remove(Game.opened, 1)
+		selected, wheel = table.find(Game.Cores.Order, core) or selected, table.find(Game.Cores.Order, core) or wheel -- in front when they get back to the menu
+		quietUntil = now + 0.3
+	end
+end
+
 ---------------------------------------------------------------- pause, settings, controls
 
 local overlay = "" -- "" | "pause" | "settings" | "controls" | "quit" | "parts" | "skins" | "book" | "first" | "trained"
@@ -1705,11 +1808,16 @@ end
 
 -- One tab per character, in Cores.Order. Returns the one you switched to by clicking or with the bumpers.
 local function tabs(l: any, current: string, data: any, levels: boolean): string?
-	local order = Game.Cores.Order
+	local order = {} -- nobody you have not found
+	for _, id in Game.Cores.Order do
+		if Game.has(id) then
+			table.insert(order, id)
+		end
+	end
 	local n, picked = #order, nil :: string?
 	local small = n > 5 -- smaller faces, so six or more still show their names
 	local gap = if small then 2 else 4
-	local tw = 460 / n
+	local tw = math.min(116, 460 / n)
 	for i, id in order do
 		local x, w = math.floor(Draw.width / 2 - 228 + (i - 1) * tw), math.floor(tw - gap)
 		local over, click = button("tab" .. id, x, 38, w, 32)
@@ -2286,7 +2394,7 @@ function Menu.draw(l: any)
 	if now == "choice" or now == "offer" then
 		key = "choice:" .. Game.state.choice.id
 	elseif now == "milestone" then
-		key = "slot:" .. Game.opened[1].slot
+		key = if Game.opened[1].who then "who:" .. Game.opened[1].core else "slot:" .. Game.opened[1].slot
 	end
 	if key ~= screen then
 		-- Only between full pages: in a run the game should come back at once.
@@ -2324,7 +2432,7 @@ function Menu.draw(l: any)
 	elseif now == "offer" then
 		offer(l)
 	elseif now == "milestone" then
-		milestone(l)
+		(if Game.opened[1].who then joined else milestone)(l)
 	elseif now == "first" then
 		firstPage(l)
 	elseif now == "trained" then

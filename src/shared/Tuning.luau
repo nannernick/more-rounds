@@ -42,6 +42,7 @@ return {
 	ScrapPull = 11, -- from this close it slides towards you, faster the nearer it is
 	ScrapPullSpeed = 16,
 	ExitWait = 12,
+	GuestRange = 9, -- how close you have to be to somebody waiting in a room
 	DoorWait = 4, -- in co-op: time to follow someone who is standing in a door
 	ClearSpeed = 1.35, -- everyone walks faster while nothing is shooting
 

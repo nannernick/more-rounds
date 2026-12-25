@@ -1,6 +1,17 @@
 # Push notes
 
-**Latest: Ronin, a harder game, the collection and a polish pass**
+**Latest: characters to find**
+
+- Tetanus, Ronin and Nocturne are locked at the start. Their coins are dark silhouettes with a clue. Cinder, Volt and Mortician are open
+- Tetanus: find a Car Battery on his Foundry floor and hook it up to him
+- Ronin: clear the Sewer room he is watching without getting hit
+- Nocturne: beat him in a duel in the Desert. Losing ends the run
+- New screen when somebody joins you
+- Skin crates and the skin and gun pages leave out characters you have not found
+- **Everyone starts with those three locked, old saves included.** XP, parts and skins for them are kept and come back when you find them
+- Desert song and second effects file connected. No uploads needed
+
+**Ronin, a harder game, the collection and a polish pass**
 
 New
 - New character: Ronin, a samurai with a sword and no ammo. Hits and kills fill a rage bar that makes him faster. When it is full his super starts by itself. He can cut bullets out of the air. 3 core parts and 4 skins
@@ -30,8 +41,6 @@ Fixed
 - Teleporting right after a boss did nothing. It now waits for the parts to finish dropping
 - Joining a second server quickly could load an old gun setup
 
-**Needs 2 uploads:** `audio/effects2.ogg` into `effects2` and `audio/desert.ogg` into `desert`, both in `src/shared/AudioIds.luau`
-
 **Desert, better maps, better fights**
 
 New
@@ -58,8 +67,6 @@ Fixed
 - Progress could be lost when leaving right after a run or when a save failed to load
 - Rejoining gave a free revive, a run nobody was in kept going, and Robux-only skins could be bought with tickets
 - Large enemies could get stuck behind cover
-
-**Needs 1 upload:** `audio/desert.ogg`, id into `desert` in `src/shared/AudioIds.luau`. Until then the desert plays the foundry song
 
 **Audio connected**
 - All 11 uploaded sound files are linked, so effects and music now play

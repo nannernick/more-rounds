@@ -111,6 +111,7 @@ function World.drawRoom(l: any)
 			l:sprite("spark", x - 2, y - 6 - hop, 1571, { tint = hex("#fff6c8") })
 		end
 	end
+	World.drawGuest(l)
 	if info.kind == "item" then
 		local looted = Game.state and Game.state.looted
 		if not looted then
@@ -198,6 +199,90 @@ function World.body(l: any, core: string, anim: string, frame: number, unique: s
 	end
 	if o.flash and o.flash > 0 then
 		l:sprite(name, x, y, z + 4, { frame = frame, scale = scale, sx = sx, sy = sy, flip = flip, white = true, tint = o.tint or Game.color(core), alpha = o.flash })
+	end
+end
+
+---------------------------------------------------------------- characters you have to find first
+
+-- Whoever waits in this room: see server/Guests.luau. `at` is when their state last changed.
+function World.drawGuest(l: any)
+	local g = Game.phase.guest
+	if not g then
+		return
+	end
+	local now = Clock.now()
+	local id, t = g.id, now - (g.at or -99)
+	local x, y = View.screen(g.x, g.z)
+	local art, size, z = GUN[id], GUN[id].size, depth(g.z)
+	local cy = y + art.feet - size / 2
+	local color = Game.color(id)
+	local face = if Game.pos.X < g.x then -1 else 1
+	local function body(anim: string, frame: number, o: any?)
+		local more = o or {} :: any
+		more.flip = face < 0
+		World.body(l, id, anim, frame, nil, x + (more.dx or 0), cy + (more.dy or 0), z, more)
+	end
+	if id == "Steel" then
+		l:sprite("shadow", x, y + art.feet - 1, 10, { sx = 1.1, alpha = 0.4 })
+		if g.state == "waiting" or t < 1.1 then
+			-- Slumped, dark, and shaking harder and harder once the current is on.
+			local on = if g.state == "waiting" then 0 else t / 1.1
+			body("up", 1, { dx = if on > 0 then math.random(-1, 1) * (1 + on) else 0, alpha = 1 })
+			l:sprite("Steel_up", x, cy, z + 5, { flip = face < 0, white = true, tint = hex("#15131c"), alpha = 0.62 * (1 - on) })
+			if on > 0 then
+				Fx.glow(l, x, cy, 30 + 50 * on, hex("#8af0ff"), on, 1574)
+				if math.random() < 0.4 then
+					Fx.sparks(g.x + math.random(-3, 3), g.z - 1, math.random() * 6.28, hex("#8af0ff"), 3)
+				end
+			else
+				if math.random() < 0.012 then
+					Fx.sparks(g.x + 1, g.z - 2, math.random() * 6.28, hex("#ffc93c"), 3)
+				end
+				-- an empty battery, blinking
+				local bx, by = math.floor(x), math.floor(cy - size / 2 - 13 + math.sin(now * 2) * 1.5)
+				local red = if now % 1 < 0.55 then hex("#ff5a6e") else hex("#5a2430")
+				l:rect(bx - 10, by - 5, 19, 11, hex("#0d0a12"), 1560)
+				l:rect(bx - 9, by - 4, 17, 9, red, 1561)
+				l:rect(bx - 7, by - 2, 13, 5, hex("#0d0a12"), 1562)
+				l:rect(bx + 9, by - 2, 2, 5, red, 1561)
+				l:rect(bx - 6, by - 1, 2, 3, red, 1563)
+			end
+		else
+			Fx.glow(l, x, y, 46, color, 0.4, 9)
+			if t < 1.25 then
+				body("up", 1, { flash = 1, tint = WHITE })
+			else
+				body("taunt", math.floor((t - 1.25) * 10) % 8 + 1)
+			end
+		end
+	elseif id == "Samurai" then
+		if g.state == "gone" and t > 0.9 then
+			return
+		end
+		-- He sits on a beam that sticks out of the wall.
+		l:rect(math.floor(x) - 20, math.floor(y) + 9, 40, 5, hex("#0d0a12"), 13)
+		l:rect(math.floor(x) - 19, math.floor(y) + 10, 38, 3, hex("#7a4a2c"), 14)
+		l:rect(math.floor(x) - 19, math.floor(y) + 10, 38, 1, hex("#b07a48"), 15)
+		z = 30
+		Fx.glow(l, x, cy, 40, color, 0.35 + 0.1 * math.sin(now * 2), 12)
+		if g.state == "bow" then
+			-- A nod, then he shows what the sword is for.
+			body(if t < 0.9 then "tired" else "taunt", if t < 0.9 then (if t > 0.2 and t < 0.75 then 2 else 1) else math.floor((t - 0.9) * 10) % 8 + 1)
+		elseif g.state == "gone" then
+			body("idle", 1, { alpha = 1 - t / 0.9, dy = -t * 12 })
+		else
+			body(if now % 8 > 5 then "quirk" else "idle", if now % 8 > 5 then math.floor(now % 8 * 8) % 8 + 1 else math.floor(now * 6) % 6 + 1)
+		end
+	elseif g.state ~= "duel" or t < 1.3 then
+		l:sprite("shadow", x, y + art.feet - 1, 10, { sx = 0.9, alpha = 0.4 })
+		Fx.glow(l, x, y, 46, color, 0.35 + 0.1 * math.sin(now * 2), 9)
+		if g.state == "beaten" then
+			body(if t < 1.6 then "tired" else "taunt", if t < 1.6 then math.floor(now * 2.6) % 2 + 1 else math.floor((t - 1.6) * 10) % 8 + 1)
+		elseif g.state == "duel" then
+			body("taunt", math.floor(t * 10) % 8 + 1)
+		else
+			body(if now % 7 > 4.5 then "idle" else "quirk", if now % 7 > 4.5 then math.floor(now * 6) % 6 + 1 else math.floor(now * 5) % 8 + 1)
+		end
 	end
 end
 
@@ -729,7 +814,7 @@ function World.add(info: any)
 	local def = Game.Enemies[info.kind]
 	local e: any = {
 		id = info.id, kind = info.kind, def = def, elite = info.elite, radius = def.radius * (if info.elite then Game.Enemies.Elite.scale else 1) * (if info.mini then 0.7 else 1),
-		small = info.small, mini = info.mini, trait = info.trait, bounty = info.bounty, x = info.x, z = info.z, face = 0, facing = 1, hp = 1, flags = 0, status = 0, samples = {}, flashUntil = 0, born = Clock.now(), seed = math.random() * 10, moved = 0,
+		small = info.small, mini = info.mini, trait = info.trait, bounty = info.bounty, x = info.x, z = info.z, face = 0, facing = 1, hp = 1, flags = 0, status = 0, samples = {}, flashUntil = 0, born = Clock.now(), seed = math.random() * 10, moved = 0, trail = {},
 	}
 	World.enemies[info.id] = e
 	if def.boss then
@@ -878,6 +963,10 @@ function World.corpse(e: any, x: number, z: number)
 	local dx, dz = x - Game.pos.X, z - Game.pos.Z
 	local d = math.max(1, math.sqrt(dx * dx + dz * dz))
 	dx, dz = dx / d, dz / d
+	if e.def.ai == "duel" then
+		World.hold(0.12) -- he is not dead, just out of breath: see drawGuest
+		return
+	end
 	if e.def.boss then
 		World.hold(0.12)
 		bossCorpse(e, x, z, dx, dz)
@@ -1231,6 +1320,28 @@ function World.drawEnemies(l: any)
 		local name = e.kind .. pose
 		local feet = if boss then BOSS_FEET else FEET
 		local art = if boss then BOSS_DROP * 2 else DROP * 2
+		local duel = e.def.ai == "duel" -- drawn like the player he turns into
+		if duel then
+			boss = false
+			feet, art, scale = GUN.Blood.feet, GUN.Blood.size, 1.12
+			local going = e.moved ~= e.wasMoved
+			e.wasMoved = e.moved
+			name = if charging then "Blood_dash" elseif going then "Blood_run" else "Blood_idle"
+			frame = if charging then math.floor(now * 14) % 2 + 1 elseif going then math.floor(now * 13) % 8 + 1 else math.floor(now * 6) % 6 + 1
+			if charging then
+				table.insert(e.trail, { x = e.shownX, z = e.shownZ, at = clock, flip = e.facing < 0 })
+			end
+			for i = #e.trail, 1, -1 do
+				local tr = e.trail[i]
+				local t = (clock - tr.at) / 0.3
+				if t >= 1 then
+					table.remove(e.trail, i)
+				else
+					local tx, ty = View.screen(tr.x, tr.z)
+					l:sprite("Blood_dash", tx, ty + feet * scale - art * scale / 2, depth(tr.z) - 3, { flip = tr.flip, white = true, tint = hex("#ff3a5a"), alpha = 0.5 * (1 - t), scale = scale })
+				end
+			end
+		end
 		local hover = e.def.float or e.kind == "Motherboard"
 		local float = if not hover then 0 elseif boss then math.sin(now * 2) * 3 - 5 else math.sin(now * 3 + e.seed) * 2 - 6
 		local cy = y + feet * scale - art * scale / 2 + float
@@ -1251,6 +1362,8 @@ function World.drawEnemies(l: any)
 		local lean = 0
 		if frozen then
 			lean = 0
+		elseif duel then
+			lean = if wind then -3 * e.facing else 0
 		elseif boss then
 			-- Bosses breathe, and lean into what they are doing. They shudder more as they fall apart.
 			local breath = math.sin(now * (if e.hp < 0.34 then 6 elseif e.hp < 0.67 then 4 else 2.4)) * 0.018
@@ -1319,6 +1432,20 @@ function World.drawEnemies(l: any)
 			end
 		end
 		l:sprite(name, cx, cy, z, o)
+		if duel then -- a revolver in each hand
+			Fx.glow(l, x, y, 50, hex("#ff3a5a"), if e.hp < 0.5 then 0.6 else 0.4, 9)
+			local ax, ay = math.cos(e.face), math.sin(e.face)
+			local kick = math.max(0, 1 - (now - (e.shotAt or -9)) / 0.12)
+			for hand = -1, 1, 2 do
+				local back = if hand == (e.hand or 1) then kick * 4 else 0
+				local gx, gy = cx + ax * (11 - back) - ay * hand * 5, cy + 7 + ay * (8 - back) + ax * hand * 3
+				local rot = math.deg(e.face) + (if e.facing < 0 then 180 + kick * 14 else -kick * 14)
+				l:sprite("hud_Blood", gx, gy, if hand < 0 then z - 2 else z + 3, { flip = e.facing < 0, rot = rot, scale = GUN_SCALE * 0.9 })
+				if kick > 0.5 and back > 0 then
+					l:sprite("muz_Blood", gx + ax * 15, gy + ay * 15, 1596, { frame = 1, rot = math.deg(e.face) })
+				end
+			end
+		end
 		Fx.tops[e.id] = y - cy + art * scale / 2
 		if e.kind == "LadyLuck" then
 			World.drawReels(l, e, cx, cy, z, wide / 2, tall / 2, frozen)
@@ -1403,7 +1530,7 @@ function World.drawEnemies(l: any)
 			end
 			e.lastBurn = burnStacks
 		end
-		if e.elite or (not boss and e.hp < 1) then
+		if e.elite or (not boss and not duel and e.hp < 1) then
 			local w = if e.elite then 24 else 14
 			local top = math.floor(cy - art * scale / 2 - 3)
 			l:rect(math.floor(x - w / 2) - 1, top - 1, w + 2, 4, hex("#0d0a12"), 1560)

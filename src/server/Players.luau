@@ -124,6 +124,10 @@ return function(Sim: any)
 		if not p or p.core or self.phase == "results" or type(id) ~= "string" or not table.find(self.defs.Cores.Order, id) then
 			return
 		end
+		if not self.defs.Progress.has(p.progress, id) then
+			self.emit("refused", { text = "YOU HAVE NOT MET THEM YET" }, key)
+			return
+		end
 		if self.phase == "combat" and self.quitters[p.id] == self.room then
 			-- Leaving a fight and coming straight back would be a free revive.
 			self.emit("refused", { text = "WAIT UNTIL YOUR TEAM CLEARS THIS ROOM" }, key)
@@ -138,7 +142,7 @@ return function(Sim: any)
 				self.chapter, self.nightmare = 1, false
 			end
 		end
-		p.core = id
+		p.core, p.unhurt = id, false
 		self:resetPlayer(p)
 		if self.phase ~= "lobby" then
 			-- Joining mid-run: one item for each floor already done.
@@ -404,6 +408,8 @@ return function(Sim: any)
 		d.cratesOpened += 1
 		local got = self.defs.Skins.open(d.skins, function()
 			return self:rand()
+		end, function(core: string)
+			return self.defs.Progress.has(d, core)
 		end)
 		d.ticketsEarned += got.tickets or got.duplicate or 0
 		if got.skin then
@@ -711,6 +717,9 @@ return function(Sim: any)
 		if not p or not p.core or p.down then
 			return
 		end
+		if self:meet(p) then
+			return
+		end
 		local best, bestD = nil, self.T.InteractRange
 		for _, pk in self.pickups do
 			local d = math.sqrt((pk.x - p.x) ^ 2 + (pk.z - p.z) ^ 2)
@@ -799,6 +808,7 @@ return function(Sim: any)
 		end
 		amount *= math.max(0.3, 1 - 0.05 * self:has(p, "Plate") - self:part(p, "guard"))
 		p.hp -= amount
+		p.unhurt = false -- see Guests.luau
 		p.safeUntil = self.time + self.T.HitInvuln
 		p.dirty = true
 		self.emit("hurt", { key = p.key, amount = math.floor(amount + 0.5) })
@@ -906,7 +916,7 @@ return function(Sim: any)
 		local core = p.core and self.defs.Cores[p.core]
 		return {
 			core = p.core, hp = p.hp, maxHp = p.maxHp, down = p.down, revive = p.reviveTime / self.T.ReviveTime,
-			scrap = p.scrap, items = p.items, unique = p.unique, choice = p.choices[1], looted = p.looted, shop = p.shop, stats = p.stats,
+			scrap = p.scrap, items = p.items, unique = p.unique, hit = not p.unhurt, choice = p.choices[1], looted = p.looted, shop = p.shop, stats = p.stats,
 			ability = math.max(0, p.abilityAt - self.time), abilityMax = core and core.ability.cooldown / self:bonus(p, "ability") or 1,
 			secondary = p.secondary, secondaryLeft = math.max(0, p.secondaryAt - self.time),
 			secondaryMax = p.secondary and self:secondaryCooldown(p) or 1,

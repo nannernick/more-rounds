@@ -66,7 +66,7 @@ function Skins.of(core: string): { any }
 end
 
 -- Opens a crate: { tickets = n } or { skin = id, duplicate = tickets? }
-function Skins.open(owned: { [string]: boolean }, rand: () -> number): any
+function Skins.open(owned: { [string]: boolean }, rand: () -> number, has: ((string) -> boolean)?): any
 	local c = Skins.Crate
 	local roll = rand() * 100
 	if roll < c.tickets then
@@ -75,7 +75,7 @@ function Skins.open(owned: { [string]: boolean }, rand: () -> number): any
 	local rarity = if roll < c.tickets + c.common then 1 elseif roll < c.tickets + c.common + c.rare then 2 else 3
 	local new, any_ = {}, {}
 	for _, s in Skins.List do
-		if s.rarity == rarity and not Skins.robux[s.id] then
+		if s.rarity == rarity and not Skins.robux[s.id] and (not has or has(s.core)) then
 			table.insert(any_, s.id)
 			if not owned[s.id] then
 				table.insert(new, s.id)

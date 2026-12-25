@@ -917,6 +917,9 @@ return function(Sim: any)
 		if not self:canAct(p) or not p.secondary or self.time < p.secondaryAt then
 			return
 		end
+		if self:powerUp(p) then
+			return
+		end
 		local kind = p.secondary
 		local w = self.defs.Secondaries[kind]
 		p.secondaryAt = self.time + self:secondaryCooldown(p)
@@ -978,6 +981,11 @@ return function(Sim: any)
 						end
 					end
 				end)
+			end
+		elseif kind == "Battery" then
+			self:explode(p.x, p.z, w.radius, w.damage * self:secondaryPower(p), p, "shock")
+			for _, e in self:enemiesNear(p.x, p.z, w.radius) do
+				self:applyElement(e, p, 2)
 			end
 		elseif kind == "Gloves" then
 			p.glovesUntil, p.fury, p.reloadAt = self.time + w.duration, 0, nil

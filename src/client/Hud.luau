@@ -1120,6 +1120,28 @@ local function drawPrompts(l: any)
 		near = nil -- the chest or counter is closer
 	end
 	local key = if touch then "" else Input.label("interact")
+	local g = info.guest
+	if g and g.state == "waiting" then
+		local x, y = View.screen(g.x, g.z)
+		local close = (g.x - Game.pos.X) ^ 2 + (g.z - Game.pos.Z) ^ 2 < Game.Tuning.GuestRange ^ 2
+		if g.id == "Samurai" then
+			if info.phase == "combat" then
+				prompt(l, "", if s.hit then "TOO LATE. THERE IS ALWAYS THE NEXT FLOOR" else "HE IS WATCHING. DO NOT GET HIT", x, math.floor(y) + 18, 44, if s.hit then DIM else GOOD, 0.9)
+			end
+		elseif close and info.phase == "clear" then
+			if g.id == "Blood" then
+				grab = "DUEL"
+				prompt(l, key, "DUEL HIM", x, math.floor(y) + 24, 72, BAD)
+				prompt(l, "", "LOSE, AND THE RUN IS OVER", x, math.floor(y) + 44, 72, DIM)
+				return
+			elseif s.secondary == "Battery" then
+				grab = "POWER"
+				prompt(l, key, "HOOK UP THE BATTERY", x, math.floor(y) + 24, 72, GOOD)
+				return
+			end
+			prompt(l, "", "NO POWER. FIND A BATTERY ON THIS FLOOR", x, math.floor(y) + 24, 72, GOLD)
+		end
+	end
 	if near then
 		grab = if s.secondary then "SWAP" else "TAKE"
 		-- Its card stands beside it, on the far side from you.

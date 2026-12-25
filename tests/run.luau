@@ -3,9 +3,16 @@ local Sim = require("../src/server/Sim") :: any
 local defs = {
 	Tuning = require("../src/shared/Tuning"), Cores = require("../src/shared/Cores"), Secondaries = require("../src/shared/Secondaries"),
 	Items = require("../src/shared/Items"), Enemies = require("../src/shared/Enemies"), Run = require("../src/shared/Run"),
-	Rooms = require("../src/shared/Rooms"), Parts = require("../src/shared/Parts"), Progress = (require("../src/shared/Progress") :: any).use(require("../src/shared/Parts"), require("../src/shared/Skins"), { Enemies = require("../src/shared/Enemies"), Items = require("../src/shared/Items"), Secondaries = require("../src/shared/Secondaries") }),
+	Rooms = require("../src/shared/Rooms"), Parts = require("../src/shared/Parts"), Progress = (require("../src/shared/Progress") :: any).use(require("../src/shared/Parts"), require("../src/shared/Skins"), { Enemies = require("../src/shared/Enemies"), Items = require("../src/shared/Items"), Secondaries = require("../src/shared/Secondaries"), Cores = require("../src/shared/Cores") }),
 	Zones = require("../src/shared/Zones"), Skins = require("../src/shared/Skins"), Geo = require("../src/shared/Geo"),
 }
+-- Everybody has been found already, unless a test says otherwise.
+local meetAll = Sim.addPlayer
+function Sim:addPlayer(...)
+	local p = meetAll(self, ...)
+	p.progress.cores = { Steel = true, Blood = true, Samurai = true }
+	return p
+end
 local T, Geo = defs.Tuning, defs.Geo
 local process = require("@lune/process")
 local RUNS = tonumber(process.args[1]) or 30
@@ -55,6 +62,8 @@ local dropped: { [number]: number } = {} -- scrap per floor, summed over all run
 local seenPiles: { [any]: boolean } = {}
 
 -- o: chapter, nightmare, parts (rarity of a full set of gear; leave out for a brand new player)
+local EVERYBODY = { Steel = true, Blood = true, Samurai = true }
+local found = {} :: any -- what bots that look for new characters got out of it
 local function play(cores: { string }, seed: number, skill: number, o: any)
 	local parts, chapter = o.parts, o.chapter or 1
 	local counts: { [string]: number } = {}
@@ -66,7 +75,16 @@ local function play(cores: { string }, seed: number, skill: number, o: any)
 			dropped[math.min(sim.floor, 6)] = (dropped[math.min(sim.floor, 6)] or 0) + data.amount
 		end
 		counts[name] = (counts[name] or 0) + 1
+		if name == "guest" and data.state == "duel" then
+			sim.duelAt = sim.time
+		elseif name == "unlocked" then
+			table.insert(found, `{sim.floor}{if sim.duelAt then ` (duel {math.round(sim.time - sim.duelAt)}s)` else ""}`)
+			sim.duelAt, counts._met = nil, 1
+		end
 		if name == "results" then
+			if o.hunt and not counts._met then
+				table.insert(found, if sim.duelAt then "lost the duel" else "-")
+			end
 			results = data
 		end
 	end)
@@ -74,7 +92,7 @@ local function play(cores: { string }, seed: number, skill: number, o: any)
 	for i, core in cores do
 		local p = sim:addPlayer(i, "bot" .. i)
 		p.lag = 0.08
-		sim:setProgress(i, { best = 99 })
+		sim:setProgress(i, { best = 99, cores = if o.hunt then {} else EVERYBODY })
 		if parts then
 			-- Slots open slowly: a barrel first, the core part next, the rest much later.
 			local coreId = defs.Parts.Cores[core][seed % 3 + 1]
@@ -84,7 +102,7 @@ local function play(cores: { string }, seed: number, skill: number, o: any)
 			for l = 0, level - 1 do
 				xp += defs.Progress.need(l)
 			end
-			sim:setProgress(i, { best = 99, xp = { [core] = xp }, parts = owned, loadout = { [core] = { core = coreId, barrel = "Heavy", mag = "Extended", grip = "Stock" } } })
+			sim:setProgress(i, { best = 99, cores = if o.hunt then {} else EVERYBODY, xp = { [core] = xp }, parts = owned, loadout = { [core] = { core = coreId, barrel = "Heavy", mag = "Extended", grip = "Stock" } } })
 		end
 		table.insert(bots, { p = p, core = core, shots = {}, nextShot = 0, shotId = 0, dashAt = 0, vx = 0, vz = 0 })
 	end
@@ -221,6 +239,21 @@ local function play(cores: { string }, seed: number, skill: number, o: any)
 						sim:buy(i, item)
 					end
 				end
+				local g = sim.room.guest
+				if o.hunt and p.secondary == "Battery" and sim.room.kind ~= "start" then
+					sim:warp(i, 0, 0)
+				elseif o.hunt and g and g.state == "waiting" and (g.id == "Blood" or p.secondary == "Battery") then
+					goal = g
+					sim:interact(i)
+				end
+				for _, pk in if o.hunt and not goal then sim.pickups else {} do
+					if pk.kind == "Battery" then
+						goal = pk
+						if (pk.x - p.x) ^ 2 + (pk.z - p.z) ^ 2 < 9 then
+							sim:interact(i)
+						end
+					end
+				end
 				if not p.secondary then
 					for _, pk in sim.pickups do
 						goal = pk
@@ -290,7 +323,7 @@ local function report(label: string, cores: { string }, skill: number, options: 
 	table.clear(dropped)
 	table.clear(seenPiles)
 	for seed = 1, RUNS do
-		local r, stages, m = play(cores, seed * 977, skill, o)
+		local r, stages, m, _, sim = play(cores, seed * 977, skill, o)
 		floors += r.floor
 		maxFloor = math.max(maxFloor, r.floor)
 		maxE = math.max(maxE, m)
@@ -308,6 +341,11 @@ local function report(label: string, cores: { string }, skill: number, options: 
 		table.insert(times, sc[k] and `{math.round(st[k] / sc[k])}` or "-")
 		table.insert(scrap, sc[k] and `{math.round((dropped[k] or 0) / sc[k])}` or "-")
 	end
+	if o.hunt then
+		print(`{label}: found on floor {table.concat(found, " ")}`)
+		table.clear(found)
+		return
+	end
 	print(`{label}: won {wins}/{RUNS}, avg floor {string.format("%.1f", floors / RUNS)}, best {maxFloor}, winning time {wins > 0 and math.round(winTime / wins) or 0}s, max enemies {maxE}, floor secs {table.concat(times, " ")}, scrap per floor {table.concat(scrap, " ")}`)
 end
 
@@ -316,6 +354,14 @@ local function gear(chapter: number): number?
 	return if chapter == 1 then nil elseif chapter < 4 then 1 elseif chapter < 7 then 2 else 3
 end
 
+if process.args[2] == "hunt" then
+	for chapter, core in { "Fire", "Fire", "Frost" } do
+		for _, skill in { 0.35, 0.9 } do
+			report(`{core} in chapter {chapter}, bot skill {skill}`, { core }, skill, { chapter = chapter, parts = gear(chapter), hunt = true })
+		end
+	end
+	return
+end
 local only = process.args[2] -- lune run tests/run.luau 12 zones | cores | 7 (every character in that chapter)
 local at = tonumber(only)
 if at then

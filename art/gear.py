@@ -61,7 +61,10 @@ def i_saw(s):
     s.ball(9.5, 9.5, 6, 6, M); s.oval(9.5, 9.5, 2.2, 2.2, "#ff9a2b"); s.px(9, 9, INK); s.line(6, 6, 8, 5, W)
 def i_mines(s):
     for x, y in ((5, 6), (14, 6), (9.5, 13)): s.oval(x, y + 1, 4.6, 3.6, "#2c3a24"); s.oval(x, y, 4.6, 3, "#6f8f4c"); s.oval(x, y - 1, 3, 1.4, "#a8cf80"); s.rect(x - 1, y - 2, 2, 2, R); s.px(x - 1, y - 2, rl)
-for n, f in dict(Magnet=i_magnet, Ball=i_ball, Skates=i_skates, Guitar=i_guitar, Gloves=i_gloves, Watch=i_watch, Saw=i_saw, Mines=i_mines).items(): s = Spr(20); f(s); add("icon_" + n, s.outline())
+def i_battery(s):  # a car battery, two terminals and a bolt on the front
+    s.rect(4, 3, 3, 3, L); s.rect(13, 3, 3, 3, L); s.rect(4, 3, 3, 1, R); s.rect(13, 3, 3, 1, "#4a7bff"); s.box(2, 5, 16, 12, "#3a4258", "#6d7c9c", "#232838"); s.rect(2, 6, 16, 3, "#ffc93c"); s.rect(2, 8, 16, 1, "#c98a1c"); s.rect(4, 7, 3, 1, INK); s.rect(13, 7, 3, 1, INK); s.rect(14, 6, 1, 3, INK)
+    s.line(11, 10, 8, 13, "#8af0ff", 2); s.line(8, 13, 12, 13, "#8af0ff"); s.line(12, 13, 9, 16, "#8af0ff", 2)
+for n, f in dict(Battery=i_battery, Magnet=i_magnet, Ball=i_ball, Skates=i_skates, Guitar=i_guitar, Gloves=i_gloves, Watch=i_watch, Saw=i_saw, Mines=i_mines).items(): s = Spr(20); f(s); add("icon_" + n, s.outline())
 
 # ---------------------------------------------------------------- gun parts. Barrels join at the left edge, mags and grips at the top
 

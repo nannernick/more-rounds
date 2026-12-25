@@ -4,9 +4,16 @@ local Sim = require("../src/server/Sim") :: any
 local defs = {
 	Tuning = require("../src/shared/Tuning"), Cores = require("../src/shared/Cores"), Secondaries = require("../src/shared/Secondaries"),
 	Items = require("../src/shared/Items"), Enemies = require("../src/shared/Enemies"), Run = require("../src/shared/Run"),
-	Rooms = require("../src/shared/Rooms"), Parts = require("../src/shared/Parts"), Progress = (require("../src/shared/Progress") :: any).use(require("../src/shared/Parts"), require("../src/shared/Skins"), { Enemies = require("../src/shared/Enemies"), Items = require("../src/shared/Items"), Secondaries = require("../src/shared/Secondaries") }),
+	Rooms = require("../src/shared/Rooms"), Parts = require("../src/shared/Parts"), Progress = (require("../src/shared/Progress") :: any).use(require("../src/shared/Parts"), require("../src/shared/Skins"), { Enemies = require("../src/shared/Enemies"), Items = require("../src/shared/Items"), Secondaries = require("../src/shared/Secondaries"), Cores = require("../src/shared/Cores") }),
 	Zones = require("../src/shared/Zones"), Skins = require("../src/shared/Skins"), Geo = require("../src/shared/Geo"),
 }
+-- Everybody has been found already, unless a test says otherwise.
+local meetAll = Sim.addPlayer
+function Sim:addPlayer(...)
+	local p = meetAll(self, ...)
+	p.progress.cores = { Steel = true, Blood = true, Samurai = true }
+	return p
+end
 local function setup(core: string, items: { [string]: number }?, unique: string?): (any, any)
 	local sim = Sim.new(defs, 5, function() end)
 	local p = sim:addPlayer(1, "a")
@@ -1686,5 +1693,160 @@ for _, file in fs.readDir("src/client") do
 			check(`the sound {name} in {file} exists`, all.Effects[name] or rest[name] or name:sub(-1) == "_" or all.Effects["drop_" .. name])
 		end
 	end
+end
+
+-- Characters that have to be found
+local Cores = defs.Cores
+local function hunt(chapter: number, floor: number, unlocked: { [string]: boolean }?): (any, any, any)
+	local seen = {} :: any
+	local sim = Sim.new(defs, 11, function(name, data)
+		seen[name] = data
+	end)
+	local p = sim:addPlayer(1, "a")
+	p.progress.cores, p.progress.best = unlocked or {}, 8
+	sim:selectCore(1, "Fire", chapter)
+	wait(sim, 1.5)
+	while sim.floor < floor do
+		sim:nextFloor()
+	end
+	sim.lootUntil = 0
+	return sim, p, seen
+end
+local function guest(sim: any): (any, any)
+	for _, r in sim.rooms do
+		if r.guest then
+			return r.guest, r
+		end
+	end
+	return nil, nil
+end
+local starters = 0
+for _, id in Cores.Order do
+	local c = Cores[id]
+	starters += if c.unlock then 0 else 1
+	if c.unlock then
+		local zone = false
+		for _, z in defs.Zones do
+			zone = zone or z.id == c.unlock.zone
+		end
+		check(id .. " can be found", zone and c.unlock.from >= 1 and c.unlock.from < defs.Run.Stages)
+		check(id .. " has a clue that fits", #c.unlock.clue < 90 and not c.unlock.clue:upper():find(c.name, 1, true) and not c.unlock.how:find(c.name, 1, true))
+		sim, p = hunt(1, 1)
+		sim:toLobby()
+		sim:selectCore(1, id)
+		check(id .. " cannot be picked before that", p.core == nil)
+	end
+end
+check("a few characters are there from the start", starters >= 3 and not Cores.Fire.unlock)
+local clean = defs.Progress.clean({ cores = { Steel = true, Fire = true, Nobody = true, Blood = 1 } }, Cores.Order)
+check("only real unlocks load", clean.cores.Steel and not clean.cores.Fire and not clean.cores.Nobody and not clean.cores.Blood)
+
+sim, p, e = hunt(1, 1)
+check("Tetanus is not on the first floor", not guest(sim))
+sim, p, e = hunt(1, 2)
+local g, where = guest(sim)
+check("he sits in the first room of the second", g.id == "Steel" and where.kind == "start" and where == sim.room)
+local far
+for _, r in sim.rooms do
+	far = if r.battery then r else far
+end
+check("his battery is in a fight", far and far.kind == "combat")
+p.x, p.z = g.x, g.z + 3
+sim:interact(1)
+check("nothing happens without it", g.state == "waiting")
+sim:enterRoom(far)
+sim.spawned = true
+wait(sim, 0.2)
+local pk = next(sim.pickups) and select(2, next(sim.pickups))
+for _, each in sim.pickups do
+	pk = if each.kind == "Battery" then each else pk
+end
+check("clearing that room leaves the battery", pk and pk.kind == "Battery" and not far.battery)
+p.secondary, p.x, p.z = "Turret", pk.x, pk.z
+sim:interact(1)
+local dropped = false
+for _, each in sim.pickups do
+	dropped = dropped or each.kind == "Turret"
+end
+check("taking it costs a hand", p.secondary == "Battery" and dropped)
+sim:useSecondary(1, 0, 0)
+check("it is a weapon anywhere else", p.secondary == "Battery" and p.secondaryAt > sim.time)
+sim:enterRoom(where)
+p.x, p.z = g.x, g.z + 3
+sim:useSecondary(1, 0, 0)
+sim:interact(1)
+check("and wakes him up next to him, cooldown or not", g.state == "power" and p.secondary == nil and p.progress.cores.Steel and e.unlocked.core == "Steel")
+sim:enterRoom(far)
+check("then he is gone", not where.guest)
+sim:nextFloor()
+check("and does not come back", not guest(sim))
+check("he is not there for people who have him", not guest((hunt(1, 2, { Steel = true }))))
+check("nor on the last floor", not guest((hunt(1, defs.Run.Stages))))
+sim, p = hunt(1, 2)
+p.secondary = "Battery"
+sim:nextFloor()
+far = nil
+for _, r in sim.rooms do
+	far = if r.battery then r else far
+end
+check("a battery you still carry counts on the next floor", guest(sim) and not far)
+
+for _, hit in { false, true } do
+	sim, p, e = hunt(2, 3)
+	g, where = guest(sim)
+	check("Ronin watches a fight", g.id == "Samurai" and where.kind == "combat" and not where.mod)
+	sim:enterRoom(where)
+	sim.spawned = true
+	p.safeUntil = 0
+	if hit then
+		sim:hurt(p, 1, 0, 0)
+	end
+	wait(sim, 0.2)
+	check(if hit then "one hit and he leaves" else "no hits and he joins", (p.progress.cores.Samurai == true) == not hit and g.state == (if hit then "gone" else "bow") and sim.phase == "clear")
+	sim:nextFloor()
+	check("he tries again on the next floor only if he has to", (guest(sim) ~= nil) == hit)
+end
+
+sim, p, e = hunt(3, 2)
+g, where = guest(sim)
+check("Nocturne waits in the desert", g.id == "Blood" and where == sim.room)
+wait(sim, 1)
+check("he does nothing unless you ask", sim.phase == "clear" and sim.enemyCount == 0)
+p.x, p.z = g.x, g.z + 4
+sim:interact(1)
+check("asking closes the doors", sim.phase == "combat" and g.state == "duel")
+wait(sim, 2)
+check("and he draws", sim.boss and sim.boss.kind == "Duelist" and not p.progress.seen.Duelist)
+p.hp, p.maxHp = 1e6, 1e6
+local moved, fired = 0, 0
+for _ = 1, 30 * 30 do
+	local bx, bz = sim.boss.x, sim.boss.z
+	sim:step(1 / 30)
+	moved += math.abs(sim.boss.x - bx) + math.abs(sim.boss.z - bz)
+	fired = math.max(fired, #sim.bullets)
+end
+check("he moves, shoots and hits somebody who stands still", moved > 100 and fired > 5 and p.hp < 1e6 - 50)
+local cleared = sim.cleared
+sim:damage(sim.boss, 1e6, p, "hit")
+wait(sim, 0.2)
+check("beating him counts, but not as a room", p.progress.cores.Blood and g.state == "beaten" and sim.phase == "clear" and sim.cleared == cleared and e.unlocked.core == "Blood")
+
+-- A team: everyone in the run gets Tetanus and Nocturne, but respect is personal.
+sim, p = hunt(2, 3)
+local q = sim:addPlayer(2, "b")
+q.progress.cores = {}
+sim:selectCore(2, "Storm")
+g, where = guest(sim)
+sim:enterRoom(where)
+sim.spawned, q.safeUntil = true, 0
+sim:hurt(q, 1, 0, 0)
+wait(sim, 0.2)
+check("only who was not hit", p.progress.cores.Samurai and not q.progress.cores.Samurai and g.state == "bow")
+-- crates do not give away who is still out there
+for i = 1, 400 do
+	local got = defs.Skins.open({}, math.random, function(core)
+		return core == "Fire"
+	end)
+	assert(not got.skin or defs.Skins.get(got.skin).core == "Fire", "a crate spoiled somebody")
 end
 print(`{passed} checks passed`)

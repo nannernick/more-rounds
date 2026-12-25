@@ -1736,6 +1736,116 @@ return function(Sim: any)
 		end
 	end
 
+	------------------------------------------------------------ the duel
+
+	local Duel = {} :: any
+	local DUEL = { { "volley", "draw", "fan", "bats" }, { "fan", "draw", "volley", "draw", "bats" } }
+
+	local function able(self: any, e: any): boolean
+		return not e.dead and not self:isFrozen(e)
+	end
+
+	-- Both revolvers in turn, right at you.
+	function Duel.volley(self: any, e: any): number
+		local n = if e.bossPhase == 2 then 10 else 7
+		for i = 1, n do
+			self:after(0.45 + i * 0.13, function()
+				local p = self:nearestPlayer(e.x, e.z)
+				if p and able(self, e) then
+					local a = math.atan2(p.z - e.z, p.x - e.x)
+					local side = if i % 2 == 0 then 1.2 else -1.2
+					self:shoot(e.x - math.sin(a) * side, e.z + math.cos(a) * side, a + math.rad((self:rand() - 0.5) * 9), 36, e.dmg, 0.8)
+				end
+			end)
+		end
+		return 0.45 + n * 0.13
+	end
+
+	function Duel.fan(self: any, e: any): number
+		local n = if e.bossPhase == 2 then 7 else 5
+		for wave = 0, 1 do
+			self:after(0.5 + wave * 0.4, function()
+				local p = self:nearestPlayer(e.x, e.z)
+				if p and able(self, e) then
+					local a = math.atan2(p.z - e.z, p.x - e.x)
+					for i = 1, n - wave do -- the second one fills the gaps of the first
+						self:shoot(e.x, e.z, a + math.rad(14 * (i - (n - wave + 1) / 2)), 30, e.dmg, 0.8)
+					end
+				end
+			end)
+		end
+		return 1
+	end
+
+	-- High noon: he stops, a line shows where, and then it is there.
+	function Duel.draw(self: any, e: any): number
+		local n = if e.bossPhase == 2 then 3 else 1
+		e.still = self.time + 0.85 + (n - 1) * 0.5
+		for i = 0, n - 1 do
+			self:after(i * 0.5, function()
+				local p = self:nearestPlayer(e.x, e.z)
+				if p and able(self, e) then
+					self:laser(e.x, e.z, math.atan2(p.z - e.z, p.x - e.x), 110, 2.4, 0.8, e.dmg * 1.8, "#ff3a5a")
+				end
+			end)
+		end
+		return 0.85 + (n - 1) * 0.5
+	end
+
+	function Duel.bats(self: any, e: any): number
+		local rings = e.bossPhase
+		for r = 0, rings - 1 do
+			self:after(0.55 + r * 0.45, function()
+				if able(self, e) then
+					for i = 1, 14 do
+						self:shoot(e.x, e.z, (i + r / 2) / 14 * math.pi * 2, 20, e.dmg, 0.9, "bat")
+					end
+				end
+			end)
+		end
+		return 0.55 + rings * 0.45
+	end
+
+	-- Circles you, shoots, and slips to the side after every attack.
+	function AI.duel(self: any, e: any, p: any, d: number, dt: number)
+		if e.bossPhase == 1 and e.hp < e.maxHp / 2 then
+			e.bossPhase, e.step = 2, 0
+			e.shieldUntil, e.nextAttack = self.time + 1, self.time + 1.2
+			self.emit("bossPhase", { phase = 2, x = e.x, z = e.z })
+			return
+		end
+		if e.state == "charge" then
+			self:move(e, e.dashX, e.dashZ, 72, dt)
+			if self.time >= e.stateEnd then
+				e.state = "move"
+			end
+			return
+		elseif e.state == "windup" then
+			if self.time < e.stateEnd then
+				if self.time >= (e.still or 0) then
+					keepAway(self, e, p, d, true, e.def.keep, dt)
+				end
+				return
+			end
+			local side = if self:rand() < 0.5 then 1 else -1
+			local far = math.max(d, 0.1)
+			e.dashX, e.dashZ = -(p.z - e.z) / far * side, (p.x - e.x) / far * side
+			if math.abs(e.x + e.dashX * 14) > self.T.Half.x - 4 or math.abs(e.z + e.dashZ * 14) > self.T.Half.z - 4 then
+				e.dashX, e.dashZ = -e.dashX, -e.dashZ
+			end
+			e.state, e.stateEnd = "charge", self.time + 0.17
+			e.nextAttack = self.time + (if e.bossPhase == 2 then 0.55 else 0.9) * (if self.nightmare then self.defs.Run.Nightmare.bossWait else 1)
+			return
+		end
+		if self.time >= e.nextAttack then
+			local list = DUEL[e.bossPhase]
+			e.step = e.step % #list + 1
+			e.state, e.stateEnd = "windup", self.time + Duel[list[e.step]](self, e)
+			return
+		end
+		keepAway(self, e, p, d, true, e.def.keep, dt)
+	end
+
 	------------------------------------------------------------ per-step
 
 	function Sim:stepEnemies(dt: number)

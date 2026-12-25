@@ -11,7 +11,7 @@ local Save = require(script.Parent.Save)
 local defs = {
 	Tuning = require(Shared.Tuning), Cores = require(Shared.Cores), Secondaries = require(Shared.Secondaries),
 	Items = require(Shared.Items), Enemies = require(Shared.Enemies), Run = require(Shared.Run),
-	Rooms = require(Shared.Rooms), Geo = require(Shared.Geo), Parts = require(Shared.Parts), Progress = require(Shared.Progress).use(require(Shared.Parts), require(Shared.Skins), { Enemies = require(Shared.Enemies), Items = require(Shared.Items), Secondaries = require(Shared.Secondaries) }),
+	Rooms = require(Shared.Rooms), Geo = require(Shared.Geo), Parts = require(Shared.Parts), Progress = require(Shared.Progress).use(require(Shared.Parts), require(Shared.Skins), { Enemies = require(Shared.Enemies), Items = require(Shared.Items), Secondaries = require(Shared.Secondaries), Cores = require(Shared.Cores) }),
 	Zones = require(Shared.Zones), Skins = require(Shared.Skins),
 }
 local T = defs.Tuning
@@ -271,8 +271,9 @@ local handlers: { [string]: (Player, Session, ...any) -> () } = {
 				net:FireClient(plr, "settings", record.settings or {})
 				local progress = record.progress
 				if TEST then
-					progress = { xp = {}, parts = {}, loadout = progress.loadout }
+					progress = { xp = {}, parts = {}, loadout = progress.loadout, cores = {} }
 					for _, core in defs.Cores.Order do
+						progress.cores[core] = true
 						progress.xp[core] = 1e5
 						for _, slot in defs.Parts.Slots do
 							for _, id in defs.Parts.list(slot.id, core) do

@@ -7,6 +7,7 @@ require("./Players")(Sim)
 require("./Combat")(Sim)
 require("./Enemies")(Sim)
 require("./Training")(Sim)
+require("./Guests")(Sim)
 
 local DIRS = {
 	N = { 0, -1, "S" }, S = { 0, 1, "N" }, E = { 1, 0, "W" }, W = { -1, 0, "E" },
@@ -226,6 +227,7 @@ function Sim:phaseInfo(): any
 	local room = self.room
 	if room then
 		info.kind, info.layout, info.x, info.y = room.kind, room.layout, room.x, room.y
+		info.guest = room.guest and table.clone(room.guest) or nil
 		info.exit = room.kind == "boss" and room.cleared or false
 		info.mod, info.rooms, info.seen = room.mod, self.roomCount, 0
 		for _, r in self.rooms do
@@ -307,6 +309,7 @@ function Sim:nextFloor()
 	self.floor += 1
 	self.cleared = 0
 	self:buildFloor()
+	self:placeGuest()
 	-- The zone's own boss is saved for the last floor.
 	local own = self:zone().boss
 	-- And the next chapter's stays a surprise until somebody here has met it.
@@ -336,6 +339,9 @@ function Sim:nextFloor()
 end
 
 function Sim:enterRoom(room: any, fromDir: string?)
+	if self.room and self.room.guest and self.room.guest.state ~= "waiting" then
+		self.room.guest = nil -- they do not hang around once it is settled
+	end
 	self:clearRoom()
 	self.room = room
 	room.seen = true
@@ -357,7 +363,7 @@ function Sim:enterRoom(room: any, fromDir: string?)
 	for _, p in self.players do
 		local off = ((i + 1) // 2) * (if i % 2 == 0 then 1 else -1) * 3
 		p.x, p.z = x + sx * off, z + sz * off
-		p.shots = {}
+		p.shots, p.unhurt = {}, true
 		p.dirty = true
 		if p.down then
 			self:revive(p)
@@ -537,7 +543,8 @@ function Sim:roomCleared()
 	self.room.cleared = true
 	self.emit("clear", { boss = self.room.kind == "boss" })
 	local boss = self.room.kind == "boss"
-	if not boss then
+	local duel = self.room.kind == "start"
+	if not boss and not duel then
 		self.cleared += 1
 	end
 	if self.room.mod then
@@ -573,7 +580,7 @@ function Sim:roomCleared()
 			if boss then
 				-- First boss: an item. Later bosses: upgrade something. Gun parts drop on top of this.
 				self:addChoice(p, if self.floor == 1 then "item" else "upgrade", self.floor == 1)
-			elseif self.cleared == 1 then
+			elseif self.cleared == 1 and not duel then
 				local x, z = self.Geo.resolve(-6 + (i % 2) * 12, 10 - (i // 2) * 20, 3, self.boxes, self.T.Half)
 				self:addPickup(self:randomSecondary(p.secondary), x, z)
 				i += 1
@@ -581,6 +588,7 @@ function Sim:roomCleared()
 		end
 	end
 	self:setPhase("clear")
+	self:guestAfterFight()
 end
 
 function Sim:finish(win: boolean)

@@ -1,4 +1,5 @@
 -- The playable characters. Keys are the element (`element` is what it adds to secondaries). `heat` guns overheat instead of reloading,
+-- `unlock`: has to be found first, see server/Guests.luau. zone, from: where, and from which floor. how, clue: all the menu says until then.
 -- `melee` characters swing instead of shooting and fill a rage bar.
 return {
 	Order = { "Fire", "Storm", "Frost", "Steel", "Blood", "Samurai" },
@@ -27,6 +28,7 @@ return {
 		ability = { name = "LAST RITES", desc = "Chill nearby, shatter the frozen", cooldown = 10, radius = 16, damage = 40, shatter = 150 },
 	},
 	Steel = {
+		unlock = { zone = "foundry", from = 2, how = "RESTORE HIS POWER", clue = "Shut down somewhere in the Foundry. Batteries not included" },
 		name = "TETANUS", color = "#e0913f", tagline = "Rusty. Do not touch.",
 		gun = "BIG REGRET", gunDesc = "Minigun. No reload, but it overheats", element = "HITS A LITTLE HARDER",
 		hp = 155, walk = 18.5,
@@ -35,6 +37,7 @@ return {
 		ability = { name = "LOCKDOWN", desc = "Stand still and hold the trigger. No heat, less pain", cooldown = 15, duration = 4, taken = 0.5, rate = 1.25 },
 	},
 	Blood = {
+		unlock = { zone = "desert", from = 2, how = "BEST HIM IN A DUEL", clue = "Somebody in the Desert only fights one on one" },
 		name = "NOCTURNE", color = "#ff3a5a", tagline = "Pays in blood.",
 		gun = "DEAD RINGERS", gunDesc = "Twin revolvers. Spends health to hit harder", element = "HEALS YOU A LITTLE",
 		hp = 95, walk = 21,
@@ -45,6 +48,7 @@ return {
 		ability = { name = "LAST CALL", desc = "Drain everyone near you", cooldown = 10, radius = 16, damage = 45, heal = 4, max = 30 },
 	},
 	Samurai = {
+		unlock = { zone = "sewer", from = 3, how = "EARN HIS RESPECT", clue = "He watches the fights in the Sewer. Do not let anything touch you" },
 		name = "RONIN", color = "#58e08a", tagline = "Counting to ten. At seven.",
 		gun = "LAST WARNING", gunDesc = "Katana. Faster the angrier he is", element = "CUTS THEM ONCE MORE",
 		slotNames = { barrel = "BLADE", mag = "HILT", grip = "SHEATH" },
